@@ -267,13 +267,17 @@ release_claim() {
 }
 
 # Delete per-session and per-folder caches (and their locks) untouched for a
-# day, and parsed-transcript caches untouched for a week, so ~/.claude never
+# day, and parsed-transcript caches and session files (session_file, plus any
+# temp file a cancelled render left) untouched for a week, so ~/.claude never
 # fills up. Only ever called from background jobs, on ~1 in 37 runs.
 sweep_old_caches() {
   find "$SCRIPT_DIR" -maxdepth 1 \( -name '.statusline-activity-cache.*' -o -name '.statusline-git-cache.*' \) \
     -mmin +1440 -delete 2>/dev/null || true
   if [ -d "${SCRIPT_DIR}/.statusline-transcript-cache" ]; then
     find "${SCRIPT_DIR}/.statusline-transcript-cache" -maxdepth 1 -name '*.json' -mtime +7 -delete 2>/dev/null || true
+  fi
+  if [ -d "${SCRIPT_DIR}/.statusline-sessions" ]; then
+    find "${SCRIPT_DIR}/.statusline-sessions" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
   fi
 }
 
@@ -756,6 +760,13 @@ usage_cache_seconds=600
 # Opt-in: when an update is detected, download and install it in the
 # background automatically (atomic; never touches statusline.conf/settings.json).
 auto_update=false
+# Opt-in: keep ~/.claude/.statusline-sessions/<session_id>.json up to date
+# with the session's context window size, tokens in context, context %, the
+# auto-compact point and the folder, for other local tools (a terminal panel,
+# say). Only the status line is told the real window size (1M vs 200k); hooks
+# never see it. The file is rewritten only when a value changes, and the bar's
+# own output is the same either way.
+session_file=false
 auto_hide=true
 use_icons=true
 # Icon set: 'classic' (default — today's glyphs) or 'modern' (refreshed:
@@ -902,6 +913,7 @@ case "${1:-}" in
       printf 'show_lines_changed=%s\n'     "${show_lines_changed}"
       printf 'show_model=%s\n'             "${show_model}"
       printf 'pr_link=%s\n'                "${pr_link}"
+      printf 'session_file=%s\n'           "${session_file}"
       printf 'show_pr=%s\n'                "${show_pr}"
       printf 'show_stash=%s\n'             "${show_stash}"
       printf 'show_tokens=%s\n'            "${show_tokens}"
@@ -938,6 +950,7 @@ case "${1:-}" in
     UNINSTALL_DIRS=(
       "${SCRIPT_DIR}/.statusline-transcript-cache"
       "${SCRIPT_DIR}/.statusline-autoupdate.lock"
+      "${SCRIPT_DIR}/.statusline-sessions"
     )
     echo "This will remove the following files:"
     for f in "${UNINSTALL_FILES[@]}"; do
@@ -1024,7 +1037,8 @@ case "${1:-}" in
       bench_i=$(( bench_i + 1 ))
     done
     echo "min ${bench_min} ms · avg $(( bench_total / bench_runs )) ms · max ${bench_max} ms"
-    rm -f "$bench_tr" "${SCRIPT_DIR}/.statusline-activity-cache.benchmar" 2>/dev/null
+    rm -f "$bench_tr" "${SCRIPT_DIR}/.statusline-activity-cache.benchmar" \
+      "${SCRIPT_DIR}/.statusline-sessions/benchmark00.json" 2>/dev/null
     exit 0
     ;;
   --demo)
@@ -2473,50 +2487,60 @@ if [ "$show_fast_mode" = "true" ]; then
   fi
 fi
 
+# ── Auto-compact awareness ─────────────────────────────────
+# Claude Code auto-compacts at (autocompact window - 33000) tokens and its
+# own UI warns 20000 tokens before that. Constants extracted from Claude
+# Code 2.1.170; display-only, so drift across CC versions is cosmetic.
+# The autocompact window follows CC's resolution order: env override,
+# then settings.json autoCompactWindow, then the model's full window.
+# DISABLE_AUTO_COMPACT / DISABLE_COMPACT turn the marker and auto-warning off.
+# Token count where compaction fires for window $1 (whole tokens) into REPLY;
+# empty when the window is unknown, compaction is off, or the window is too
+# small. Shared by the context bar's marker and the opt-in session file.
+calc_compact_tokens() {
+  local win="$1" acw="" acw_pattern acw_settings acw_line
+  REPLY=""
+  [ -n "$win" ] && [ -z "${DISABLE_AUTO_COMPACT:-}" ] && [ -z "${DISABLE_COMPACT:-}" ] || return 0
+  case "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" in
+    ''|*[!0-9]*) : ;;
+    *)
+      acw="$CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+      [ "$acw" -lt 100000 ] && acw=100000
+      [ "$acw" -gt 1000000 ] && acw=1000000
+      ;;
+  esac
+  if [ -z "$acw" ] && [ -f "${SCRIPT_DIR}/settings.json" ]; then
+    acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
+    # Fork-free file read (a $(cat ...) substitution costs a subshell)
+    acw_settings=""
+    while IFS= read -r acw_line || [ -n "$acw_line" ]; do
+      acw_settings+="$acw_line"
+    done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
+    if [[ $acw_settings =~ $acw_pattern ]]; then
+      acw="${BASH_REMATCH[1]}"
+    fi
+  fi
+  [ -z "$acw" ] && acw="$win"
+  [ "$acw" -gt "$win" ] 2>/dev/null && acw="$win"
+  if [ "$acw" -gt 33000 ] 2>/dev/null; then
+    REPLY=$(( acw - 33000 ))
+  fi
+  return 0
+}
+
 # Context bar (priority 2)
 if [ "$show_context_bar" = "true" ]; then
   pct="${used:-0}"
   pct_int="${pct%%.*}"
 
-  # ── Auto-compact awareness ─────────────────────────────────
-  # Claude Code auto-compacts at (autocompact window - 33000) tokens and its
-  # own UI warns 20000 tokens before that. Constants extracted from Claude
-  # Code 2.1.170; display-only, so drift across CC versions is cosmetic.
-  # The autocompact window follows CC's resolution order: env override,
-  # then settings.json autoCompactWindow, then the model's full window.
-  # DISABLE_AUTO_COMPACT / DISABLE_COMPACT turn the marker and auto-warning off.
   compact_pct="" compact_tokens="" ctx_window=""
   if [ -n "$context_size" ] && [ "$context_size" != "0" ]; then
     ctx_window="${context_size%%.*}"
   fi
-  if [ -n "$ctx_window" ] && [ -z "${DISABLE_AUTO_COMPACT:-}" ] && [ -z "${DISABLE_COMPACT:-}" ]; then
-    acw=""
-    case "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" in
-      ''|*[!0-9]*) : ;;
-      *)
-        acw="$CLAUDE_CODE_AUTO_COMPACT_WINDOW"
-        [ "$acw" -lt 100000 ] && acw=100000
-        [ "$acw" -gt 1000000 ] && acw=1000000
-        ;;
-    esac
-    if [ -z "$acw" ] && [ -f "${SCRIPT_DIR}/settings.json" ]; then
-      acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
-      # Fork-free file read (a $(cat ...) substitution costs a subshell)
-      acw_settings=""
-      while IFS= read -r acw_line || [ -n "$acw_line" ]; do
-        acw_settings+="$acw_line"
-      done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
-      if [[ $acw_settings =~ $acw_pattern ]]; then
-        acw="${BASH_REMATCH[1]}"
-      fi
-    fi
-    [ -z "$acw" ] && acw="$ctx_window"
-    [ "$acw" -gt "$ctx_window" ] 2>/dev/null && acw="$ctx_window"
-    if [ "$acw" -gt 33000 ] 2>/dev/null; then
-      compact_tokens=$(( acw - 33000 ))
-      compact_pct=$(( compact_tokens * 100 / ctx_window ))
-      [ "$compact_pct" -ge 100 ] && compact_pct=99
-    fi
+  calc_compact_tokens "$ctx_window"; compact_tokens=$REPLY
+  if [ -n "$compact_tokens" ]; then
+    compact_pct=$(( compact_tokens * 100 / ctx_window ))
+    [ "$compact_pct" -ge 100 ] && compact_pct=99
   fi
 
   build_progress_bar "$pct_int" "$compact_pct"
@@ -3188,3 +3212,79 @@ for ln in 1 2 3; do
     printf '%s%s%s' "${CLR_DIM}" "${act_str}" "${CLR_RESET}"
   fi
 done
+
+# ── Session file (opt-in, session_file=true) ─────────────────
+# Keeps ~/.claude/.statusline-sessions/<session_id>.json up to date for other
+# local tools (a terminal panel showing each session's context use). Claude
+# Code tells only the status line the real context window size (1M vs
+# 200k/400k); hooks never see it. One line of JSON:
+#   {"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,
+#    "used_percentage":26,"compact_at":967000,"cwd":"C:\\…","at":<epoch>}
+# Values are the ones already extracted above; a missing one is null, never a
+# guess. compact_at is null when compaction is off or the window is unknown.
+# It runs after the bar has printed, so it can never change the output, and
+# any failure is swallowed. Hot path: an unchanged render reads the old file
+# with the read builtin, compares, and stops (no fork, no write; `at` is the
+# time of the last change). A change writes a temp file (printf, a builtin)
+# and renames it over the old one (one mv), so a reader never sees half a
+# file; a failed rename just retries on the next render. Swept after 7 days
+# untouched (sweep_old_caches); --uninstall removes the folder.
+
+# JSON number for $1 into REPLY, or null when empty. extract_num_from only
+# ever captures digits with an optional fraction; a trailing "." is dropped.
+json_num_or_null() {
+  REPLY="${1%.}"
+  case "$REPLY" in ''|*[!0-9.]*) REPLY=null ;; esac
+}
+
+# JSON string body for $1 into REPLY: escapes backslash and double quote, so
+# the Windows path C:\a becomes C:\\a. sanitize() has already stripped every
+# control byte, so nothing else needs escaping. Fork-free left-to-right scan,
+# like json_unescape; fast path when neither character is present.
+json_escape() {
+  local s="$1" out="" chunk
+  case $s in
+    *[\\\"]*) ;;
+    *) REPLY=$s; return 0 ;;
+  esac
+  while [ -n "$s" ]; do
+    chunk=${s%%[\\\"]*}            # text before the next \ or "
+    if [ "$chunk" = "$s" ]; then out+=$s; break; fi
+    out+=$chunk'\'${s:${#chunk}:1}
+    s=${s:${#chunk}+1}
+  done
+  REPLY=$out
+}
+
+write_session_file() {
+  local dir="${SCRIPT_DIR}/.statusline-sessions" f tmp body old="" size tok pct ca win dir_json=null
+  f="${dir}/${session_id}.json"
+  json_num_or_null "$context_size"; size=$REPLY
+  tok=""
+  if [ -n "$cw_block" ]; then extract_num_from "$cw_block" "total_input_tokens"; tok=$REPLY; fi
+  json_num_or_null "$tok"; tok=$REPLY
+  json_num_or_null "$used"; pct=$REPLY
+  if [ "$show_context_bar" = "true" ]; then
+    ca=$compact_tokens            # already resolved for the bar's marker
+  else
+    win=""
+    if [ -n "$context_size" ] && [ "$context_size" != "0" ]; then win="${context_size%%.*}"; fi
+    calc_compact_tokens "$win"; ca=$REPLY
+  fi
+  json_num_or_null "$ca"; ca=$REPLY
+  if [ -n "$cwd" ]; then json_escape "$cwd"; dir_json="\"${REPLY}\""; fi
+  body="{\"session_id\":\"${session_id}\",\"context_window_size\":${size},\"total_input_tokens\":${tok},\"used_percentage\":${pct},\"compact_at\":${ca},\"cwd\":${dir_json}"
+  # Unchanged since the last write (everything but "at"): nothing to do.
+  if [ -f "$f" ]; then read -r old < "$f" || true; fi
+  case $old in "$body",\"at\":*) return 0 ;; esac
+  if [ ! -d "$dir" ]; then mkdir "$dir" || return 0; fi
+  # Not *.json, so a reader listing the folder never picks up a temp file.
+  tmp="${dir}/.${session_id}.$$.tmp"
+  if ! printf '%s,"at":%s}\n' "$body" "$NOW_EPOCH" > "$tmp"; then rm -f "$tmp"; return 0; fi
+  mv -f "$tmp" "$f" || rm -f "$tmp"
+  return 0
+}
+
+if [ "$session_file" = "true" ] && [ -n "$session_id" ]; then
+  write_session_file 2>/dev/null || true
+fi

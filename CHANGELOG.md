@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.28.0] - 2026-12-04
+
+An opt-in session file so other local tools can see each session's real context window. Off by default; the bar itself is unchanged either way.
+
+### Added
+
+- **`session_file` (opt-in, default `false`).** Claude Code tells only the status line the real context window size (1M vs 200k or 400k); hooks never see it, so a terminal panel showing context use had no way to know it. With `session_file=true` the script keeps `~/.claude/.statusline-sessions/<session_id>.json` up to date as one line of JSON: `{"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"C:\\laragon\\www\\loadout","at":<epoch seconds>}`. `total_input_tokens` is the tokens in context now (Claude Code 2.1.132+); `compact_at` is the token count where auto-compact fires, worked out exactly as for the context bar's `│` marker (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then `autoCompactWindow` in settings.json, then the full window, minus 33,000) and `null` when `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` is set. Any value Claude Code didn't send is `null`, never a guess, and Windows paths are JSON-escaped.
+- The file is written only when a value changes (`at` is the time of that change), so an idle render reads the old file with a shell builtin and starts no program. A change writes a temp file and renames it over the old one, so a reader never sees half a file. It is written after the bar has printed, and any failure is ignored, so the output can't change. Files untouched for 7 days are swept by the existing background cache sweep, and `--uninstall` removes the folder. `--dump-config` lists the key.
+
+### Internal
+
+- The auto-compact point is now worked out by one helper (`calc_compact_tokens`) shared by the context bar and the session file; the bar's output is byte-identical.
+- 9 new tests in `tests/session_file.bats` (off by default, the exact JSON written, the bar's output unchanged with it on, no rewrite when nothing changed, a Windows path as valid JSON, nulls for a missing `context_window`, `compact_at` under the env override, with compaction off and with the context bar hidden, no file without a `session_id`, `--uninstall`). Suite 252.
+
 ## [2.27.1] - 2026-12-01
 
 Two bug fixes from community reports.

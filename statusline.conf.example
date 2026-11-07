@@ -138,6 +138,15 @@
 # ── Automatic updates ───────────────────────────────────────
 # auto_update=false      # opt-in: install new versions in the background
 
+# ── Session file for other tools (opt-in) ───────────────────
+# Why: only the status line is told the real context window size (1M vs 200k);
+# hooks never see it, so a terminal panel or similar has no other way to know.
+# When true, ~/.claude/.statusline-sessions/<session_id>.json holds the window
+# size, tokens in context, context %, the auto-compact point and the folder.
+# Rewritten only when a value changes; swept after 7 days untouched. The bar
+# itself looks exactly the same either way.
+# session_file=false
+
 # ── Timing (defaults are sensible) ──────────────────────────
 # activity_ttl_seconds=120   # hide line 2 when its cache is older than this
 # activity_fresh_seconds=45  # fade line 2 to dim when its data is older

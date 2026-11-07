@@ -304,6 +304,7 @@ The full list (every segment toggle, the activity-line options, grouping, and ti
 - **Animated effects** (opt-in `activity_pulse`, `activity_scanner`): need a low **odd** `refreshInterval` such as `3` to animate, otherwise they sit static. `/claude-code-status-bar:configure` can set it for you.
 - **Claude API status** (opt-in `show_claude_status`, off by default): a degraded-only early-warning badge fed by the public [`status.claude.com`](https://status.claude.com) page. It polls in the background (never on the render path, so it can't slow or block the bar) and appears **only when Claude is degraded** — `claude_status_min=major` (default) shows major/critical outages, `minor` also surfaces minor degradation and maintenance windows. It's an early warning, not ground truth: a status page is reactive and can lag a live incident.
 - **Git results are cached** (`git_cache_seconds=5`, default): each folder's branch, dirty count and ahead/behind are reused for 5 seconds by every session, then refreshed by a background job, so most renders run no git at all. A branch switch or new file can show up a few seconds late. `git_cache_seconds=0` runs git on every render (the old behaviour). For huge or network-mounted repos, `git_untracked=false` skips the untracked-file scan and `git_timeout=N` caps each git call.
+- **Session file for other tools** (opt-in `session_file`, off by default): Claude Code tells only the status line the real context window size (1M vs 200k); hooks never see it. With `session_file=true` the script keeps `~/.claude/.statusline-sessions/<session_id>.json` up to date so a local tool (a terminal panel, say) can show each session's context use. One line of JSON: `{"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"…","at":<epoch>}`. `total_input_tokens` is the tokens in context now (Claude Code 2.1.132+), `compact_at` the token count where auto-compact fires (same rules as the `│` marker; `null` when compaction is off), and any value Claude Code didn't send is `null`. The file is written through a temp file and a rename, only when a value changes (`at` is the time of that change), and swept after 7 days untouched. The bar's output is the same with it on or off.
 - **Narrow terminals**: with `enable_truncation=true` (default) low-priority segments drop tier by tier (update notice first, directory and branch last), after `dir_style=auto` has already collapsed the path to its basename.
 - **Groups**: `use_groups=true` brackets related segments: `[model + context]` `[usage bars]` `[git stats]` `[duration + cost]`.
 - **Trust level**: the config is sourced as bash, so treat it like your `.bashrc` and only put your own settings in it. (`show_usage_weekly` still works as an alias for `show_usage_7d`.)
@@ -397,6 +398,7 @@ rm -f ~/.claude/.statusline-git-cache.*
 rm -f ~/.claude/.statusline-*.lock
 rm -rf ~/.claude/.statusline-transcript-cache
 rm -rf ~/.claude/.statusline-autoupdate.lock
+rm -rf ~/.claude/.statusline-sessions
 rm -f ~/.claude/statusline.conf.example
 rm -f ~/.claude/statusline.conf   # your config; skip this line to keep it
 ```
@@ -567,6 +569,7 @@ Files at `~/.claude/` after install:
 | `.statusline-claude-status-cache` | Claude API status (opt-in) | Auto-refreshes |
 | `.statusline-*.lock` | Tiny claim files that stop sessions repeating the same background job | Auto-expire |
 | `.statusline-transcript-cache/` | Parsed transcript cache | Auto-invalidates, swept after 7 days unused |
+| `.statusline-sessions/<session_id>.json` | Context window size and token count per session, for other local tools (opt-in `session_file`) | Rewritten when a value changes, swept after 7 days untouched |
 
 All caches are created with `umask 077`, so they are readable only by you.
 
@@ -631,6 +634,7 @@ See [`tests/README.md`](tests/README.md) for layout details.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md). Recent highlights:
 
+- **2.28.0**: opt-in `session_file` keeps a small JSON file per session with the real context window size, the tokens in context and the auto-compact point, so another local tool (a terminal panel, say) can show each session's context use. Hooks are never told the window size; only the status line is. Off by default, and the bar looks the same either way.
 - **2.27.1**: the usage fetch sends your Claude login token, not an MCP server's token stored next to it, and the bar, installers and `/configure` now honour `CLAUDE_CONFIG_DIR`.
 - **2.27.0**: nothing runs inside the render any more: the first-render git probe is detached too (the render waits briefly for it), a cold start parses only the last 4 MB of a transcript, cache files are written through a temp file and rename, and all background jobs due in one render start with a single spawn.
 - **2.26.0**: the running-tool timer on the activity line is now drawn by the bash script from a small slot the helper leaves (`--live`), so the Node helper runs only when the transcript changes, not once per refresh while a tool runs. Same look, far less load with many sessions open.
