@@ -57,3 +57,11 @@ EOF
   fetch_and_wait
   [ "$(cat "$AUTH_LOG")" = "Bearer legacy-token" ]
 }
+
+@test "an empty claudeAiOauth entry never falls back to an MCP token" {
+  make_stubs
+  printf '%s' '{"mcpOAuth":{"x":{"accessToken":"mcp-token"}},"claudeAiOauth":{}}' \
+    > "${TEST_HOME}/.claude/.credentials.json"
+  fetch_and_wait || true
+  [ ! -s "$AUTH_LOG" ]
+}

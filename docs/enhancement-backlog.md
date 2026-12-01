@@ -5,7 +5,7 @@ principles we hold to, the competitive landscape, and the candidate work that
 remains. It supersedes the former `ROADMAP.md` and `SPRINTS.md` (both retired —
 everything they planned shipped). **Shipped history lives in
 [CHANGELOG.md](../CHANGELOG.md)**; the project ships feature-based,
-**feedback-driven** releases (latest **v2.27.0**) — promote items from here on
+**feedback-driven** releases (latest **v2.27.1**) — promote items from here on
 demand, not in list order.
 
 ---

@@ -631,6 +631,7 @@ See [`tests/README.md`](tests/README.md) for layout details.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md). Recent highlights:
 
+- **2.27.1**: the usage fetch sends your Claude login token, not an MCP server's token stored next to it, and the bar, installers and `/configure` now honour `CLAUDE_CONFIG_DIR`.
 - **2.27.0**: nothing runs inside the render any more: the first-render git probe is detached too (the render waits briefly for it), a cold start parses only the last 4 MB of a transcript, cache files are written through a temp file and rename, and all background jobs due in one render start with a single spawn.
 - **2.26.0**: the running-tool timer on the activity line is now drawn by the bash script from a small slot the helper leaves (`--live`), so the Node helper runs only when the transcript changes, not once per refresh while a tool runs. Same look, far less load with many sessions open.
 - **2.25.0**: Windows process-leak fix and a lighter bar with many sessions open. Git results are cached per folder (`git_cache_seconds=5`) and refreshed in the background, every background job runs outside the render's process tree (Claude Code's tree kill of a cancelled render could strand suspended `git.exe`/`curl.exe`/`node.exe` processes), and a failing fetch is retried once per 30 seconds instead of on every render.

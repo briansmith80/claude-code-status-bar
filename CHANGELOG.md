@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.27.1] - 2026-12-01
+
+Two bug fixes from community reports.
+
+### Fixed
+
+- **The usage fetch sends your Claude login token, not an MCP server's token.** Claude Code keeps OAuth tokens for MCP servers (`mcpOAuth`) in the same Keychain item and credentials file as its own login (`claudeAiOauth`), and they can come first. The script took the first `accessToken` it found, so once any MCP server was authorised it sent that (often long expired) token, got a 401 and stayed in backoff: the OAuth 5h/7d fallback and the model-scoped weekly swap stopped updating. The token is now read from the `claudeAiOauth` entry; files without one keep the old read. Thanks to @m1sk9 (#71).
+- **`CLAUDE_CONFIG_DIR` is honoured.** The script always used `~/.claude`, while Claude Code and the `/setup` and `/configure` commands use `CLAUDE_CONFIG_DIR` when set, so settings saved by `/configure` never applied. The script and both installers now use `CLAUDE_CONFIG_DIR` when set, else `~/.claude` (#72, reported by @atarutin). If you point `CLAUDE_CONFIG_DIR` at a second profile but the bar is installed only in `~/.claude`, the script keeps using `~/.claude`, so that setup is unchanged.
+- **The `/configure` preview shows your pending settings.** It wrote them to a randomly named temp file the script never looked for, so the preview always showed the defaults. It now writes `statusline.conf` into a temp folder passed as `CLAUDE_CONFIG_DIR`, and sets `COLUMNS` so segments are not cut.
+
+### Internal
+
+- New `tests/oauth_token.bats` (3) and `tests/config_dir.bats` (7). The test sandbox unsets `CLAUDE_CONFIG_DIR`. Suite 243.
+
 ## [2.27.0] - 2026-11-06
 
 Closes the four performance items left over from the November audit: no program at all runs inside the render any more, a cold start on a long transcript is cheap, cache files can never be read half-written, and a busy render starts its background work with one spawn instead of several.

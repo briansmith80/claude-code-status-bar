@@ -41,9 +41,22 @@ unset sl_probe
 # autoCompactWindow, --update) hangs off this. A Windows-style value
 # (C:\Users\me\cc) is normalised to forward slashes on MSYS/Cygwin, and a
 # trailing slash is dropped so joined paths stay clean.
-SCRIPT_DIR="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
-case "${OSTYPE:-}" in msys*|cygwin*) SCRIPT_DIR="${SCRIPT_DIR//\\//}" ;; esac
-[ "${#SCRIPT_DIR}" -gt 1 ] && SCRIPT_DIR="${SCRIPT_DIR%/}"
+# Guard for multi-profile setups: someone may point CLAUDE_CONFIG_DIR at a
+# second profile whose settings.json still runs the ~/.claude install. Use
+# CLAUDE_CONFIG_DIR only when the bar is installed or configured there, or
+# when ~/.claude has no install; otherwise keep ~/.claude so that install's
+# conf, helpers and --update keep working. Fork-free ([ -f ] only).
+SCRIPT_DIR="${HOME}/.claude"
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+  _ccd="$CLAUDE_CONFIG_DIR"
+  case "${OSTYPE:-}" in msys*|cygwin*) _ccd="${_ccd//\\//}" ;; esac
+  [ "${#_ccd}" -gt 1 ] && _ccd="${_ccd%/}"
+  if [ -f "${_ccd}/statusline-command.sh" ] || [ -f "${_ccd}/statusline.conf" ] \
+     || [ ! -f "${SCRIPT_DIR}/statusline-command.sh" ]; then
+    SCRIPT_DIR="$_ccd"
+  fi
+  unset _ccd
+fi
 VERSION_FILE="${SCRIPT_DIR}/.statusline-version"
 VERSION="unknown"
 [ -f "$VERSION_FILE" ] && read -r VERSION < "$VERSION_FILE" 2>/dev/null || true
@@ -1991,9 +2004,10 @@ fetch_usage_token() {
   # read of "accessToken" would then send an MCP server's token — typically
   # long expired — and every fetch would 401 into backoff. Read the token from
   # the claudeAiOauth entry; fall back to the first match only when that entry
-  # is absent.
-  extract_block "$creds" "claudeAiOauth"
-  [ -n "$REPLY" ] && creds=$REPLY
+  # is absent (an empty or token-less entry means no login, never an MCP token).
+  if [[ $creds == *'"claudeAiOauth"'* ]]; then
+    extract_block "$creds" "claudeAiOauth"; creds=$REPLY
+  fi
   extract_from "$creds" "accessToken"; token=$REPLY
   [ -z "$token" ] && return 1
   echo "$token"
