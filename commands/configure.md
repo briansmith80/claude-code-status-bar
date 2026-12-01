@@ -102,10 +102,11 @@ sourcing the would-be settings inline:
 # Replace KEY=VALUE pairs with the user's pending choices.
 env_conf='colour_theme=nord
 usage_forecast=true'
-tmp="$(mktemp)"; printf '%s\n' "$env_conf" > "$tmp"
+script="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh"
+tmpdir="$(mktemp -d)"; printf '%s\n' "$env_conf" > "$tmpdir/statusline.conf"
 echo '{"cwd":"/tmp/demo","model":{"display_name":"Opus 4.8 (1M context)"},"context_window":{"used_percentage":78,"context_window_size":1000000,"total_input_tokens":780000},"total_cost_usd":1.23,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":'"$(( $(date +%s) + 5400 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( $(date +%s) + 200000 ))"'}}}' \
-  | CLAUDE_CONFIG_DIR="$(dirname "$tmp")" HOME="$(dirname "$tmp")" bash ~/.claude/statusline-command.sh 2>/dev/null || true
-rm -f "$tmp"
+  | CLAUDE_CONFIG_DIR="$tmpdir" COLUMNS=200 bash "$script" 2>/dev/null || true
+rm -rf "$tmpdir"
 ```
 
 Show the rendered bar, confirm it looks right, then save.

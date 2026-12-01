@@ -35,7 +35,15 @@ if [ "${#sl_probe}" -ne 1 ]; then
 fi
 unset sl_probe
 
-SCRIPT_DIR="${HOME}/.claude"
+# Claude Code's config dir: CLAUDE_CONFIG_DIR when set (Claude Code, the
+# installers and the /setup + /configure commands all honour it), else
+# ~/.claude. Everything (statusline.conf, helpers, caches, settings.json for
+# autoCompactWindow, --update) hangs off this. A Windows-style value
+# (C:\Users\me\cc) is normalised to forward slashes on MSYS/Cygwin, and a
+# trailing slash is dropped so joined paths stay clean.
+SCRIPT_DIR="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
+case "${OSTYPE:-}" in msys*|cygwin*) SCRIPT_DIR="${SCRIPT_DIR//\\//}" ;; esac
+[ "${#SCRIPT_DIR}" -gt 1 ] && SCRIPT_DIR="${SCRIPT_DIR%/}"
 VERSION_FILE="${SCRIPT_DIR}/.statusline-version"
 VERSION="unknown"
 [ -f "$VERSION_FILE" ] && read -r VERSION < "$VERSION_FILE" 2>/dev/null || true
@@ -961,7 +969,7 @@ case "${1:-}" in
           esac
         fi
         echo ""
-        echo "Now remove the \"statusLine\" block from ~/.claude/settings.json manually."
+        echo "Now remove the \"statusLine\" block from ${SCRIPT_DIR}/settings.json manually."
         exit 0
         ;;
       *)

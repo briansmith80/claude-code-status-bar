@@ -13,7 +13,11 @@ set -euo pipefail
 REPO_RAW="${STATUSLINE_REPO_RAW:-https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main}"
 SCRIPT_NAME="statusline-command.sh"
 
-target_dir="$HOME/.claude"
+# Claude Code's config dir: CLAUDE_CONFIG_DIR when set, else ~/.claude (the
+# same rule the runtime script uses, so it finds what we install).
+target_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+case "${OSTYPE:-}" in msys*|cygwin*) target_dir="${target_dir//\\//}" ;; esac
+[ "${#target_dir}" -gt 1 ] && target_dir="${target_dir%/}"
 target_file="${target_dir}/${SCRIPT_NAME}"
 settings_file="${target_dir}/settings.json"
 

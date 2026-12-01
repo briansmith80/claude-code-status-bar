@@ -14,11 +14,12 @@
   Install from a local clone instead of downloading (used by CI and offline installs).
 
 .PARAMETER TargetDir
-  Install destination. Defaults to $env:USERPROFILE\.claude.
+  Install destination. Defaults to $env:CLAUDE_CONFIG_DIR when set, else
+  $env:USERPROFILE\.claude (the same dir Claude Code and the script use).
 #>
 param(
   [string]$SourceDir = '',
-  [string]$TargetDir = (Join-Path $env:USERPROFILE '.claude')
+  [string]$TargetDir = $(if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' })
 )
 
 $ErrorActionPreference = 'Stop'

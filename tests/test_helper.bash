@@ -18,6 +18,9 @@ STATUSLINE_SCRIPT="${REPO_ROOT}/statusline-command.sh"
 setup() {
   TEST_HOME="$(mktemp -d "${BATS_TMPDIR:-/tmp}/cc-statusline-XXXXXX")"
   mkdir -p "${TEST_HOME}/.claude"
+  # The script prefers CLAUDE_CONFIG_DIR over $HOME/.claude; a value in the
+  # developer's shell would point every test at their real config.
+  unset CLAUDE_CONFIG_DIR
 
   # The script adopts a UTF-8 locale internally, so width assertions must
   # count characters too. A shell with no locale (Git Bash with LANG unset)
