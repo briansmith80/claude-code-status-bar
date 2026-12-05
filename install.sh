@@ -142,32 +142,14 @@ fi
 # Quote the script paths so the commands survive profile dirs with spaces
 # (e.g. C:/Users/John Smith) under every spawn shell (bash, PowerShell, cmd)
 command_value="bash \"${settings_script_path}\""
-# Subagent panel rows need Node.js; only wire them when node is available
-subagent_value=""
-if command -v node > /dev/null 2>&1; then
-  subagent_value="node \"${settings_subagent_path}\""
-fi
-# JSON-escaped copies for contexts that write raw JSON text
+# The subagentStatusLine command this installer wrote before the agent rows
+# became a mod; used below only to recognise (and retire) that entry.
+subagent_value="node \"${settings_subagent_path}\""
+# JSON-escaped copy for contexts that write raw JSON text
 command_value_json=${command_value//\"/\\\"}
-subagent_value_json=${subagent_value//\"/\\\"}
 
 if [ ! -f "$settings_file" ]; then
-  if [ -n "$subagent_value" ]; then
-    cat > "$settings_file" <<EOF
-{
-  "statusLine": {
-    "type": "command",
-    "command": "${command_value_json}",
-    "refreshInterval": 60
-  },
-  "subagentStatusLine": {
-    "type": "command",
-    "command": "${subagent_value_json}"
-  }
-}
-EOF
-  else
-    cat > "$settings_file" <<EOF
+  cat > "$settings_file" <<EOF
 {
   "statusLine": {
     "type": "command",
@@ -176,24 +158,17 @@ EOF
   }
 }
 EOF
-  fi
   echo "  Created settings: ${settings_file}"
-elif grep -q '"statusLine"' "$settings_file" && { [ -z "$subagent_value" ] || grep -q '"subagentStatusLine"' "$settings_file"; }; then
+elif grep -q '"statusLine"' "$settings_file"; then
   echo "  settings.json already configured — skipped."
 elif command -v node > /dev/null 2>&1; then
   node -e "
     const fs = require('fs');
     const data = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
-    const added = [];
-    if (!data.statusLine) { data.statusLine = { type: 'command', command: process.argv[2], refreshInterval: 60 }; added.push('statusLine'); }
-    if (process.argv[3] && !data.subagentStatusLine) { data.subagentStatusLine = { type: 'command', command: process.argv[3] }; added.push('subagentStatusLine'); }
-    if (added.length) {
-      fs.writeFileSync(process.argv[1], JSON.stringify(data, null, 2) + '\n');
-      console.log('  Updated settings (' + added.join(', ') + '): ' + process.argv[1]);
-    } else {
-      console.log('  settings.json already configured — skipped.');
-    }
-  " "$settings_file" "$command_value" "$subagent_value"
+    data.statusLine = { type: 'command', command: process.argv[2], refreshInterval: 60 };
+    fs.writeFileSync(process.argv[1], JSON.stringify(data, null, 2) + '\n');
+    console.log('  Updated settings (statusLine): ' + process.argv[1]);
+  " "$settings_file" "$command_value"
 elif command -v python3 > /dev/null 2>&1; then
   python3 -c "
 import json, sys
@@ -260,27 +235,62 @@ fi
 # Git Bash, and unquoted paths, which break on profile dirs with spaces.
 # Rewrite only exact matches of this installer's own old commands; customised
 # entries are never touched.
-if [ -f "$settings_file" ] && [ -n "$subagent_value" ] \
+if [ -f "$settings_file" ] && command -v node > /dev/null 2>&1 \
   && command -v cygpath > /dev/null 2>&1; then
   node -e "
     const fs = require('fs');
-    const [file, newBash, oldBash1, oldBash2, newNode, oldNode1, oldNode2] = process.argv.slice(1);
+    const [file, newBash, oldBash1, oldBash2] = process.argv.slice(1);
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const migrated = [];
-    const fix = (key, fresh, ...old) => {
-      const entry = data[key];
-      if (entry && old.includes(entry.command)) { entry.command = fresh; migrated.push(key); }
-    };
-    fix('statusLine', newBash, oldBash1, oldBash2);
-    fix('subagentStatusLine', newNode, oldNode1, oldNode2);
-    if (migrated.length) {
+    const entry = data.statusLine;
+    if (entry && [oldBash1, oldBash2].includes(entry.command)) {
+      entry.command = newBash;
       fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
-      console.log('  Migrated to Windows-native quoted paths (' + migrated.join(', ') + '): ' + file);
+      console.log('  Migrated to Windows-native quoted paths (statusLine): ' + file);
     }
   " "$settings_file" \
     "$command_value" "bash ${target_file}" "bash ${settings_script_path}" \
-    "$subagent_value" "node ${target_dir}/statusline-subagent.js" "node ${settings_subagent_path}" \
     || echo "  Settings migration check skipped (could not parse settings.json)."
+fi
+
+# ── Retire subagentStatusLine (now a mod) ────────────────────
+# Claude Code deprecated the subagentStatusLine setting in favour of mods and
+# warns about it at startup; the agent panel rows now ship as the
+# status-bar-agent-rows mod (mods/agent-rows). Remove only an entry this
+# installer wrote (any of its path forms), and only once Claude Code draws the
+# rows through a mod (2.1.326+). A custom entry is never touched.
+mods_min="2.1.326"
+cc_version=$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1) || cc_version=""
+oldest=$(printf '%s\n%s\n' "$mods_min" "${cc_version:-0.0.0}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
+if [ -n "$cc_version" ] && [ "$oldest" = "$mods_min" ] \
+  && [ -f "$settings_file" ] && grep -q '"subagentStatusLine"' "$settings_file"; then
+  own_forms=("$subagent_value" "node ${settings_subagent_path}" "node ${target_dir}/statusline-subagent.js" "node ~/.claude/statusline-subagent.js")
+  retire_py='
+import json, sys
+path, own = sys.argv[1], sys.argv[2:]
+with open(path) as f: data = json.load(f)
+entry = data.get("subagentStatusLine")
+if isinstance(entry, dict) and entry.get("command") in own:
+    del data["subagentStatusLine"]
+    with open(path, "w") as f: json.dump(data, f, indent=2); f.write("\n")
+    print("  Removed the deprecated subagentStatusLine entry: " + path)
+'
+  if command -v node > /dev/null 2>&1; then
+    node -e "
+      const fs = require('fs');
+      const [file, ...own] = process.argv.slice(1);
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const entry = data.subagentStatusLine;
+      if (entry && own.includes(entry.command)) {
+        delete data.subagentStatusLine;
+        fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+        console.log('  Removed the deprecated subagentStatusLine entry: ' + file);
+      }
+    " "$settings_file" "${own_forms[@]}" || true
+  elif command -v python3 > /dev/null 2>&1; then
+    python3 -c "$retire_py" "$settings_file" "${own_forms[@]}" || true
+  elif command -v python > /dev/null 2>&1; then
+    python -c "$retire_py" "$settings_file" "${own_forms[@]}" || true
+  fi
 fi
 
 # ── Clear update cache ────────────────────────────────────────
@@ -288,3 +298,8 @@ rm -f "${target_dir}/.statusline-update-cache"
 
 echo ""
 echo "Done! Your status bar should appear automatically."
+echo ""
+echo "  The agent panel rows (status, elapsed, tokens and tok/s for each subagent)"
+echo "  are a Claude Code mod now. To add them, run in Claude Code 2.1.326 or later:"
+echo "    /plugin marketplace add briansmith80/claude-code-status-bar"
+echo "    /plugin install status-bar-agent-rows@claude-code-status-bar"
