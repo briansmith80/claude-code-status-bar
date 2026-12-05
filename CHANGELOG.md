@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.29.0] - 2026-12-05
+
+The agent panel rows move to a Claude Code mod, and an expired usage window no longer shows an old number. Thanks to @ArtMin96 (#74).
+
+### Added
+
+- **`status-bar-agent-rows` mod.** Claude Code 2.1.326 deprecated the `subagentStatusLine` setting in favour of mods and warns at startup while it is set. The agent panel rows (status icon, elapsed time, tokens and a live tok/s rate per subagent) now ship as a mod in `mods/agent-rows`, listed in this repo's marketplace. Install it with `/plugin install status-bar-agent-rows@claude-code-status-bar`. It reads `subagent_rows` from `statusline.conf` like before. `statusline-subagent.js` stays for Claude Code older than 2.1.326.
+
+### Changed
+
+- **The installers no longer write `subagentStatusLine`.** On Claude Code 2.1.326+ they remove the entry they wrote earlier (only their own; a custom one is left alone), so the startup warning goes away.
+
+### Fixed
+
+- **An expired usage window is dropped.** A usage cache that outlived its window (failed fetches, a machine off for days, or a plan whose 5h limit was removed) showed the old number at the next session start, before Claude Code sends its own `rate_limits`. A window whose reset time has passed is now hidden.
+- **Agent rows (in the mod):** zero readings before an agent's first request no longer count as burn (they inflated tok/s and flattened the sparkline), and a narrow row gives the description the whole width once the numbers are dropped.
+
+### Internal
+
+- New `tests/usage_expired.bats` (4) and mod tests in `mods/agent-rows/hooks/agent-rows.test.ts`. Suite 256.
+
 ## [2.28.0] - 2026-12-04
 
 An opt-in session file so other local tools can see each session's real context window. Off by default; the bar itself is unchanged either way.

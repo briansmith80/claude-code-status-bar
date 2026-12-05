@@ -642,6 +642,7 @@ See [`tests/README.md`](tests/README.md) for layout details.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md). Recent highlights:
 
+- **2.29.0**: the agent panel rows now ship as the `status-bar-agent-rows` mod (Claude Code 2.1.326 deprecated `subagentStatusLine`), the installers stop writing that setting, and a usage window whose reset time has passed no longer shows an old number.
 - **2.28.0**: opt-in `session_file` keeps a small JSON file per session with the real context window size, the tokens in context and the auto-compact point, so another local tool (a terminal panel, say) can show each session's context use. Hooks are never told the window size; only the status line is. Off by default, and the bar looks the same either way.
 - **2.27.1**: the usage fetch sends your Claude login token, not an MCP server's token stored next to it, and the bar, installers and `/configure` now honour `CLAUDE_CONFIG_DIR`.
 - **2.27.0**: nothing runs inside the render any more: the first-render git probe is detached too (the render waits briefly for it), a cold start parses only the last 4 MB of a transcript, cache files are written through a temp file and rename, and all background jobs due in one render start with a single spawn.
