@@ -13,6 +13,14 @@
       "homepage": "https://github.com/briansmith80/claude-code-status-bar",
       "license": "MIT",
       "keywords": ["statusline", "status-bar", "claude-code", "usage", "rate-limit", "burn-rate", "forecast", "context-window", "auto-compact", "git", "cost", "subagent", "activity", "themes", "pacing", "windows", "bash"]
+    },
+    {
+      "name": "status-bar-agent-rows",
+      "source": "./mods/agent-rows",
+      "description": "The status bar's agent panel rows as a Claude Code mod: status icon, elapsed time, tokens and a live tok/s rate for every subagent. Replaces the deprecated subagentStatusLine setting.",
+      "homepage": "https://github.com/briansmith80/claude-code-status-bar",
+      "license": "MIT",
+      "keywords": ["statusline", "subagent", "agents", "mod", "tokens"]
     }
   ]
 }

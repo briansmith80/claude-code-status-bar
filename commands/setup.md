@@ -34,8 +34,8 @@ target_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 cp "${plugin_dir}statusline-command.sh" "${target_dir}/statusline-command.sh"
 chmod +x "${target_dir}/statusline-command.sh"
 
-# Copy Node.js helpers: live activity line + subagent panel rows
-# (optional but recommended)
+# Copy the Node.js helper for the live activity line (optional but recommended).
+# statusline-subagent.js is kept only for Claude Code before 2.1.326.
 if [ -f "${plugin_dir}statusline-helper.js" ]; then
   cp "${plugin_dir}statusline-helper.js" "${target_dir}/statusline-helper.js"
 fi
@@ -83,17 +83,13 @@ The statusLine config should be:
 
 `refreshInterval` (seconds) controls how often Claude Code re-runs the bar while idle — without it, the countdown labels and live-activity line only update on a new message. Recommended: `2`+ on Windows, `1` on macOS/Linux (a value below the script's runtime blanks the bar). Set a low odd value like `3` if the user enables `activity_pulse`/`activity_scanner` (see Step 5).
 
-When Node.js is available, also merge a subagentStatusLine entry (skip if one already exists, asking the user before replacing). This styles the agent panel rows shown while Task-tool subagents run (Claude Code draws workflow and background-task rows itself):
-```json
-{
-  "subagentStatusLine": {
-    "type": "command",
-    "command": "node ~/.claude/statusline-subagent.js"
-  }
-}
+Do not add a `subagentStatusLine` entry: Claude Code deprecated that setting in favour of mods and warns about it at startup. The agent panel rows (status icon, elapsed time, tokens and tok/s for each subagent) ship as the `status-bar-agent-rows` mod in this repository instead. If settings.json has a `subagentStatusLine` entry whose command runs `statusline-subagent.js`, ask the user before removing it. Then tell the user to add the rows with (Claude Code 2.1.326 or later):
+
+```
+/plugin install status-bar-agent-rows@claude-code-status-bar
 ```
 
-On Windows, write the expanded Windows-native path, quoted, instead of `~` (for example `node \"C:/Users/name/.claude/statusline-subagent.js\"`). Claude Code may spawn this command via PowerShell or cmd, which do not expand `~` or resolve MSYS-style `/c/...` paths for node, making the renderer fail silently; quoting keeps the command working when the profile directory contains spaces. The same applies to the statusLine entry: prefer `bash \"C:/Users/name/.claude/statusline-command.sh\"`.
+On Windows, write the expanded Windows-native path, quoted, instead of `~`. Claude Code may spawn the command via PowerShell or cmd, which do not expand `~` or resolve MSYS-style `/c/...` paths, and quoting keeps it working when the profile directory contains spaces. For example, prefer `bash \"C:/Users/name/.claude/statusline-command.sh\"`.
 
 ## Step 4: Test
 

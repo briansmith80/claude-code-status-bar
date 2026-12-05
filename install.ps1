@@ -143,18 +143,22 @@ if (-not (Get-Command bash -ErrorAction SilentlyContinue)) {
 # (e.g. C:/Users/John Smith) under every spawn shell (bash, PowerShell, cmd).
 $fwdTarget = $TargetDir -replace '\\', '/'
 $statusCmd = "bash `"$fwdTarget/statusline-command.sh`""
-$subagentCmd = $null
-if (Get-Command node -ErrorAction SilentlyContinue) {
-  $subagentCmd = "node `"$fwdTarget/statusline-subagent.js`""
-}
+# The subagentStatusLine command older installs wrote; used below only to
+# recognise (and retire) that entry now that the agent rows are a mod.
+$subagentCmd = "node `"$fwdTarget/statusline-subagent.js`""
+
+# Claude Code draws the agent rows through a mod from 2.1.326 on, and warns
+# that subagentStatusLine is deprecated in favour of mods.
+$modsCapable = $false
+try {
+  $ccVersion = (& claude --version 2>$null | Select-String -Pattern '\d+\.\d+\.\d+').Matches[0].Value
+  $modsCapable = ([version]$ccVersion -ge [version]'2.1.326')
+} catch { $modsCapable = $false }
 
 $settingsFile = Join-Path $TargetDir 'settings.json'
 if (-not (Test-Path $settingsFile)) {
   $settings = [ordered]@{
     statusLine = [ordered]@{ type = 'command'; command = $statusCmd; refreshInterval = 60 }
-  }
-  if ($subagentCmd) {
-    $settings['subagentStatusLine'] = [ordered]@{ type = 'command'; command = $subagentCmd }
   }
   Write-NoBomFile -Path $settingsFile -Content (($settings | ConvertTo-Json -Depth 5) + "`n")
   Write-Host "  Created settings: $settingsFile"
@@ -167,30 +171,34 @@ if (-not (Test-Path $settingsFile)) {
         -NotePropertyValue ([pscustomobject]@{ type = 'command'; command = $statusCmd; refreshInterval = 60 })
       $added += 'statusLine'
     }
-    if ($subagentCmd -and -not $json.PSObject.Properties['subagentStatusLine']) {
-      $json | Add-Member -NotePropertyName 'subagentStatusLine' `
-        -NotePropertyValue ([pscustomobject]@{ type = 'command'; command = $subagentCmd })
-      $added += 'subagentStatusLine'
-    }
     # Migrate commands written by older installs: MSYS-style paths (from
     # install.sh under Git Bash, e.g. "node /c/Users/...") fail when Claude
     # Code spawns the command via PowerShell or cmd, and unquoted paths break
     # on profile dirs with spaces. Rewrite only exact matches of our own old
     # commands; customised entries are never touched.
     $migrated = @()
+    $msysTarget = $null
     if ($TargetDir -match '^([A-Za-z]):[\\/](.*)$') {
       $msysTarget = '/' + $Matches[1].ToLower() + '/' + ($Matches[2] -replace '\\', '/')
-      $oldForms = @{
-        statusLine         = @("bash $msysTarget/statusline-command.sh", "bash $fwdTarget/statusline-command.sh")
-        subagentStatusLine = @("node $msysTarget/statusline-subagent.js", "node $fwdTarget/statusline-subagent.js")
+      $oldForms = @("bash $msysTarget/statusline-command.sh", "bash $fwdTarget/statusline-command.sh")
+      $entry = $json.PSObject.Properties['statusLine']
+      if ($entry -and $oldForms -contains $entry.Value.command) {
+        $entry.Value.command = $statusCmd
+        $migrated += 'statusLine'
       }
-      $freshCmds = @{ statusLine = $statusCmd; subagentStatusLine = $subagentCmd }
-      foreach ($key in @('statusLine', 'subagentStatusLine')) {
-        $entry = $json.PSObject.Properties[$key]
-        if ($freshCmds[$key] -and $entry -and $oldForms[$key] -contains $entry.Value.command) {
-          $entry.Value.command = $freshCmds[$key]
-          $migrated += $key
-        }
+    }
+    # Retire subagentStatusLine: the agent panel rows are the
+    # status-bar-agent-rows mod now. Remove only an entry this installer wrote
+    # (any of its path forms), and only on a Claude Code that draws the rows
+    # through a mod; a custom entry is never touched.
+    $retired = $false
+    $subProp = $json.PSObject.Properties['subagentStatusLine']
+    if ($modsCapable -and $subProp -and $subProp.Value) {
+      $ownForms = @($subagentCmd, "node $fwdTarget/statusline-subagent.js", 'node ~/.claude/statusline-subagent.js')
+      if ($msysTarget) { $ownForms += "node $msysTarget/statusline-subagent.js" }
+      if ($ownForms -contains $subProp.Value.command) {
+        $json.PSObject.Properties.Remove('subagentStatusLine')
+        $retired = $true
       }
     }
     # Older installs (pre-v2.10.1) created a statusLine block with no
@@ -203,11 +211,12 @@ if (-not (Test-Path $settingsFile)) {
       $slProp.Value | Add-Member -NotePropertyName 'refreshInterval' -NotePropertyValue 60
       $refreshAdded = $true
     }
-    if ($added.Count -gt 0 -or $migrated.Count -gt 0 -or $refreshAdded) {
+    if ($added.Count -gt 0 -or $migrated.Count -gt 0 -or $refreshAdded -or $retired) {
       Write-NoBomFile -Path $settingsFile -Content (($json | ConvertTo-Json -Depth 50) + "`n")
       if ($added.Count -gt 0) { Write-Host "  Updated settings ($($added -join ', ')): $settingsFile" }
       if ($migrated.Count -gt 0) { Write-Host "  Migrated to Windows-native quoted paths ($($migrated -join ', ')): $settingsFile" }
       if ($refreshAdded) { Write-Host "  Added statusLine.refreshInterval (60): $settingsFile" }
+      if ($retired) { Write-Host "  Removed the deprecated subagentStatusLine entry: $settingsFile" }
     } else {
       Write-Host "  settings.json already configured - skipped."
     }
@@ -215,9 +224,6 @@ if (-not (Test-Path $settingsFile)) {
     Write-Warning "Could not update settings.json automatically: $($_.Exception.Message)"
     Write-Host '  Add this to settings.json yourself:'
     Write-Host "    `"statusLine`": { `"type`": `"command`", `"command`": `"$statusCmd`", `"refreshInterval`": 60 }"
-    if ($subagentCmd) {
-      Write-Host "    `"subagentStatusLine`": { `"type`": `"command`", `"command`": `"$subagentCmd`" }"
-    }
   }
 }
 
@@ -226,3 +232,8 @@ Remove-Item -Path (Join-Path $TargetDir '.statusline-update-cache') -Force -Erro
 
 Write-Host ''
 Write-Host 'Done! Your status bar should appear automatically.'
+Write-Host ''
+Write-Host '  The agent panel rows (status, elapsed, tokens and tok/s for each subagent)'
+Write-Host '  are a Claude Code mod now. To add them, run in Claude Code 2.1.326 or later:'
+Write-Host '    /plugin marketplace add briansmith80/claude-code-status-bar'
+Write-Host '    /plugin install status-bar-agent-rows@claude-code-status-bar'

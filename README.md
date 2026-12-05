@@ -63,9 +63,9 @@ irm https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main/i
 
 <br>
 
-1. Download `statusline-command.sh`, the two optional Node.js helpers (`statusline-helper.js` for the activity line, `statusline-subagent.js` for the agent panel rows), and the version file into `~/.claude/`.
-2. Create `~/.claude/settings.json` with a `statusLine` entry (plus a `subagentStatusLine` entry when Node.js is available), or merge the missing entries into your existing file **without touching your other settings**. The bash installer merges using node, python3, or python; the PowerShell installer does it natively.
-3. Existing `statusLine` and `subagentStatusLine` entries are left untouched, with one exception: commands this installer itself wrote in an older format (MSYS-style `/c/...` or unquoted paths, which fail under some spawn shells on Windows) are upgraded in place on re-run. Migrating from another status line? Remove your old entry first, then re-run the installer.
+1. Download `statusline-command.sh`, the optional Node.js helpers (`statusline-helper.js` for the activity line; `statusline-subagent.js`, the agent panel renderer for Claude Code before 2.1.326), and the version file into `~/.claude/`.
+2. Create `~/.claude/settings.json` with a `statusLine` entry, or merge it into your existing file **without touching your other settings**. The bash installer merges using node, python3, or python; the PowerShell installer does it natively.
+3. An existing `statusLine` entry is left untouched, with one exception: a command this installer itself wrote in an older format (MSYS-style `/c/...` or unquoted paths, which fail under some spawn shells on Windows) is upgraded in place on re-run. On Claude Code 2.1.326+, a `subagentStatusLine` entry this installer wrote earlier is removed (the agent rows are a [mod](#subagent-status-line) now); a custom one is left alone. Migrating from another status line? Remove your old entry first, then re-run the installer.
 4. If the bash installer finds no JSON-capable interpreter, it prints the exact snippets to paste into `settings.json` yourself.
 5. Clear the update-check cache so the new version is picked up immediately.
 
@@ -134,7 +134,7 @@ curl -fsSL https://raw.githubusercontent.com/briansmith80/claude-code-status-bar
 - **Burn-rate forecast**: when you're on track to hit a limit *before* it resets, the countdown turns into a `▲time-to-limit` warning (e.g. `▲1h20m`). It stays quiet while you're under pace, so it only speaks up when it matters.
 - **Model-scoped weekly limits**: if your plan carries a per-model weekly cap (the "Fable"/"Opus" row on claude.ai) and it's running hotter than the all-models one, the weekly bar swaps to it — `wk:Fable (3d17h) ███░░ 36%` — because that's the limit that will actually throttle you.
 - **Live activity line**: running tools, completed tool counts, subagent status, and todo progress, parsed from Claude Code's transcript by an optional Node.js helper.
-- **Subagent panel rows**: a status icon, elapsed time, token cost, and a live `tok/s` burn rate for every running Task-tool subagent.
+- **Subagent panel rows**: a status icon, elapsed time, token cost, and a live `tok/s` burn rate for every running subagent, as a Claude Code mod.
 - **Pure bash, no jq**: bash 3.2+ (stock macOS works); JSON is parsed with bash regex, so there's nothing to compile or install on Windows.
 - **Never blocks**: update checks, the usage fallback, and transcript parsing all run in background subshells; the bar renders from caches.
 
@@ -474,12 +474,19 @@ The script normally runs with no arguments, fed JSON on stdin by Claude Code. Th
 
 ## Subagent status line
 
-While Task-tool subagents run, Claude Code shows an agent panel below the prompt. The optional `statusline-subagent.js` renderer (wired automatically when Node.js is available) restyles those rows to match the status bar and adds live numbers:
+While subagents run, Claude Code shows an agent panel below the prompt. The `status-bar-agent-rows` mod restyles those rows to match the status bar and adds live numbers:
 
 ```
 ⚒ Audit the usage parsing code  1m24s · 12.4k tok · 354 tok/s ▄▅▆▇▇▆█
 ✓ Verify the rate-limit fix     3m2s · 48.1k tok
 ✗ security review               41s · 2k tok
+```
+
+Install it in Claude Code 2.1.326 or later:
+
+```
+/plugin marketplace add briansmith80/claude-code-status-bar
+/plugin install status-bar-agent-rows@claude-code-status-bar
 ```
 
 <details>
@@ -488,13 +495,13 @@ While Task-tool subagents run, Claude Code shows an agent panel below the prompt
 <br>
 
 - **Status at a glance**: `⚒` running (yellow), `✓` done (green), `✗` failed (red), `◌` queued (dim), using your `colour_theme` and honouring `NO_COLOR`.
-- **Elapsed time** per task, ticking with each panel refresh (roughly every 5 seconds).
-- **Token cost and burn rate**: Claude Code samples each task's token count on every refresh; the renderer turns those samples into a `tok/s` rate plus a small sparkline, so a runaway agent is visible before it finishes.
-- **Aligned and width-aware**: descriptions are padded into a column across rows, and each row is trimmed to the panel width (the sparkline is dropped first, then the rate).
-- **Fail-safe**: on any error or unexpected input the script prints nothing and Claude Code falls back to its default rows. Set `subagent_rows=false` in `statusline.conf` to keep the defaults permanently.
-- **Scope**: Claude Code only delegates Task-tool subagent rows to custom renderers (verified against CC 2.1.170). Workflow and background-task rows are drawn by a separate panel path and keep Claude Code's built-in style.
+- **Elapsed time** per agent, ticking with each panel refresh (roughly every 5 seconds).
+- **Token cost and burn rate**: Claude Code samples each agent's token count on every refresh; the mod turns those samples into a `tok/s` rate plus a small sparkline, so a runaway agent is visible before it finishes. Readings from before an agent's first request are left out, so its starting context does not count as burn.
+- **Aligned and width-aware**: descriptions are padded into a column across rows, and each row is trimmed to the panel width (the sparkline is dropped first, then the rate, then the description is shortened).
+- **Fail-safe**: on any error the mod leaves Claude Code's own row in place. Set `subagent_rows=false` in `statusline.conf` to keep the default rows (picked up within 5 seconds, no restart).
+- **How it hooks in**: the mod (`mods/agent-rows/`) answers Claude Code's `AgentRow` render hook with the row's text. It runs inside Claude Code: no process is started per refresh, and it reads only `statusline.conf`.
 
-The installer wires this into `settings.json` when Node.js is present, leaving any existing entry untouched. On Windows it writes a quoted Windows-native path instead of `~` (e.g. `node "C:/Users/name/.claude/statusline-subagent.js"`), because Claude Code may spawn the command via PowerShell or cmd, which don't expand `~` or resolve MSYS `/c/...` paths for node.
+**Why a mod:** Claude Code deprecated the `subagentStatusLine` setting in favour of mods and warns at startup while it is set. Re-running the installer on Claude Code 2.1.326+ removes the `subagentStatusLine` entry it wrote earlier (a custom entry is left alone). `statusline-subagent.js` still ships for older Claude Code versions, wired by hand:
 
 ```json
 {
@@ -558,7 +565,7 @@ Files at `~/.claude/` after install:
 |------|---------|----------------------|
 | `statusline-command.sh` | The script Claude Code runs | Yes |
 | `statusline-helper.js` | Node.js transcript parser (optional) | Yes |
-| `statusline-subagent.js` | Node.js subagent panel renderer (optional) | Yes |
+| `statusline-subagent.js` | Node.js subagent panel renderer for Claude Code before 2.1.326 (the [mod](#subagent-status-line) replaces it) | Yes |
 | `.statusline-version` | Installed version | Yes |
 | `statusline.conf` | Your config overrides | **Never** |
 | `.statusline-update-cache` | Update check cache | Cleared on update |
@@ -590,7 +597,8 @@ claude-code-status-bar/
 ├── install.ps1                   # one-line installer / updater (Windows PowerShell)
 ├── statusline-command.sh         # the status bar (pure bash, installed to ~/.claude/)
 ├── statusline-helper.js          # optional Node.js transcript parser (live activity line)
-├── statusline-subagent.js        # optional Node.js renderer for the subagent panel rows
+├── statusline-subagent.js        # subagent panel renderer for Claude Code before 2.1.326
+├── mods/agent-rows/              # the subagent panel rows as a Claude Code mod (status-bar-agent-rows)
 ├── docs/
 │   ├── assets/                   # README images + generators (hero, animated demo, per-theme previews under themes/)
 │   └── enhancement-backlog.md    # backlog, parked ideas, competitive landscape, principles

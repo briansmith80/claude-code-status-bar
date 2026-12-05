@@ -9,7 +9,8 @@ constraints, so a quick read here will help your contribution land smoothly.
 |------|---------|
 | `statusline-command.sh` | The bash runtime (the status bar). Installed to `~/.claude/`. |
 | `statusline-helper.js` | Optional Node.js transcript parser for the live activity line. |
-| `statusline-subagent.js` | Optional Node.js subagent-panel renderer. |
+| `statusline-subagent.js` | Subagent-panel renderer for Claude Code before 2.1.326 (deprecated `subagentStatusLine`). |
+| `mods/agent-rows/` | The subagent panel rows as a Claude Code mod (`status-bar-agent-rows`); test with `claude plugin test mods/agent-rows`. |
 | `tests/*.bats` | The BATS test suite (runs on macOS, Linux, and Windows/MSYS2 in CI). |
 | `VERSION` | Single source of truth for the version. |
 | `CLAUDE.md` | Full architecture and design rationale. Read this before a non-trivial change. |

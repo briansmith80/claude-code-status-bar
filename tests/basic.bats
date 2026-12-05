@@ -21,7 +21,10 @@ load test_helper
 }
 
 @test "stdin rate_limits: five_hour and seven_day render usage segments" {
-  run_statusline '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65},"total_cost_usd":0.50,"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":1743019200},"seven_day":{"used_percentage":71,"resets_at":1743278400}}}'
+  # Reset times in the near future: a window whose reset has passed is dropped
+  # (usage_expired.bats), and a far-off one balloons the countdown label.
+  local now; now=$(date +%s)
+  run_statusline '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65},"total_cost_usd":0.50,"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":'"$(( now + 3 * 3600 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( now + 4 * 86400 ))"'}}}'
   [ "$status" -eq 0 ]
   assert_plain_contains "5hr"
   assert_plain_contains "42%"

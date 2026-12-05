@@ -813,8 +813,8 @@ activity_colour=true
 activity_fresh_seconds=45
 activity_pulse=false
 activity_scanner=false
-# Consumed by statusline-subagent.js (the subagent panel renderer); declared
-# here so it appears in --dump-config alongside everything else
+# Consumed by the agent-rows mod (mods/agent-rows) and statusline-subagent.js;
+# declared here so it appears in --dump-config alongside everything else
 subagent_rows=true
 
 # Load user overrides (if any).
@@ -2157,6 +2157,30 @@ fetch_usage_data() {
   fi
 
 fi  # end OAuth phase (fallback and/or scoped-limit source)
+
+# Drop a usage window whose reset time has passed: its number belongs to a
+# window that is over. A cache that outlived its window (failed fetches, a
+# machine off for days, or a plan whose 5h limit was removed: the API then
+# answers "five_hour":null, but an older cache still holds the last window)
+# would otherwise show that old number at the next session start, before
+# Claude Code sends its own rate_limits. Each reset time is converted to an
+# epoch once here (stdin's already is one: no fork); the pacing, countdown and
+# forecast helpers below take epochs without a date fork, so on the cache path
+# this saves forks rather than adding one.
+drop_expired_window() {
+  # $1 = name of the percent variable, $2 = name of its resets_at variable
+  local resets="${!2}"
+  [ -n "${!1}" ] && [ -n "$resets" ] || return 0
+  iso_to_epoch "$resets" || return 0
+  printf -v "$2" '%s' "$REPLY"
+  if [ "$REPLY" -le "$NOW_EPOCH" ] 2>/dev/null; then
+    printf -v "$1" '%s' ""
+  fi
+  return 0
+}
+drop_expired_window usage_5h usage_5h_resets
+drop_expired_window usage_7d usage_7d_resets
+drop_expired_window usage_wk_scoped usage_wk_scoped_resets
 
 # Calculate pacing targets — what percentage you *should* have used
 # for even consumption across the rolling window. Result in REPLY.
