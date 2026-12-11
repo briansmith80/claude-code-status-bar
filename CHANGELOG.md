@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.29.1] - 2026-12-11
+
+Two rendering fixes for macOS and non-English locales. Thanks to @ded703 (#75).
+
+### Fixed
+
+- **The folder showed `\~/proj` instead of `~/proj` on macOS.** bash 3.2, the default `/bin/bash` on macOS, keeps the backslash of a literal `\~` in a substitution. The tilde now goes through a variable, which works the same on bash 3.2, 4 and 5.
+- **The cost was unrounded or missing under comma-decimal locales** such as `fr_FR`, `fr_CH` and `de_DE`. bash's `printf` reads numbers with the locale's decimal mark, so it rejected `0.3072045`. The script now pins `LC_NUMERIC=C` (and moves any `LC_ALL` value into `LC_CTYPE`, which would otherwise override it), so the cost shows as `$0.31`. The `LC_NUMERIC=C` workaround in `settings.json` is no longer needed.
+
+### Internal
+
+- 3 new tests in `tests/segments.bats` (the locale tests skip where no comma-decimal locale is installed). Suite 259.
+
 ## [2.29.0] - 2026-12-05
 
 The agent panel rows move to a Claude Code mod, and an expired usage window no longer shows an old number. Thanks to @ArtMin96 (#74).
