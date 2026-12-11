@@ -35,6 +35,19 @@ if [ "${#sl_probe}" -ne 1 ]; then
 fi
 unset sl_probe
 
+# Numbers are formatted with printf '%.2f', which reads and writes the
+# locale's decimal mark: under fr_FR/de_DE it rejects "0.3072045" and the
+# cost showed unrounded (#75). Pin LC_NUMERIC to C. LC_ALL would override
+# it, so hand LC_ALL's value to LC_CTYPE (all the character counting above
+# needs) and drop it. Order matters: unset first, then set each category.
+if [ -n "${LC_ALL-}" ]; then
+  sl_lc="$LC_ALL"
+  unset LC_ALL
+  export LC_CTYPE="$sl_lc"
+  unset sl_lc
+fi
+export LC_NUMERIC=C
+
 # Claude Code's config dir: CLAUDE_CONFIG_DIR when set (Claude Code, the
 # installers and the /setup + /configure commands all honour it), else
 # ~/.claude. Everything (statusline.conf, helpers, caches, settings.json for
@@ -1465,7 +1478,10 @@ fi
 # ── Working Directory ─────────────────────────────────────────
 # Replace home directory prefix with ~ for a shorter display
 home_dir="$HOME"
-short_cwd="${cwd/#$home_dir/\~}"
+# The tilde goes through a variable: bash 3.2 (macOS /bin/bash) keeps the
+# backslash of a literal "\~" in the replacement and showed "\~/proj" (#75).
+sl_tilde='~'
+short_cwd="${cwd/#$home_dir/$sl_tilde}"
 sanitize "$short_cwd"; short_cwd=$REPLY
 
 sl_profile "stdin+fields"
