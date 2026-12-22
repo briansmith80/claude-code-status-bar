@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Security
+
+- **A project's own git settings no longer reach the bar's git calls.** git can be told by a repo's config to run a program when it reads files or fetches. The bar now runs git without fetching, ignores bare repos inside a clone, doesn't look inside submodules, and doesn't read the project's files when the repo's own config sets up a filter, an include or a git-lfs extension.
+- `statusline.conf.example` is in `SHA256SUMS` and is checked before it is installed. The installers and `--update` say so when there was no list to check against.
+
+### Changed
+
+- In a repo whose own config has a `[filter]` or `[include]` section (git-crypt, nbstripout, `git lfs install --local`), the branch, ahead/behind and stashes show and the dirty count doesn't. Moving the `[filter]` section to `~/.gitconfig` brings it back. A normal git-lfs install is not affected.
+- Edits inside a submodule no longer count as dirty. A submodule on another commit still does.
+
+### Fixed
+
+- **`install.ps1` garbled accented letters in `settings.json` under Windows PowerShell 5.1**, which could stop a permission rule from matching. `install.sh` did the same on Windows when only Python was available. If you installed on Windows and have such letters in `settings.json`, check them once.
+- Under PowerShell 7.5+, `install.ps1` no longer rewrites text that looks like a date.
+- Both installers keep a copy (`settings.json.backup-<date>-<time>`) whenever they change `settings.json`.
+- `PRIVACY.md` and `SECURITY.md` now say that current Claude Code versions use the usage API too (`usage_scoped`, on by default).
+
+### Internal
+
+- 13 new tests in `tests/git_untrusted.bats`.
+
 ## [2.29.1] - 2026-12-11
 
 Two rendering fixes for macOS and non-English locales. Thanks to @ded703 (#75).

@@ -82,22 +82,32 @@ for f in $runtime_files; do
   fi
 done
 
+# Check staged file $1 against its SHA256SUMS entry. Fails when the entry is
+# missing or the hash can't be made or differs.
+sums_match() {
+  local actual="" expected="" h n
+  if sha256_of "${stage_dir}/$1"; then actual="$REPLY"; fi
+  while read -r h n _; do
+    n="${n#\*}"; n="${n##*/}"   # drop binary marker; compare basenames
+    if [ "$n" = "$1" ]; then expected="$h"; break; fi
+  done < "${stage_dir}/SHA256SUMS"
+  [ -n "$actual" ] && [ "$actual" = "$expected" ]
+}
+
+have_sums=false
 if have_sha256 && fetch "${REPO_RAW}/SHA256SUMS" "${stage_dir}/SHA256SUMS" 2>/dev/null \
    && [ -s "${stage_dir}/SHA256SUMS" ]; then
+  have_sums=true
   for f in $runtime_files; do
     [ -f "${stage_dir}/${f}" ] || continue   # optional helper not downloaded
-    actual=""; sha256_of "${stage_dir}/${f}" && actual="$REPLY"
-    expected=""
-    while read -r h n _; do
-      n="${n#\*}"; n="${n##*/}"   # drop binary marker; compare basenames
-      if [ "$n" = "$f" ]; then expected="$h"; break; fi
-    done < "${stage_dir}/SHA256SUMS"
-    if [ -z "$actual" ] || [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+    if ! sums_match "$f"; then
       echo "Error: checksum verification failed for ${f} — aborting (nothing installed)." >&2
       exit 1
     fi
   done
   echo "  Integrity verified against SHA256SUMS."
+else
+  echo "  No SHA256SUMS to check against, so the files were not verified."
 fi
 
 # Verified (or skipped gracefully) — move staged files into place.
@@ -114,12 +124,16 @@ echo "  Version: ${VERSION}"
 # statusline.conf from it on first install ONLY — never overwrite an existing
 # one (user config survives updates). Every line in it is commented, so a fresh
 # copy changes nothing; it just makes the options discoverable and editable.
+# Checked like the other files: seeded as statusline.conf, it is run as shell.
 conf_example="${target_dir}/statusline.conf.example"
 conf_file="${target_dir}/statusline.conf"
-if command -v curl > /dev/null 2>&1; then
-  curl -fsSL "${REPO_RAW}/statusline.conf.example" -o "$conf_example" 2>/dev/null || true
-elif command -v wget > /dev/null 2>&1; then
-  wget -qO "$conf_example" "${REPO_RAW}/statusline.conf.example" 2>/dev/null || true
+if fetch "${REPO_RAW}/statusline.conf.example" "${stage_dir}/statusline.conf.example" 2>/dev/null \
+   && [ -s "${stage_dir}/statusline.conf.example" ]; then
+  if [ "$have_sums" = "false" ] || sums_match statusline.conf.example; then
+    mv -f "${stage_dir}/statusline.conf.example" "$conf_example"
+  else
+    echo "  Config template skipped (it does not match SHA256SUMS)."
+  fi
 fi
 if [ -f "$conf_example" ] && [ ! -f "$conf_file" ]; then
   cp "$conf_example" "$conf_file"
@@ -145,6 +159,13 @@ command_value="bash \"${settings_script_path}\""
 # The subagentStatusLine command this installer wrote before the agent rows
 # became a mod; used below only to recognise (and retire) that entry.
 subagent_value="node \"${settings_subagent_path}\""
+# Several steps below may rewrite settings.json. Keep it as it was; the copy is
+# removed again at the end when nothing changed.
+settings_backup=""
+if [ -f "$settings_file" ]; then
+  settings_backup="${settings_file}.backup-$(date +%Y%m%d-%H%M%S)"
+  cp -p "$settings_file" "$settings_backup"
+fi
 # JSON-escaped copy for contexts that write raw JSON text
 command_value_json=${command_value//\"/\\\"}
 
@@ -169,20 +190,22 @@ elif command -v node > /dev/null 2>&1; then
     fs.writeFileSync(process.argv[1], JSON.stringify(data, null, 2) + '\n');
     console.log('  Updated settings (statusLine): ' + process.argv[1]);
   " "$settings_file" "$command_value"
+# The python fallbacks name the encoding: on Windows python otherwise reads the
+# file in the PC's old code page and garbles accented letters.
 elif command -v python3 > /dev/null 2>&1; then
   python3 -c "
-import json, sys
+import io, json, sys
 path, cmd = sys.argv[1], sys.argv[2]
-with open(path) as f: data = json.load(f)
+with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
 data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
 " "$settings_file" "$command_value"
   echo "  Updated settings: ${settings_file}"
 elif command -v python > /dev/null 2>&1; then
   python -c "
-import json, sys
+import io, json, sys
 path, cmd = sys.argv[1], sys.argv[2]
-with open(path) as f: data = json.load(f)
+with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
 data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
 " "$settings_file" "$command_value"
@@ -217,9 +240,9 @@ if [ -f "$settings_file" ] && grep -q '"statusLine"' "$settings_file"; then
   elif command -v python3 > /dev/null 2>&1 || command -v python > /dev/null 2>&1; then
     py=python3; command -v python3 > /dev/null 2>&1 || py=python
     "$py" -c "
-import json, sys
+import io, json, sys
 path = sys.argv[1]
-with open(path) as f: data = json.load(f)
+with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
 sl = data.get('statusLine')
 if isinstance(sl, dict) and 'refreshInterval' not in sl:
     sl['refreshInterval'] = 60
@@ -265,9 +288,9 @@ if [ -n "$cc_version" ] && [ "$oldest" = "$mods_min" ] \
   && [ -f "$settings_file" ] && grep -q '"subagentStatusLine"' "$settings_file"; then
   own_forms=("$subagent_value" "node ${settings_subagent_path}" "node ${target_dir}/statusline-subagent.js" "node ~/.claude/statusline-subagent.js")
   retire_py='
-import json, sys
+import io, json, sys
 path, own = sys.argv[1], sys.argv[2:]
-with open(path) as f: data = json.load(f)
+with io.open(path, encoding="utf-8-sig") as f: data = json.load(f)
 entry = data.get("subagentStatusLine")
 if isinstance(entry, dict) and entry.get("command") in own:
     del data["subagentStatusLine"]
@@ -290,6 +313,14 @@ if isinstance(entry, dict) and entry.get("command") in own:
     python3 -c "$retire_py" "$settings_file" "${own_forms[@]}" || true
   elif command -v python > /dev/null 2>&1; then
     python -c "$retire_py" "$settings_file" "${own_forms[@]}" || true
+  fi
+fi
+
+if [ -n "$settings_backup" ]; then
+  if cmp -s "$settings_backup" "$settings_file"; then
+    rm -f "$settings_backup"
+  else
+    echo "  Settings backup: ${settings_backup}"
   fi
 fi
 

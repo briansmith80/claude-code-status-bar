@@ -325,8 +325,21 @@ have_sha256() {
 # verbosity by redirecting. Writes .statusline-version on success. Never
 # touches statusline.conf or settings.json.
 # Usage: perform_self_update REMOTE_VERSION   ->  0 ok / 1 failed
+# Check file $1 against its entry (basename $2) in the SHA256SUMS file $3.
+# Fails when the entry is missing or the hash can't be made or differs.
+sums_match() {
+  local actual="" expected="" h n
+  if sha256_of "$1"; then actual="$REPLY"; fi
+  while read -r h n _; do
+    n="${n#\*}"      # drop the binary-mode marker some tools emit
+    n="${n##*/}"     # compare basenames
+    if [ "$n" = "$2" ]; then expected="$h"; break; fi
+  done < "$3"
+  [ -n "$actual" ] && [ "$actual" = "$expected" ]
+}
+
 perform_self_update() {
-  local new_ver="$1" f g failed="" sums_tmp actual expected h n
+  local new_ver="$1" f g failed="" sums_tmp have_sums=false
   local files="statusline-command.sh statusline-helper.js statusline-subagent.js"
   # Self-heal staging files left behind by a previously killed attempt.
   find "$SCRIPT_DIR" -maxdepth 1 -name '*.update.*' -mmin +60 -delete 2>/dev/null || true
@@ -348,30 +361,25 @@ perform_self_update() {
   # canonical path, they don't gate every environment.
   sums_tmp="${SCRIPT_DIR}/.SHA256SUMS.update.$$"
   if have_sha256 && http_get "${REPO_RAW}/SHA256SUMS" 20 > "$sums_tmp" 2>/dev/null && [ -s "$sums_tmp" ]; then
+    have_sums=true
     for f in $files; do
-      actual=""
-      if sha256_of "${SCRIPT_DIR}/.${f}.update.$$"; then actual="$REPLY"; fi
-      expected=""
-      while read -r h n _; do
-        n="${n#\*}"      # drop the binary-mode marker some tools emit
-        n="${n##*/}"     # compare basenames
-        if [ "$n" = "$f" ]; then expected="$h"; break; fi
-      done < "$sums_tmp"
-      if [ -z "$actual" ] || [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+      if ! sums_match "${SCRIPT_DIR}/.${f}.update.$$" "$f" "$sums_tmp"; then
         echo "  ✗ checksum verification failed for ${f} — aborting update"
         for g in $files; do rm -f "${SCRIPT_DIR}/.${g}.update.$$"; done
         rm -f "$sums_tmp"
         return 1
       fi
     done
+  else
+    echo "  · no SHA256SUMS to check against, so the files were not verified"
   fi
-  rm -f "$sums_tmp"
   for f in $files; do
     if mv "${SCRIPT_DIR}/.${f}.update.$$" "${SCRIPT_DIR}/${f}" 2>/dev/null; then
       echo "  ✓ ${f}"
     else
       failed="$f"
       for g in $files; do rm -f "${SCRIPT_DIR}/.${g}.update.$$"; done
+      rm -f "$sums_tmp"
       echo "  ✗ could not replace ${failed} (in use?)"
       return 1
     fi
@@ -382,16 +390,19 @@ perform_self_update() {
   # Best-effort: refresh the commented config template, and seed statusline.conf
   # from it on first run ONLY — never overwrite an existing user config. Failure
   # here never affects the update (the script + helpers are already in place).
+  # The template is checked like the rest: seeded as statusline.conf, it runs.
   local ex_tmp="${SCRIPT_DIR}/.statusline.conf.example.update.$$"
   if http_get "${REPO_RAW}/statusline.conf.example" 20 > "$ex_tmp" 2>/dev/null && [ -s "$ex_tmp" ]; then
-    if mv -f "$ex_tmp" "${SCRIPT_DIR}/statusline.conf.example" 2>/dev/null; then
+    if [ "$have_sums" = "true" ] && ! sums_match "$ex_tmp" "statusline.conf.example" "$sums_tmp"; then
+      echo "  · statusline.conf.example skipped (it does not match SHA256SUMS)"
+    elif mv -f "$ex_tmp" "${SCRIPT_DIR}/statusline.conf.example" 2>/dev/null; then
       echo "  ✓ statusline.conf.example"
       if [ ! -f "${SCRIPT_DIR}/statusline.conf" ] && cp "${SCRIPT_DIR}/statusline.conf.example" "${SCRIPT_DIR}/statusline.conf" 2>/dev/null; then
         echo "  ✓ statusline.conf (created — edit to customise)"
       fi
     fi
   fi
-  rm -f "$ex_tmp" 2>/dev/null || true
+  rm -f "$ex_tmp" "$sums_tmp" 2>/dev/null || true
   return 0
 }
 
@@ -1487,7 +1498,8 @@ sanitize "$short_cwd"; short_cwd=$REPLY
 sl_profile "stdin+fields"
 # ── Git Info ──────────────────────────────────────────────────
 # Detect branch, dirty count, ahead/behind, and stash count.
-# Uses -c core.fsmonitor=false to skip filesystem monitoring overhead.
+# Every git call goes through git_ro (see there): the folder can hold somebody
+# else's repo, and a repo's own settings can name programs for git to start.
 # Guard: cwd must be a real directory to avoid traversal via crafted JSON.
 #
 # Result cache (git_cache_seconds, default 5): each folder's result is cached
@@ -1539,28 +1551,104 @@ fnv_hash() {
   printf -v REPLY '%08x' "$h"
 }
 
+# Run git in folder $1 with the remaining arguments, read-only and without
+# starting programs the repo itself names. A repo is a folder like any other:
+# it can arrive in a zip with its own .git, or inside a clone, and showing its
+# branch must not run anything it brought along.
+#   core.fsmonitor=false          no file-monitor program (and no overhead)
+#   safe.bareRepository=explicit  skip a bare repo found by walking up from the
+#                                 folder; a clone can carry one as plain files
+#   GIT_NO_LAZY_FETCH, GIT_ALLOW_PROTOCOL  never fetch a missing object, which
+#                                 would start the repo's own transport command
+#                                 (the second covers git older than 2.45)
+# The settings and variables are ignored by a git that does not know them.
+git_ro() {
+  local dir="$1"
+  shift
+  # shellcheck disable=SC2086  # $git_tmo is an intentional optional command prefix
+  GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none $git_tmo git -C "$dir" --no-optional-locks \
+    -c core.fsmonitor=false -c safe.bareRepository=explicit "$@" 2>/dev/null
+}
+
+# Can git read the work tree without starting a program the repo names? `git
+# status` runs a file through its filter when it has to compare the contents,
+# and the filter's command comes from the settings. Filters in the user's own
+# settings (git-lfs, normally) are the user's choice; one in the repo's own
+# config is not, and its name can be anything, so it can't be switched off with
+# -c. $1 = git dir, $2 = common dir. Fails (= do not read) when the repo's
+# config has a [filter] section, an [include] (which can bring one in), an lfs
+# extension (a command git-lfs runs), or can't be read. Section names can't be
+# escaped or split in git's config format, so a text search finds them all; a
+# subsection can hold backslashes, so any backslash in an [lfs "..."] counts.
+git_config_plain() {
+  local f rc
+  for f in "$2/config" "$1/config.worktree"; do
+    case "$f" in */config.worktree) [ -e "$f" ] || continue ;; esac
+    rc=0
+    LC_ALL=C grep -qiE '\[(filter|include)|\[lfs(\.|[[:space:]]+"(extension|[^"]*\\))' "$f" 2>/dev/null || rc=$?
+    [ "$rc" -eq 1 ] || return 1   # 1 = read to the end, nothing found
+  done
+  return 0
+}
+
+# Branch, detached commit and ahead/behind of folder $1 from the refs alone:
+# no file of the work tree is opened, so there is no dirty count.
+git_probe_refs() {
+  local ab
+  if git_c_head=$(git_ro "$1" symbolic-ref -q HEAD); then
+    git_c_head="${git_c_head#refs/heads/}"
+  else
+    git_c_oid=$(git_ro "$1" rev-parse -q --verify HEAD) || git_c_oid=""
+    git_c_head=""
+    if [ -n "$git_c_oid" ]; then git_c_head="(detached)"; fi
+  fi
+  if [ "$show_ahead_behind" = "true" ]; then
+    ab=$(git_ro "$1" rev-list --count --left-right 'HEAD...@{upstream}') || ab=""
+    case "$ab" in
+      *[!0-9$'\t']*|'') ;;
+      *$'\t'*) git_c_ahead="${ab%%$'\t'*}"; git_c_behind="${ab##*$'\t'}" ;;
+    esac
+  fi
+  return 0
+}
+
 # Run the two git calls for folder $1 and parse them into the git_c_* globals.
 # With a cache file $2, also store the result there atomically (temp file +
 # rename), so a reader in another session never sees a half-written file.
 git_probe() {
-  local dir="$1" file="$2" dirs="" st="" line rest headers=0 ab nl tmp
+  local dir="$1" file="$2" dirs="" st="" line rest headers=0 ab nl tmp git_abs="" common_abs="" in_tree=""
   git_c_repo=false git_c_common="" git_c_oid="" git_c_head=""
   git_c_ahead="" git_c_behind="" git_c_entries=""
   # Repo gate doubles as git-dir discovery: --git-dir for the gate itself,
   # --git-common-dir for the stash log (linked worktrees share the stash in
-  # the common dir). One fork for both.
-  # shellcheck disable=SC2086  # $git_tmo is an intentional optional command prefix
-  dirs=$($git_tmo git -C "$dir" --no-optional-locks -c core.fsmonitor=false rev-parse --git-dir --git-common-dir 2>/dev/null) || dirs=""
+  # the common dir) and the repo's config. One fork for all.
+  dirs=$(git_ro "$dir" rev-parse --is-inside-work-tree --git-dir --git-common-dir) || dirs=""
   if [ -n "$dirs" ]; then
     git_c_repo=true
     git_c_common="${dirs##*$'\n'}"
+    # Exactly three lines, or a path holds a line break and can't be split
+    # back: then in_tree stays empty and the files are not read.
+    nl="${dirs//[!$'\n']/}"
+    if [ "${#nl}" -eq 2 ]; then
+      in_tree="${dirs%%$'\n'*}"
+      git_abs="${dirs#*$'\n'}"; git_abs="${git_abs%$'\n'*}"; common_abs="$git_c_common"
+      case "$git_abs" in /*|[A-Za-z]:*) ;; *) git_abs="$dir/$git_abs" ;; esac
+      case "$common_abs" in /*|[A-Za-z]:*) ;; *) common_abs="$dir/$common_abs" ;; esac
+    fi
     # One `status --porcelain=v2 --branch` call provides the branch name,
     # ahead/behind, and the dirty count — replacing three git forks plus
     # their wc/tr/cut pipelines. Header lines are parsed in pure bash; the
     # entry count comes from line arithmetic so huge dirty trees stay cheap.
-    if [ "$git_status_wanted" = "true" ]; then
-      # shellcheck disable=SC2086  # $git_tmo / $git_uflag are intentional optional args
-      st=$($git_tmo git -C "$dir" --no-optional-locks -c core.fsmonitor=false status --porcelain=v2 --branch $git_uflag 2>/dev/null) || st=""
+    # A submodule is a repo with settings of its own, so its files are left
+    # alone (--ignore-submodules=dirty): one that moved to another commit
+    # counts as dirty, one with edits inside does not.
+    if [ "$git_status_wanted" = "true" ] && [ -n "$in_tree" ]; then
+      if git_config_plain "$git_abs" "$common_abs"; then
+        # shellcheck disable=SC2086  # $git_uflag is an intentional optional arg
+        st=$(git_ro "$dir" status --porcelain=v2 --branch --ignore-submodules=dirty $git_uflag) || st=""
+      fi
+      # Not allowed to read the files, or git could not without a fetch.
+      if [ -z "$st" ] && [ "$in_tree" = "true" ]; then git_probe_refs "$dir"; fi
       rest="$st"
       while [ -n "$rest" ]; do
         line="${rest%%$'\n'*}"

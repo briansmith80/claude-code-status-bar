@@ -22,17 +22,25 @@ wish to be credited once a fix ships.
 This is a local bash status line (the Node.js helpers are optional). Key points:
 
 - **Nothing is downloaded or executed on the render path** (no `npx`/`npm exec`).
-  The only network calls are the opt-in update check (to this project's GitHub
-  repo) and the OAuth usage-API fallback (to Anthropic's servers, on older
-  Claude Code), both run in detached background subshells.
+  The only network calls are the update check (to this project's GitHub repo),
+  the usage API (to Anthropic's servers, with your Claude login; on current
+  Claude Code only for the per-model weekly limit, `usage_scoped=false` turns
+  that off) and the opt-in Claude status check. All run in detached background
+  subshells.
+- **A project's git settings can't start a program:** the bar shows the branch
+  of whatever folder Claude Code is in, so git runs read-only, without fetching,
+  and the project's files are not read when its own config names a filter.
 - **Checksum-verified updates:** the self-updater (`--update` / opt-in
   `auto_update`) and the installers verify every downloaded file against a
-  per-release `SHA256SUMS` and abort on any mismatch.
+  per-release `SHA256SUMS` and abort on any mismatch. The list comes from the
+  same place as the files, so it catches a broken download, not a taken-over
+  GitHub account; without the list the files are installed unchecked, and the
+  installer says so.
 - **No injection from untrusted fields:** paths, branch names, model/vim labels,
   and transcript-derived text are stripped of ANSI/control bytes and both render
   lines are printed with `printf '%s'` (never `%b`), so field text cannot decode
   into live terminal control sequences.
-- **Token handling:** the OAuth token (when the usage fallback is used) is passed
+- **Token handling:** the OAuth token (when the usage API is called) is passed
   to curl via stdin, never on the command line; caches and temp files are created
   with `umask 077`. No telemetry, no analytics.
 
