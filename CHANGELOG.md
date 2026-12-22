@@ -23,7 +23,7 @@ All notable changes to this project will be documented in this file.
 
 ### Internal
 
-- 13 new tests in `tests/git_untrusted.bats`.
+- 14 new tests in `tests/git_untrusted.bats`.
 
 ## [2.29.1] - 2026-12-11
 

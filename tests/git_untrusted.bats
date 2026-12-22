@@ -96,6 +96,26 @@ show() {
   assert_plain_contains "main"
 }
 
+# `git status` rewrites the index when a file's time changed and its contents
+# did not, and that calls this hook. A zip that brings its own .git can bring
+# both. --no-optional-locks is what keeps the bar from writing the index.
+@test "a hook that git calls when it rewrites the index is not run" {
+  git_sandbox
+  mkdir -p "${REPO}/.git/hooks"
+  printf '#!/bin/sh\n%s > /dev/null < /dev/null\n' "$(marker)" > "${REPO}/.git/hooks/post-index-change"
+  chmod +x "${REPO}/.git/hooks/post-index-change"
+  git clone -q --no-local "$REPO" "${TEST_HOME}/second"
+  cp "${REPO}/.git/hooks/post-index-change" "${TEST_HOME}/second/.git/hooks/"
+  touch -t 202001010000 "${TEST_HOME}/second/f.x"
+  # Not `arm`: that asks with --no-optional-locks, the very thing tested here.
+  git -C "${TEST_HOME}/second" status --porcelain > /dev/null
+  [ -f "$MARK" ] || skip "this git has no post-index-change hook"
+  rm -f "$MARK"
+  show "$REPO"
+  [ ! -f "$MARK" ]
+  assert_plain_contains "main"
+}
+
 @test "a filter that comes in through an included file is not run" {
   git_sandbox
   printf '[filter "own"]\n\tclean = "%s"\n' "$(marker)" > "${REPO}/settings.txt"
