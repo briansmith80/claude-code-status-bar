@@ -172,10 +172,10 @@ command_value_json=${command_value//\"/\\\"}
 # How every node step below reads settings.json. Reading it as 'utf8' would turn
 # each byte that is not valid UTF-8 into a "?" sign, and the step would save it
 # that way. This stops instead, and the file stays as it was. A byte-order mark
-# is dropped.
+# is dropped. Node 8 has TextDecoder in util only.
 node_read="const fs = require('fs');
   const readSettings = (f) => {
-    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(f)));
+    const data = JSON.parse(new (require('util').TextDecoder)('utf-8', { fatal: true }).decode(fs.readFileSync(f)));
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a settings object');
     return data;
   };"

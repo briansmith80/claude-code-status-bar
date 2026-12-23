@@ -49,6 +49,20 @@ assert_untouched() {
   cmp "${TEST_HOME}/before" "${TEST_HOME}"/.claude/settings.json.backup-*
 }
 
+# Node 8 has TextDecoder in util only. A good file must not be blamed for that.
+@test "a node without a global TextDecoder can still update settings.json" {
+  setup_install
+  printf '{"a":"é"}\n' > "$SETTINGS"
+  printf 'delete global.TextDecoder;\n' > "${TEST_HOME}/old-node.js"
+  local js="${TEST_HOME}/old-node.js"
+  if command -v cygpath > /dev/null 2>&1; then js="$(cygpath -m "$js")"; fi
+  export NODE_OPTIONS="--require ${js}"
+  install_bar
+  unset NODE_OPTIONS
+  grep -q '"a": "é"' "$SETTINGS"
+  grep -q '"statusLine"' "$SETTINGS"
+}
+
 @test "settings.json that is not UTF-8 is left alone" {
   setup_install
   printf '{"permissions":{"deny":["Read(C:/Users/Jos\351/**)"]}}\n' > "$SETTINGS"
