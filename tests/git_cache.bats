@@ -281,7 +281,7 @@ wait_for_file_gone() {
   cp "${REPO_ROOT}/statusline.conf.example" "$d/statusline.conf.example"
   : > "$d/.statusline-git-cache.deadbeef"; : > "$d/.statusline-git-cache.deadbeef.lock"
   : > "$d/.statusline-update-cache.lock"; : > "$d/.statusline-activity-cache.abcd1234"
-  : > "$d/.statusline-node-path"
+  : > "$d/.statusline-node-path"; : > "$d/.statusline-compact-cache"
   mkdir -p "$d/.statusline-autoupdate.lock"
   run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
@@ -293,6 +293,7 @@ wait_for_file_gone() {
   [ ! -e "$d/.statusline-activity-cache.abcd1234" ]
   [ ! -e "$d/.statusline-autoupdate.lock" ]
   [ ! -e "$d/.statusline-node-path" ]
+  [ ! -e "$d/.statusline-compact-cache" ]
 }
 
 # ── v2.27.0: the cold probe runs detached too; jobs start in one spawn ──

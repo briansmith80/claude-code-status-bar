@@ -984,6 +984,7 @@ case "${1:-}" in
       "${SCRIPT_DIR}/.statusline-usage-backoff"
       "${SCRIPT_DIR}/.statusline-activity-cache"
       "${SCRIPT_DIR}/.statusline-node-path"
+      "${SCRIPT_DIR}/.statusline-compact-cache"
       "${SCRIPT_DIR}/.statusline-claude-status-cache"
       "${SCRIPT_DIR}/statusline.conf.example"
     )
@@ -2584,7 +2585,7 @@ fi
 # empty when the window is unknown, compaction is off, or the window is too
 # small. Shared by the context bar's marker and the opt-in session file.
 calc_compact_tokens() {
-  local win="$1" acw="" acw_pattern acw_settings acw_line
+  local win="$1" acw="" acw_pattern acw_settings acw_line acw_cache acw_known=false
   REPLY=""
   [ -n "$win" ] && [ -z "${DISABLE_AUTO_COMPACT:-}" ] && [ -z "${DISABLE_COMPACT:-}" ] || return 0
   case "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" in
@@ -2596,14 +2597,30 @@ calc_compact_tokens() {
       ;;
   esac
   if [ -z "$acw" ] && [ -f "${SCRIPT_DIR}/settings.json" ]; then
-    acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
-    # Fork-free file read (a $(cat ...) substitution costs a subshell)
-    acw_settings=""
-    while IFS= read -r acw_line || [ -n "$acw_line" ]; do
-      acw_settings+="$acw_line"
-    done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
-    if [[ $acw_settings =~ $acw_pattern ]]; then
-      acw="${BASH_REMATCH[1]}"
+    # Reading all of settings.json for this one number took about 5 ms of a
+    # 22 ms render with a 60 KB file, so the answer is kept until the file
+    # changes. Strictly newer: an answer written in the same second as an
+    # edit is not trusted.
+    acw_cache="${SCRIPT_DIR}/.statusline-compact-cache"
+    if [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ]; then
+      read -r acw < "$acw_cache" 2>/dev/null || acw=""
+      case "$acw" in
+        none) acw=""; acw_known=true ;;
+        ''|*[!0-9]*) acw="" ;;
+        *) acw_known=true ;;
+      esac
+    fi
+    if [ "$acw_known" = "false" ]; then
+      acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
+      # Fork-free file read (a $(cat ...) substitution costs a subshell)
+      acw_settings=""
+      while IFS= read -r acw_line || [ -n "$acw_line" ]; do
+        acw_settings+="$acw_line"
+      done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
+      if [[ $acw_settings =~ $acw_pattern ]]; then
+        acw="${BASH_REMATCH[1]}"
+      fi
+      printf '%s\n' "${acw:-none}" > "$acw_cache" 2>/dev/null || true
     fi
   fi
   [ -z "$acw" ] && acw="$win"

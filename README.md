@@ -394,6 +394,7 @@ rm -f ~/.claude/.statusline-usage-backoff
 rm -f ~/.claude/.statusline-activity-cache
 rm -f ~/.claude/.statusline-activity-cache.*
 rm -f ~/.claude/.statusline-node-path
+rm -f ~/.claude/.statusline-compact-cache
 rm -f ~/.claude/.statusline-claude-status-cache
 rm -f ~/.claude/.statusline-git-cache.*
 rm -f ~/.claude/.statusline-*.lock
@@ -574,6 +575,7 @@ Files at `~/.claude/` after install:
 | `.statusline-usage-backoff` | OAuth failure backoff state | Auto-expires |
 | `.statusline-activity-cache.<id>` | Live activity cache (one per session) | Auto-refreshes, swept after a day |
 | `.statusline-node-path` | The Node.js binary the activity helper last ran as, started directly so a version manager's shim is not run each time | Rewritten when it changes |
+| `.statusline-compact-cache` | The `autoCompactWindow` value last read from `settings.json` | Re-read when `settings.json` changes |
 | `.statusline-git-cache.<hash>` | Git result per folder (shared by sessions) | Refreshed every `git_cache_seconds`, swept after a day |
 | `.statusline-claude-status-cache` | Claude API status (opt-in) | Auto-refreshes |
 | `.statusline-*.lock` | Tiny claim files that stop sessions repeating the same background job | Auto-expire |
