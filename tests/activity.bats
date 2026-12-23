@@ -376,3 +376,67 @@ parsed_cache_file() {
   [ -z "$(ls "${TEST_HOME}/.claude" | grep '\.tmp')" ]
   [ -z "$(ls "${TEST_HOME}/.claude/.statusline-transcript-cache" | grep '\.tmp')" ]
 }
+
+# ── The helper starts the node binary it last ran as ─────────
+# Under a version manager (mise, asdf, volta, nodenv) the `node` on PATH is a
+# shim that works out which version to run on every start. The helper records
+# its own binary and later runs start that directly.
+
+# A `node` first on PATH that counts its starts and hands over to the real one.
+install_node_shim() {
+  local real; real="$(command -v node)"
+  mkdir -p "${TEST_HOME}/shim"
+  printf '#!/bin/bash\necho x >> "%s/shim-calls.log"\nexec "%s" "$@"\n' "${TEST_HOME}" "$real" > "${TEST_HOME}/shim/node"
+  chmod +x "${TEST_HOME}/shim/node"
+}
+
+tool_line() {   # $1 = tool id, $2 = file
+  printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"%s","name":"Read","input":{"file_path":"%s"}}]}}\n' \
+    "$(iso_at "$(date +%s)")" "$1" "$2"
+}
+
+wait_for_helper() {   # until the session's helper run has released its claim
+  local i
+  for i in $(seq 1 100); do
+    [ -e "${TEST_HOME}/.claude/.statusline-activity-cache.nodepath.lock" ] || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+node_path_json() {
+  echo "{\"cwd\":\"/tmp\",\"session_id\":\"nodepath\",\"model\":{\"display_name\":\"Opus\"},\"context_window\":{\"used_percentage\":40},\"transcript_path\":\"${TEST_HOME}/t.jsonl\"}"
+}
+
+@test "the helper records its node binary and later runs skip the PATH lookup" {
+  require_node
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) skip "only POSIX paths are started directly" ;;
+  esac
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  install_node_shim
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  run_statusline_env "$(node_path_json)" "PATH=${TEST_HOME}/shim:${PATH}"
+  wait_for_helper
+  [ "$(wc -l < "${TEST_HOME}/shim-calls.log")" -eq 1 ]          # first run: off PATH
+  [ -x "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" ]
+  sleep 1                                                       # transcript newer than the marker
+  tool_line t2 /src/second.ts >> "${TEST_HOME}/t.jsonl"
+  run_statusline_env "$(node_path_json)" "PATH=${TEST_HOME}/shim:${PATH}"
+  wait_for_helper
+  run_statusline_env "$(node_path_json)" "PATH=${TEST_HOME}/shim:${PATH}"
+  assert_plain_contains "second.ts"                             # the helper did run again
+  [ "$(wc -l < "${TEST_HOME}/shim-calls.log")" -eq 1 ]          # but not through PATH
+}
+
+@test "a recorded node binary that is gone falls back to node on PATH and is replaced" {
+  require_node
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  printf '%s\n' "${TEST_HOME}/removed/bin/node" > "${TEST_HOME}/.claude/.statusline-node-path"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  run_statusline "$(node_path_json)"
+  wait_for_helper
+  run_statusline "$(node_path_json)"
+  assert_plain_contains "first.ts"
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" != "${TEST_HOME}/removed/bin/node" ]
+}

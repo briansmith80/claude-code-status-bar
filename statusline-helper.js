@@ -610,6 +610,19 @@ function computeNext(data, nowMs) {
 }
 
 // ── Main ────────────────────────────────────────────────────
+// Record the binary this run is, for the bash side to start directly next
+// time: under a version manager the `node` on PATH is a shim that resolves a
+// version on every start. Written plainly, not temp + rename: a reader that
+// catches it empty just uses `node` from PATH.
+function recordNodePath() {
+  const file = path.join(path.dirname(cachePath), '.statusline-node-path');
+  const line = `${process.execPath}\n`;
+  try {
+    if (fs.readFileSync(file, 'utf8') === line) return;
+  } catch { /* not recorded yet */ }
+  try { fs.writeFileSync(file, line, { mode: 0o600 }); } catch { /* non-fatal */ }
+}
+
 function main() {
   try {
     const stat = fs.statSync(transcriptPath);
@@ -663,6 +676,7 @@ function main() {
     // Temp + rename (v2.27.0): the bash side reads this file on every render
     // and must never catch it half-written.
     writeAtomic(cachePath, `${cachePath}.${process.pid}.tmp`, `${epoch} ${json}\n`);
+    recordNodePath();
   } catch {
     // Non-fatal — status bar works without activity line
     process.exit(0);

@@ -983,6 +983,7 @@ case "${1:-}" in
       "${SCRIPT_DIR}/.statusline-usage-cache"
       "${SCRIPT_DIR}/.statusline-usage-backoff"
       "${SCRIPT_DIR}/.statusline-activity-cache"
+      "${SCRIPT_DIR}/.statusline-node-path"
       "${SCRIPT_DIR}/.statusline-claude-status-cache"
       "${SCRIPT_DIR}/statusline.conf.example"
     )
@@ -1750,6 +1751,7 @@ ACTIVITY_CACHE_FILE="${SCRIPT_DIR}/.statusline-activity-cache"
 # Key the cache by session so parallel sessions each get their own line 2
 [ -n "$session_id" ] && ACTIVITY_CACHE_FILE="${SCRIPT_DIR}/.statusline-activity-cache.${session_id:0:8}"
 HELPER_SCRIPT="${SCRIPT_DIR}/statusline-helper.js"
+NODE_PATH_FILE="${SCRIPT_DIR}/.statusline-node-path"
 activity_line=""
 activity_has_colour=false
 
@@ -1757,15 +1759,27 @@ activity_has_colour=false
 # session's helper lock (held under token $1). On ~1 in 37 runs it also sweeps
 # old caches.
 activity_helper_job() {
+  local node_bin=""
   hold_claim "${ACTIVITY_CACHE_FILE}.lock" "$1"
+  # Under a version manager (mise, asdf, volta, nodenv) the `node` on PATH is
+  # a shim that works out which version to run on every start, which costs
+  # several times the helper's own work. The helper records the binary it
+  # ran as; start that one directly for as long as it exists.
+  if [ -f "$NODE_PATH_FILE" ]; then
+    IFS= read -r node_bin < "$NODE_PATH_FILE" 2>/dev/null || true
+  fi
+  case "$node_bin" in
+    /*) [ -f "$node_bin" ] && [ -x "$node_bin" ] || node_bin=node ;;
+    *) node_bin=node ;;
+  esac
   # --live (v2.26.0): the helper leaves elapsed slots ({T<epoch>}/{A<epoch>})
   # that expand_live_tokens fills on every render, so a running tool's timer
   # no longer needs a helper run per refresh. An older helper ignores the flag
   # (it then ticks itself, as before).
   if [ "$activity_colour" = "true" ]; then
-    node "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live --colour 2>/dev/null || true
+    "$node_bin" "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live --colour 2>/dev/null || true
   else
-    node "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live 2>/dev/null || true
+    "$node_bin" "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live 2>/dev/null || true
   fi
   release_claim "${ACTIVITY_CACHE_FILE}.lock" "$1"
   if [ $(( NOW_EPOCH % 37 )) -eq 0 ]; then sweep_old_caches; fi

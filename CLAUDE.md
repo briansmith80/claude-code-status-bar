@@ -36,6 +36,7 @@ README.md                  # User-facing docs
 | `.statusline-update-cache` | Update check cache (timestamp + version) | Cleared on update |
 | `.statusline-usage-cache` | Usage API response cache (JSON) | Auto-refreshes every 10 min |
 | `.statusline-activity-cache` | Transcript activity cache (JSON) | Auto-refreshes every call |
+| `.statusline-node-path` | `process.execPath` of the last helper run; `activity_helper_job` starts it directly (skips version-manager shims), falls back to `node` on PATH when it is gone | Rewritten by the helper when it changes |
 | `.statusline-claude-status-cache` | Claude API status cache (`<epoch> <indicator>`) | Auto-refreshes every `claude_status_cache_seconds` (opt-in) |
 | `.statusline-transcript-cache/` | Parsed transcript cache (by SHA256); written temp+rename | Auto-invalidates on change; swept after 7 days unused |
 | `.statusline-git-cache.<hash>` | Per-folder git result (shared by sessions) | Refreshed every `git_cache_seconds`; swept after a day |
