@@ -35,9 +35,12 @@ The only network requests the tool can make are:
   Anthropic's own usage API (`api.anthropic.com`) using your existing Claude
   credentials, read from your local macOS Keychain or
   `~/.claude/.credentials.json`. Current Claude Code versions send the 5h/7d
-  numbers on stdin, so there it is only for the weekly limit of a single model;
-  older versions need it for all the numbers. On a current version,
-  `usage_scoped=false` in `statusline.conf` turns it off. This request goes only to Anthropic's servers. The token is passed to
+  numbers on stdin, so there it is mostly for the weekly limit of a single
+  model. It is also used when those numbers are missing, for example at the start
+  of a session, and older versions need it for all the numbers. In
+  `statusline.conf`, `usage_scoped=false` stops the first use, and
+  `show_usage_5h=false` together with `show_usage_7d=false` turns the call off
+  completely. This request goes only to Anthropic's servers. The token is passed to
   curl via stdin (never on the command line) and is never logged or stored by
   this tool; only the non-sensitive usage response is cached locally.
 - **Claude status check** (`show_claude_status`, off by default): fetches the

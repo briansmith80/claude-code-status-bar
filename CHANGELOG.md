@@ -2,7 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.30.0] - 2026-12-23
+
+A security update. The bar no longer trusts the git settings that come with a project, and the Windows installer keeps accented letters in `settings.json`. A few kinds of repo stop showing the dirty count: see "Changed".
 
 ### Security
 
@@ -14,7 +16,8 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - In a repo whose own config has a `[filter]` or `[include]` section (git-crypt, nbstripout, `git lfs install --local`), the branch, ahead/behind and stashes show and the dirty count doesn't. Moving the `[filter]` section to `~/.gitconfig` brings it back. A normal git-lfs install is not affected.
-- The dirty count is also left out when the work tree is not the folder that holds `.git` (`core.worktree` set by hand), or when the repo's own config has a value that starts with `//`, `\\` or `%(prefix)` (a remote's `url` is fine). Submodules and linked worktrees are not affected.
+- A `[filter]` or `[include]` line that is commented out counts too.
+- The dirty count is also left out when the work tree is not the folder that holds `.git` (`core.worktree` set by hand; opened outside that work tree, the branch doesn't show either), or when the repo's own config has a value that starts with `//`, `\\` or `%(prefix)` (a remote's `url` is fine). Submodules and linked worktrees are not affected.
 - The background check runs one more short git command per folder.
 - Edits inside a submodule no longer count as dirty. A submodule on another commit still does.
 
@@ -22,13 +25,14 @@ All notable changes to this project will be documented in this file.
 
 - **`install.ps1` garbled accented letters in `settings.json` under Windows PowerShell 5.1**, which could stop a permission rule from matching. `install.sh` did the same on Windows when only Python was available. If you installed on Windows and have such letters in `settings.json`, check them once.
 - **`install.sh` damaged a `settings.json` that is not UTF-8** (each accented letter became a "?" sign). It now leaves a file it can't read exactly as it is, says what to add by hand and finishes the install, where a comment or an extra comma in the file used to stop it half way.
+- **An install that stopped at a bad download still recorded the new version.** The old script stayed, but the bar showed the new number and `--update` answered "already up to date". Both installers now record the version last. If an install ever stopped with a checksum or download error, run it again.
 - Under PowerShell 7.5+, `install.ps1` no longer rewrites text that looks like a date.
 - Both installers keep a copy (`settings.json.backup-<date>-<time>`) whenever they change `settings.json`.
-- `PRIVACY.md` and `SECURITY.md` now say that current Claude Code versions use the usage API too (`usage_scoped`, on by default).
+- `PRIVACY.md` and `SECURITY.md` now say when current Claude Code versions use the usage API, and how to turn that off.
 
 ### Internal
 
-- New tests in `tests/git_untrusted.bats` and `tests/install_settings.bats`. Each guard has a test that fails without it; some of them need Windows, Linux or a newer git and are skipped elsewhere.
+- New tests in `tests/git_untrusted.bats` and `tests/install_settings.bats`. Each guard has a test that fails without it; some of them need Windows, Linux or a newer git and are skipped elsewhere. The suite now has 303 tests.
 
 ## [2.29.1] - 2026-12-11
 
