@@ -1561,13 +1561,19 @@ fnv_hash() {
 #   GIT_NO_LAZY_FETCH, GIT_ALLOW_PROTOCOL  never fetch a missing object, which
 #                                 would start the repo's own transport command
 #                                 (the second covers git older than 2.45)
+#   fetch.bundleURI=              nor through the repo's bundle address, which
+#                                 those older ones fetch before the second
+#                                 variable is looked at
+#   lfs.storage=                  git-lfs keeps its copies in the repo's own
+#                                 .git/lfs, not in a folder the repo picked
 # The settings and variables are ignored by a git that does not know them.
 git_ro() {
   local dir="$1"
   shift
   # shellcheck disable=SC2086  # $git_tmo is an intentional optional command prefix
   GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none $git_tmo git -C "$dir" --no-optional-locks \
-    -c core.fsmonitor=false -c safe.bareRepository=explicit "$@" 2>/dev/null
+    -c core.fsmonitor=false -c safe.bareRepository=explicit \
+    -c fetch.bundleURI= -c lfs.storage= "$@" 2>/dev/null
 }
 
 # Can git read the work tree without starting a program the repo names? `git
@@ -1580,15 +1586,55 @@ git_ro() {
 # extension (a command git-lfs runs), or can't be read. Section names can't be
 # escaped or split in git's config format, so a text search finds them all; a
 # subsection can hold backslashes, so any backslash in an [lfs "..."] counts.
+# With $3 = local, a value that is a network address fails too (//server/..., or
+# the same with backslashes, quotes, a continued line or ":(optional)" in it):
+# git opens the files its settings name (core.excludesFile), and Windows may
+# offer the user's login to that server. A url is left out: only a fetch uses it.
 git_config_plain() {
-  local f rc
+  local f rc net='=[[:space:]"]*((/|\\\\)"*(/|\\\\)|:"*\()|(^|[^\\])(\\\\)*\\[[:space:]]*$'
   for f in "$2/config" "$1/config.worktree"; do
     case "$f" in */config.worktree) [ -e "$f" ] || continue ;; esac
     rc=0
     LC_ALL=C grep -qiE '\[(filter|include)|\[lfs(\.|[[:space:]]+"(extension|[^"]*\\))' "$f" 2>/dev/null || rc=$?
     [ "$rc" -eq 1 ] || return 1   # 1 = read to the end, nothing found
+    [ "$3" = "local" ] || continue
+    rc=0
+    LC_ALL=C grep -viE '^[[:space:]]*(push)?url[[:space:]]*=' "$f" 2>/dev/null | LC_ALL=C grep -qE "$net" || rc=$?
+    [ "$rc" -eq 1 ] || return 1
   done
   return 0
+}
+
+# Is path $1 on a network share?
+on_share() {
+  case "$1" in [/\\][/\\]*) return 0 ;; esac
+  return 1
+}
+
+# Is git dir $2 the one the .git in folder $1 (with a slash at the end) leads
+# to? True for a normal repo, a linked worktree and a submodule. Not when the
+# repo's core.worktree points somewhere else, at the home folder for one: git
+# would read the files there and hand them to the user's own filters.
+git_owns_tree() {
+  local e="${1}.git" p=""
+  if [ -f "$e" ]; then
+    IFS= read -r p < "$e" || true
+    p="${p%$'\r'}"; p="${p#gitdir: }"
+    case "$p" in /*|[A-Za-z]:*) e="$p" ;; *) e="${1}${p}" ;; esac
+  fi
+  [ "$e" -ef "$2" ]
+}
+
+# Does every name in folder $1's index stay inside the work tree? git checks a
+# name when it adds it, but not when it reads an index that came with the
+# folder, so "../../notes.txt" or "//server/x" there is a file git opens and
+# filters. In this output a backslash is always written double. A failed listing
+# counts as a bad name.
+git_names_inside() {
+  local rc=0
+  { git_ro "$1" -c core.quotePath=false ls-files --full-name ':(top)' || echo /; } \
+    | LC_ALL=C grep -qE '^"?(/|\\\\|[A-Za-z]:)|(^"?|/|\\\\)\.\.(/|\\\\|"?$)' || rc=$?
+  [ "$rc" -eq 1 ]
 }
 
 # Branch, detached commit and ahead/behind of folder $1 from the refs alone:
@@ -1612,28 +1658,46 @@ git_probe_refs() {
   return 0
 }
 
-# Run the two git calls for folder $1 and parse them into the git_c_* globals.
+# Run the git calls for folder $1 and parse them into the git_c_* globals.
 # With a cache file $2, also store the result there atomically (temp file +
 # rename), so a reader in another session never sees a half-written file.
 git_probe() {
-  local dir="$1" file="$2" dirs="" st="" line rest headers=0 ab nl tmp git_abs="" common_abs="" in_tree=""
+  local dir="$1" file="$2" dirs="" st="" line rest headers=0 ab nl tmp git_abs="" common_abs="" in_tree="" top="" where=local
   git_c_repo=false git_c_common="" git_c_oid="" git_c_head=""
   git_c_ahead="" git_c_behind="" git_c_entries=""
   # Repo gate doubles as git-dir discovery: --git-dir for the gate itself,
   # --git-common-dir for the stash log (linked worktrees share the stash in
-  # the common dir) and the repo's config. One fork for all.
-  dirs=$(git_ro "$dir" rev-parse --is-inside-work-tree --git-dir --git-common-dir) || dirs=""
+  # the common dir) and the repo's config. --show-cdup is the way up to the top
+  # of the work tree ("../../", empty at the top). One fork for all. The "end"
+  # keeps $(...) from eating a line break that belongs to the last path.
+  dirs=$(git_ro "$dir" rev-parse --is-inside-work-tree --show-cdup --git-dir --git-common-dir && echo end) || dirs=""
+  dirs="${dirs%$'\n'end}"
   if [ -n "$dirs" ]; then
     git_c_repo=true
     git_c_common="${dirs##*$'\n'}"
-    # Exactly three lines, or a path holds a line break and can't be split
-    # back: then in_tree stays empty and the files are not read.
+    # Exactly four lines, or a path holds a line break and can't be split
+    # back: then in_tree stays empty and the files are not read. (Outside a
+    # work tree the second line can be missing; there are no files to read.)
     nl="${dirs//[!$'\n']/}"
-    if [ "${#nl}" -eq 2 ]; then
-      in_tree="${dirs%%$'\n'*}"
-      git_abs="${dirs#*$'\n'}"; git_abs="${git_abs%$'\n'*}"; common_abs="$git_c_common"
-      case "$git_abs" in /*|[A-Za-z]:*) ;; *) git_abs="$dir/$git_abs" ;; esac
-      case "$common_abs" in /*|[A-Za-z]:*) ;; *) common_abs="$dir/$common_abs" ;; esac
+    if [ "${#nl}" -eq 3 ]; then
+      in_tree="${dirs%%$'\n'*}"; rest="${dirs#*$'\n'}"
+      top="$dir/${rest%%$'\n'*}"; rest="${rest#*$'\n'}"
+      git_abs="${rest%%$'\n'*}"; common_abs="$git_c_common"
+      case "$git_abs" in /*|[A-Za-z]:*|\\*) ;; *) git_abs="$dir/$git_abs" ;; esac
+      case "$common_abs" in /*|[A-Za-z]:*|\\*) ;; *) common_abs="$dir/$common_abs" ;; esac
+    fi
+    # A project on this PC whose repo sits on a share: git has been there by
+    # now (rev-parse opens it), but nothing below goes there again. A project
+    # that is on a share itself is where the user put it. That can be behind a
+    # drive letter, and then git knows the top folder by the share's address.
+    if on_share "$dir"; then
+      where=share
+    elif on_share "$git_abs" || on_share "$common_abs" || on_share "$git_c_common"; then
+      if [ "$in_tree" = "true" ] && on_share "$(git_ro "$dir" rev-parse --show-toplevel)"; then
+        where=share
+      else
+        in_tree="" git_c_common=""
+      fi
     fi
     # One `status --porcelain=v2 --branch` call provides the branch name,
     # ahead/behind, and the dirty count — replacing three git forks plus
@@ -1642,13 +1706,14 @@ git_probe() {
     # A submodule is a repo with settings of its own, so its files are left
     # alone (--ignore-submodules=dirty): one that moved to another commit
     # counts as dirty, one with edits inside does not.
-    if [ "$git_status_wanted" = "true" ] && [ -n "$in_tree" ]; then
-      if git_config_plain "$git_abs" "$common_abs"; then
+    if [ "$git_status_wanted" = "true" ] && [ "$in_tree" = "true" ]; then
+      if git_owns_tree "$top" "$git_abs" && git_config_plain "$git_abs" "$common_abs" "$where" \
+         && git_names_inside "$dir"; then
         # shellcheck disable=SC2086  # $git_uflag is an intentional optional arg
         st=$(git_ro "$dir" status --porcelain=v2 --branch --ignore-submodules=dirty $git_uflag) || st=""
       fi
       # Not allowed to read the files, or git could not without a fetch.
-      if [ -z "$st" ] && [ "$in_tree" = "true" ]; then git_probe_refs "$dir"; fi
+      if [ -z "$st" ]; then git_probe_refs "$dir"; fi
       rest="$st"
       while [ -n "$rest" ]; do
         line="${rest%%$'\n'*}"
