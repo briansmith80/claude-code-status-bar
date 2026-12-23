@@ -55,6 +55,7 @@ jobs:
             coreutils
             sed
             grep
+            diffutils
       - name: Install BATS
         # The MSYS2 pacman repo no longer ships a bats package; bats-core is
         # pure bash, so run it straight from a pinned clone instead.
