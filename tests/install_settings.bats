@@ -1,0 +1,88 @@
+#!/usr/bin/env bats
+#
+# install.sh rewrites the user's settings.json. Whatever it can't read exactly
+# it must leave alone, byte for byte, and say what to add by hand.
+
+load test_helper
+
+setup_install() {
+  command -v node > /dev/null 2>&1 || skip "node not available"
+  command -v curl > /dev/null 2>&1 || skip "curl not available"
+  SETTINGS="${TEST_HOME}/.claude/settings.json"
+  local root="$REPO_ROOT"
+  if command -v cygpath > /dev/null 2>&1; then root="/$(cygpath -m "$root")"; fi
+  export STATUSLINE_REPO_RAW="file://${root}"
+  # A Claude Code new enough for every settings step to run.
+  mkdir -p "${TEST_HOME}/bin"
+  printf '#!/usr/bin/env bash\necho 2.1.999\n' > "${TEST_HOME}/bin/claude"
+  chmod +x "${TEST_HOME}/bin/claude"
+}
+
+install_bar() {
+  run env HOME="$TEST_HOME" USERPROFILE="$TEST_HOME" PATH="${TEST_HOME}/bin:${PATH}" \
+    bash "${REPO_ROOT}/install.sh"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+backups() { find "${TEST_HOME}/.claude" -name 'settings.json.backup-*' | wc -l | tr -d ' '; }
+
+# The installer leaves the file as it is, keeps no copy and doesn't stop.
+assert_untouched() {
+  cp "$SETTINGS" "${TEST_HOME}/before"
+  install_bar
+  cmp "${TEST_HOME}/before" "$SETTINGS"
+  [ "$(backups)" -eq 0 ]
+  [[ "$output" == *"Done!"* ]]
+  [[ "$output" != *"at JSON.parse"* ]]
+}
+
+@test "settings.json with accents and emoji keeps them, and a copy is made" {
+  setup_install
+  printf '{"permissions":{"deny":["Read(C:/Users/José/**)","Edit(日本/😀)"]}}\n' > "$SETTINGS"
+  cp "$SETTINGS" "${TEST_HOME}/before"
+  install_bar
+  LC_ALL=C grep -qF 'Read(C:/Users/José/**)' "$SETTINGS"
+  LC_ALL=C grep -qF 'Edit(日本/😀)' "$SETTINGS"
+  grep -q '"statusLine"' "$SETTINGS"
+  [ "$(backups)" -eq 1 ]
+  cmp "${TEST_HOME}/before" "${TEST_HOME}"/.claude/settings.json.backup-*
+}
+
+@test "settings.json that is not UTF-8 is left alone" {
+  setup_install
+  printf '{"permissions":{"deny":["Read(C:/Users/Jos\351/**)"]}}\n' > "$SETTINGS"
+  assert_untouched
+  [[ "$output" == *"Could not update settings automatically"* ]]
+  [[ "$output" == *'"statusLine": {'* ]]
+}
+
+# With a statusLine already there, the later steps (add refreshInterval, fix
+# old commands, remove the old agent rows entry) are the ones that would write.
+@test "the later steps leave a file that is not UTF-8 alone too" {
+  setup_install
+  printf '{"a":"\351","statusLine":{"type":"command","command":"x"},"subagentStatusLine":{"type":"command","command":"node ~/.claude/statusline-subagent.js"}}\n' > "$SETTINGS"
+  assert_untouched
+  # The same file in UTF-8 is changed by them.
+  printf '{"a":"é","statusLine":{"type":"command","command":"bash %s/.claude/statusline-command.sh"},"subagentStatusLine":{"type":"command","command":"node ~/.claude/statusline-subagent.js"}}\n' "$TEST_HOME" > "$SETTINGS"
+  install_bar
+  grep -q '"a": "é"' "$SETTINGS"
+  grep -q '"refreshInterval": 60' "$SETTINGS"
+  ! grep -q 'subagentStatusLine' "$SETTINGS"
+}
+
+@test "settings.json that is not plain JSON is left alone, and the install goes on" {
+  setup_install
+  for text in '{"a":1, // note\n"b":2}' '{"a":1,}' '' '[]' 'null'; do
+    printf "$text" > "$SETTINGS"
+    assert_untouched || { echo "with: $text" >&2; return 1; }
+    [[ "$output" == *"Could not update settings automatically"* ]]
+  done
+}
+
+@test "a byte-order mark in settings.json is no obstacle" {
+  setup_install
+  printf '\357\273\277{"a":"é"}\n' > "$SETTINGS"
+  install_bar
+  node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); if (d.a !== "é" || !d.statusLine) process.exit(1)' < "$SETTINGS"
+}

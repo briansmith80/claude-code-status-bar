@@ -169,6 +169,26 @@ fi
 # JSON-escaped copy for contexts that write raw JSON text
 command_value_json=${command_value//\"/\\\"}
 
+# How every node step below reads settings.json. Reading it as 'utf8' would turn
+# each byte that is not valid UTF-8 into a "?" sign, and the step would save it
+# that way. This stops instead, and the file stays as it was. A byte-order mark
+# is dropped.
+node_read="const fs = require('fs');
+  const readSettings = (f) => {
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(f)));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a settings object');
+    return data;
+  };"
+
+settings_by_hand() {
+  echo ""
+  echo "  Could not update settings automatically.${1:-}"
+  echo "  Add this to ${settings_file} manually:"
+  echo ""
+  echo "    \"statusLine\": { \"type\": \"command\", \"command\": \"${command_value_json}\", \"refreshInterval\": 60 }"
+}
+unreadable=" It may not be plain JSON in UTF-8, or it may be read-only."
+
 if [ ! -f "$settings_file" ]; then
   cat > "$settings_file" <<EOF
 {
@@ -183,13 +203,12 @@ EOF
 elif grep -q '"statusLine"' "$settings_file"; then
   echo "  settings.json already configured — skipped."
 elif command -v node > /dev/null 2>&1; then
-  node -e "
-    const fs = require('fs');
-    const data = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+  node -e "$node_read
+    const data = readSettings(process.argv[1]);
     data.statusLine = { type: 'command', command: process.argv[2], refreshInterval: 60 };
     fs.writeFileSync(process.argv[1], JSON.stringify(data, null, 2) + '\n');
     console.log('  Updated settings (statusLine): ' + process.argv[1]);
-  " "$settings_file" "$command_value"
+  " "$settings_file" "$command_value" 2>/dev/null || settings_by_hand "$unreadable"
 # The python fallbacks name the encoding: on Windows python otherwise reads the
 # file in the PC's old code page and garbles accented letters.
 elif command -v python3 > /dev/null 2>&1; then
@@ -199,8 +218,8 @@ path, cmd = sys.argv[1], sys.argv[2]
 with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
 data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
-" "$settings_file" "$command_value"
-  echo "  Updated settings: ${settings_file}"
+" "$settings_file" "$command_value" 2>/dev/null \
+    && echo "  Updated settings: ${settings_file}" || settings_by_hand "$unreadable"
 elif command -v python > /dev/null 2>&1; then
   python -c "
 import io, json, sys
@@ -208,14 +227,10 @@ path, cmd = sys.argv[1], sys.argv[2]
 with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
 data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
-" "$settings_file" "$command_value"
-  echo "  Updated settings: ${settings_file}"
+" "$settings_file" "$command_value" 2>/dev/null \
+    && echo "  Updated settings: ${settings_file}" || settings_by_hand "$unreadable"
 else
-  echo ""
-  echo "  Could not update settings automatically."
-  echo "  Add this to ${settings_file} manually:"
-  echo ""
-  echo "    \"statusLine\": { \"type\": \"command\", \"command\": \"${command_value_json}\", \"refreshInterval\": 60 }"
+  settings_by_hand
 fi
 
 # ── Migrate: ensure the statusLine block carries a refreshInterval ──
@@ -226,10 +241,9 @@ fi
 # a refreshInterval the user already set is never touched. Idempotent.
 if [ -f "$settings_file" ] && grep -q '"statusLine"' "$settings_file"; then
   if command -v node > /dev/null 2>&1; then
-    node -e "
-      const fs = require('fs');
+    node -e "$node_read
       const f = process.argv[1];
-      const data = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const data = readSettings(f);
       const sl = data.statusLine;
       if (sl && typeof sl === 'object' && sl.refreshInterval === undefined) {
         sl.refreshInterval = 60;
@@ -260,10 +274,9 @@ fi
 # entries are never touched.
 if [ -f "$settings_file" ] && command -v node > /dev/null 2>&1 \
   && command -v cygpath > /dev/null 2>&1; then
-  node -e "
-    const fs = require('fs');
+  node -e "$node_read
     const [file, newBash, oldBash1, oldBash2] = process.argv.slice(1);
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const data = readSettings(file);
     const entry = data.statusLine;
     if (entry && [oldBash1, oldBash2].includes(entry.command)) {
       entry.command = newBash;
@@ -271,7 +284,7 @@ if [ -f "$settings_file" ] && command -v node > /dev/null 2>&1 \
       console.log('  Migrated to Windows-native quoted paths (statusLine): ' + file);
     }
   " "$settings_file" \
-    "$command_value" "bash ${target_file}" "bash ${settings_script_path}" \
+    "$command_value" "bash ${target_file}" "bash ${settings_script_path}" 2>/dev/null \
     || echo "  Settings migration check skipped (could not parse settings.json)."
 fi
 
@@ -298,17 +311,16 @@ if isinstance(entry, dict) and entry.get("command") in own:
     print("  Removed the deprecated subagentStatusLine entry: " + path)
 '
   if command -v node > /dev/null 2>&1; then
-    node -e "
-      const fs = require('fs');
+    node -e "$node_read
       const [file, ...own] = process.argv.slice(1);
-      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const data = readSettings(file);
       const entry = data.subagentStatusLine;
       if (entry && own.includes(entry.command)) {
         delete data.subagentStatusLine;
         fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
         console.log('  Removed the deprecated subagentStatusLine entry: ' + file);
       }
-    " "$settings_file" "${own_forms[@]}" || true
+    " "$settings_file" "${own_forms[@]}" 2>/dev/null || true
   elif command -v python3 > /dev/null 2>&1; then
     python3 -c "$retire_py" "$settings_file" "${own_forms[@]}" || true
   elif command -v python > /dev/null 2>&1; then
