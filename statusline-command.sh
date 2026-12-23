@@ -1543,7 +1543,7 @@ fnv_hash() {
 # With a cache file $2, also store the result there atomically (temp file +
 # rename), so a reader in another session never sees a half-written file.
 git_probe() {
-  local dir="$1" file="$2" dirs="" st="" line rest headers=0 ab nl tmp
+  local dir="$1" file="$2" dirs="" st="" line headers=0 ab tmp
   git_c_repo=false git_c_common="" git_c_oid="" git_c_head=""
   git_c_ahead="" git_c_behind="" git_c_entries=""
   # Repo gate doubles as git-dir discovery: --git-dir for the gate itself,
@@ -1557,34 +1557,38 @@ git_probe() {
     # One `status --porcelain=v2 --branch` call provides the branch name,
     # ahead/behind, and the dirty count — replacing three git forks plus
     # their wc/tr/cut pipelines. Header lines are parsed in pure bash; the
-    # entry count comes from line arithmetic so huge dirty trees stay cheap.
+    # entry count is the number of lines left after them.
     if [ "$git_status_wanted" = "true" ]; then
       # shellcheck disable=SC2086  # $git_tmo / $git_uflag are intentional optional args
       st=$($git_tmo git -C "$dir" --no-optional-locks -c core.fsmonitor=false status --porcelain=v2 --branch $git_uflag 2>/dev/null) || st=""
-      rest="$st"
-      while [ -n "$rest" ]; do
-        line="${rest%%$'\n'*}"
-        case "$line" in
-          "# branch.oid "*)  git_c_oid="${line#"# branch.oid "}" ;;
-          "# branch.head "*) git_c_head="${line#"# branch.head "}" ;;
-          "# branch.ab "*)
-            ab="${line#"# branch.ab "}"        # "+A -B"
-            git_c_ahead="${ab%% *}"; git_c_ahead="${git_c_ahead#+}"
-            git_c_behind="${ab##* }"; git_c_behind="${git_c_behind#-}"
-            ;;
-          "#"*) ;;
-          *) break ;;
-        esac
-        headers=$(( headers + 1 ))
-        case "$rest" in
-          *$'\n'*) rest="${rest#*$'\n'}" ;;
-          *) rest="" ;;
-        esac
-      done
       if [ -n "$st" ]; then
-        nl="${st//[!$'\n']/}"
-        git_c_entries=$(( ${#nl} + 1 - headers ))
-        [ "$git_c_entries" -lt 0 ] && git_c_entries=0
+        # One positional parameter per line, split by the shell: time linear
+        # in the size of git's output. Never run a pattern expansion over all
+        # of $st: in bash 3.2 (macOS) ${st//pattern/} takes time that grows
+        # with the cube of the length (17 s for 40 changed files), so the
+        # refresh job of a large change set ran at full CPU for hours.
+        # noglob, or every "? path" line would be tried as a glob.
+        local IFS=$'\n'
+        set -f
+        # shellcheck disable=SC2086  # split on newlines on purpose
+        set -- $st
+        set +f
+        IFS=$' \t\n'
+        for line in "$@"; do
+          case "$line" in
+            "# branch.oid "*)  git_c_oid="${line#"# branch.oid "}" ;;
+            "# branch.head "*) git_c_head="${line#"# branch.head "}" ;;
+            "# branch.ab "*)
+              ab="${line#"# branch.ab "}"        # "+A -B"
+              git_c_ahead="${ab%% *}"; git_c_ahead="${git_c_ahead#+}"
+              git_c_behind="${ab##* }"; git_c_behind="${git_c_behind#-}"
+              ;;
+            "#"*) ;;
+            *) break ;;
+          esac
+          headers=$(( headers + 1 ))
+        done
+        git_c_entries=$(( $# - headers ))
       fi
     fi
   fi

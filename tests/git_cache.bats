@@ -361,3 +361,66 @@ install_slow_git() {
   assert_plain_contains "2 dirty"          # the git job ran
   assert_plain_contains "Bash npm test"    # and so did the helper
 }
+
+# ── Large worktrees and slow refreshes ───────────────────────
+
+# A git that answers at once with a canned porcelain-v2 status of $1 changed
+# files, so the test needs no real files and runs the same on every platform.
+install_big_status_git() {
+  local i=0 oid=0123456789abcdef0123456789abcdef01234567
+  mkdir -p "${TEST_HOME}/big" "${TEST_HOME}/work"
+  {
+    printf '# branch.oid %s\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n' "$oid"
+    while [ "$i" -lt "$1" ]; do
+      printf '1 .M N... 100644 100644 100644 %s %s src/feature%d/component%d.tsx\n' "$oid" "$oid" "$i" "$i"
+      i=$(( i + 1 ))
+    done
+  } > "${TEST_HOME}/big/status.txt"
+  printf '#!/bin/bash\ncase "$*" in\n  *rev-parse*) printf ".git\\n.git\\n" ;;\n  *status*) cat "%s/big/status.txt" ;;\nesac\n' \
+    "${TEST_HOME}" > "${TEST_HOME}/big/git"
+  chmod +x "${TEST_HOME}/big/git"
+}
+
+# Render with extra env vars ($3...) under a time limit of $1 seconds. A render
+# still running at the limit is killed and the call fails, so a runaway parse
+# fails its test instead of hanging the suite.
+run_statusline_within() {
+  local limit="$1" json="$2" i=0 pid
+  shift 2
+  printf '%s' "$json" | env "$@" HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" \
+    > "${TEST_HOME}/render.out" 2>/dev/null 3>&- &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$i" -ge $(( limit * 10 )) ]; then
+      kill -9 "$pid" 2>/dev/null
+      return 1
+    fi
+    sleep 0.1
+    i=$(( i + 1 ))
+  done
+  output="$(cat "${TEST_HOME}/render.out")"
+}
+
+@test "a worktree with thousands of changed files is counted without stalling" {
+  install_big_status_git 3000
+  write_conf "git_cache_seconds=0"
+  run_statusline_within 30 "$(repo_json)" "PATH=${TEST_HOME}/big:${PATH}"
+  assert_plain_contains "main"
+  assert_plain_contains "3000 dirty"
+  assert_plain_contains "↓1 ↑2"
+}
+
+@test "the dirty count is exact for renamed, staged, modified and oddly named files" {
+  require_git
+  make_repo                                             # u1.txt untracked
+  echo b > "${TEST_HOME}/work/g.txt"
+  git -C "${TEST_HOME}/work" -c core.fsmonitor=false add g.txt
+  git -C "${TEST_HOME}/work" -c core.fsmonitor=false commit -qm two
+  git -C "${TEST_HOME}/work" -c core.fsmonitor=false mv g.txt "moved file.txt"   # staged rename
+  echo changed >> "${TEST_HOME}/work/f.txt"             # modified
+  echo u > "${TEST_HOME}/work/with space.txt"           # untracked, space in the name
+  echo u > "${TEST_HOME}/work/q[1].txt"                 # untracked, glob characters
+  write_conf "git_cache_seconds=0"
+  run_statusline "$(repo_json)"
+  assert_plain_contains "5 dirty"
+}
