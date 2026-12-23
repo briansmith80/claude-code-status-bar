@@ -230,15 +230,17 @@ flush_jobs() {
   bg_jobs=()
 }
 
-# Age of claim file $1 in seconds into REPLY, and its holder token into
-# CLAIM_HOLDER. A missing or malformed file, or one stamped in the future
+# Age of claim file $1 in seconds into REPLY, its holder token into
+# CLAIM_HOLDER and, once the job has recorded it (hold_claim), the job's PID
+# into CLAIM_PID. A missing or malformed file, or one stamped in the future
 # (the clock stepped backwards), reads as very old, so a claim can never pin
 # forever. Fork-free on bash 5.
 claim_age() {
   local ts="" now
-  REPLY=999999 CLAIM_HOLDER=""
+  REPLY=999999 CLAIM_HOLDER="" CLAIM_PID=""
   [ -f "$1" ] || return 0
-  read -r ts CLAIM_HOLDER < "$1" 2>/dev/null || ts=""
+  read -r ts CLAIM_HOLDER CLAIM_PID _ < "$1" 2>/dev/null || ts=""
+  case "$CLAIM_PID" in *[!0-9]*) CLAIM_PID="" ;; esac
   case "$ts" in ''|*[!0-9]*) return 0 ;; esac
   fresh_epoch; now=$REPLY; REPLY=999999
   [ "$ts" -le "$now" ] && REPLY=$(( now - ts ))
@@ -253,7 +255,9 @@ claim_age() {
 # renders from refreshing the same git repo at once. The file holds
 # "<epoch> <token>"; the token (CLAIM_TOKEN) lets the holder release only its
 # own claim (release_claim), or it is left to expire (a minimum gap between
-# attempts).
+# attempts). A job that records its PID in the file (hold_claim) keeps an
+# expired claim for as long as it is still running, up to CLAIM_LIVE_SECONDS.
+CLAIM_LIVE_SECONDS=600
 claim_slot() {
   local f="$1" now rc=0
   fresh_epoch; now=$REPLY
@@ -261,6 +265,14 @@ claim_slot() {
   if [ -f "$f" ]; then
     claim_age "$f"
     [ "$REPLY" -lt "$2" ] && return 1
+    # Expired, but its job is still at work (git on a huge or network repo, a
+    # loaded machine). A second job beside it would only add load, and one
+    # more every $2 seconds for as long as the first stays slow. The limit is
+    # for a PID that now belongs to another program, or a job hung for good.
+    if [ -n "$CLAIM_PID" ] && [ "$REPLY" -lt "$CLAIM_LIVE_SECONDS" ] \
+       && kill -0 "$CLAIM_PID" 2>/dev/null; then
+      return 1
+    fi
     printf '%s %s\n' "$now" "$CLAIM_TOKEN" > "$f" 2>/dev/null || return 1
     return 0
   fi
@@ -268,6 +280,20 @@ claim_slot() {
   { printf '%s %s\n' "$now" "$CLAIM_TOKEN" > "$f"; } 2>/dev/null || rc=1
   set +C
   return $rc
+}
+
+# Called by a background job first thing: record its PID in claim file $1,
+# held under token $2, so claim_slot can tell a job that is still running
+# from one that died without releasing its claim. $BASHPID is bash 4+; bash
+# 3.2 asks a child for its parent, which costs the job one fork.
+hold_claim() {
+  local pid="${BASHPID:-}"
+  [ -n "$pid" ] || pid=$(exec "${BASH:-sh}" -c 'echo "$PPID"' 2>/dev/null) || pid=""
+  claim_age "$1"
+  [ "$CLAIM_HOLDER" = "$2" ] || return 0
+  fresh_epoch
+  printf '%s %s %s\n' "$REPLY" "$2" "$pid" > "$1" 2>/dev/null
+  return 0
 }
 
 # Remove claim file $1 only while token $2 still holds it, so a job that
@@ -1628,6 +1654,7 @@ git_cache_read() {
 # release its lock (held under token $3). On ~1 in 37 runs it also sweeps old
 # caches.
 git_refresh_job() {
+  hold_claim "${2}.lock" "$3"
   git_probe "$1" "$2"
   release_claim "${2}.lock" "$3"
   if [ $(( NOW_EPOCH % 37 )) -eq 0 ]; then sweep_old_caches; fi
@@ -1730,6 +1757,7 @@ activity_has_colour=false
 # session's helper lock (held under token $1). On ~1 in 37 runs it also sweeps
 # old caches.
 activity_helper_job() {
+  hold_claim "${ACTIVITY_CACHE_FILE}.lock" "$1"
   # --live (v2.26.0): the helper leaves elapsed slots ({T<epoch>}/{A<epoch>})
   # that expand_live_tokens fills on every render, so a running tool's timer
   # no longer needs a helper run per refresh. An older helper ignores the flag

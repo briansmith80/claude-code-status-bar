@@ -401,6 +401,11 @@ run_statusline_within() {
   output="$(cat "${TEST_HOME}/render.out")"
 }
 
+# Write folder cache $1's claim as $2 seconds old, held by the job with PID $3.
+hold_git_claim() {
+  printf '%s held %s\n' "$(( $(date +%s) - $2 ))" "$3" > "${1}.lock"
+}
+
 @test "a worktree with thousands of changed files is counted without stalling" {
   install_big_status_git 3000
   write_conf "git_cache_seconds=0"
@@ -423,4 +428,65 @@ run_statusline_within() {
   write_conf "git_cache_seconds=0"
   run_statusline "$(repo_json)"
   assert_plain_contains "5 dirty"
+}
+
+@test "a refresh whose job is still running is not joined by a second one when its claim expires" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  hold_git_claim "$f" 61 "$$"            # past the 60s claim, but its job (this test) is alive
+  install_git_trap
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  sleep 1
+  assert_plain_contains "main"           # the old result is still shown
+  [ ! -f "${TEST_HOME}/git-calls.log" ]  # and no second job ran git
+}
+
+@test "an expired claim whose job has exited is taken over" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  sleep 0 & gone=$!
+  wait "$gone"
+  hold_git_claim "$f" 61 "$gone"
+  install_git_trap
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  sleep 1
+  [ -f "${TEST_HOME}/git-calls.log" ]
+}
+
+@test "a claim is taken over after 10 minutes even though its job is alive" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  hold_git_claim "$f" 601 "$$"
+  install_git_trap
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  sleep 1
+  [ -f "${TEST_HOME}/git-calls.log" ]
+}
+
+@test "a running refresh job records its PID in the folder's claim, then frees it" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  install_slow_git 2
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/slow:${PATH}"
+  job_pid=""
+  for _ in $(seq 1 50); do
+    { read -r _ _ job_pid < "${f}.lock"; } 2>/dev/null || job_pid=""
+    [ -n "$job_pid" ] && break
+    sleep 0.1
+  done
+  [ -n "$job_pid" ]
+  kill -0 "$job_pid"                     # the job named in the claim is running
+  wait_for_file_gone "${f}.lock"
 }
