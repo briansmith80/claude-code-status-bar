@@ -27,9 +27,14 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
   Claude Code only for the per-model weekly limit, `usage_scoped=false` turns
   that off) and the opt-in Claude status check. All run in detached background
   subshells.
-- **A project's git settings can't start a program:** the bar shows the branch
-  of whatever folder Claude Code is in, so git runs read-only, without fetching,
-  and the project's files are not read when its own config names a filter.
+- **A project's git settings are not trusted:** the bar shows the branch of
+  whatever folder Claude Code is in, so git runs read-only, without fetching,
+  and the project's files are not read when its own config names a filter, or
+  when its `.git` points at files outside the project. Known limit: a `.git`
+  folder that came with a project (a zip, not a clone) can still make git look
+  at a network address, which on Windows can offer your login to that server.
+  On git older than 2.38 a bare repo hidden in a clone is still opened, but its
+  files are not read.
 - **Checksum-verified updates:** the self-updater (`--update` / opt-in
   `auto_update`) and the installers verify every downloaded file against a
   per-release `SHA256SUMS` and abort on any mismatch. The list comes from the
