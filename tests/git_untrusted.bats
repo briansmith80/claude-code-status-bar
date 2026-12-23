@@ -14,6 +14,13 @@ git_sandbox() {
   command -v git > /dev/null 2>&1 || skip "git not available"
   export GIT_CONFIG_NOSYSTEM=1
   export HOME="${TEST_HOME}"
+  # Some traps lead git to a server that wants a password. No git here may wait
+  # for a person: no question on the terminal, no password window (empty, not
+  # unset: git then looks no further), no password helper from the user's own
+  # settings, and nothing to read from.
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' SSH_ASKPASS=''
+  unset XDG_CONFIG_HOME GIT_CONFIG_GLOBAL
+  exec < /dev/null
   git config --global user.name t
   git config --global user.email t@example.invalid
   git config --global core.autocrlf false
