@@ -27,14 +27,16 @@ install_bar() {
 
 backups() { find "${TEST_HOME}/.claude" -name 'settings.json.backup-*' | wc -l | tr -d ' '; }
 
-# The installer leaves the file as it is, keeps no copy and doesn't stop.
+# The installer leaves the file as it is, keeps no copy and doesn't stop. Each
+# line returns by itself: called with `||` after it, bash no longer stops at a
+# check that fails.
 assert_untouched() {
-  cp "$SETTINGS" "${TEST_HOME}/before"
-  install_bar
-  cmp "${TEST_HOME}/before" "$SETTINGS"
-  [ "$(backups)" -eq 0 ]
-  [[ "$output" == *"Done!"* ]]
-  [[ "$output" != *"at JSON.parse"* ]]
+  cp "$SETTINGS" "${TEST_HOME}/before" || return 1
+  install_bar || return 1
+  cmp "${TEST_HOME}/before" "$SETTINGS" || return 1
+  [ "$(backups)" -eq 0 ] || return 1
+  [[ "$output" == *"Done!"* ]] || return 1
+  [[ "$output" != *"at JSON.parse"* ]] || return 1
 }
 
 @test "settings.json with accents and emoji keeps them, and a copy is made" {
