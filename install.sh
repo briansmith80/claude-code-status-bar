@@ -51,9 +51,16 @@ sha256_of() {
   REPLY="${REPLY%% *}"; [ -n "$REPLY" ]
 }
 
-# Download VERSION first so we can display it.
-fetch "${REPO_RAW}/VERSION" "$version_file"
-VERSION=$(tr -d '[:space:]' < "$version_file")
+# Everything is downloaded to a temp dir first and moved into place at the end.
+stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/ccsb-install-XXXXXX")"
+cleanup_stage() { [ -n "${stage_dir:-}" ] && rm -rf "$stage_dir"; }
+trap cleanup_stage EXIT
+
+# Download VERSION first so we can display it. It is put in place last: when a
+# later step stops the install, the bar must not call the old script the new
+# version, or --update would answer "already up to date".
+fetch "${REPO_RAW}/VERSION" "${stage_dir}/VERSION"
+VERSION=$(tr -d '[:space:]' < "${stage_dir}/VERSION")
 if [ -f "$target_file" ]; then
   echo "Updating claude-code-status-bar to v${VERSION}..."
 else
@@ -68,9 +75,6 @@ fi
 # sha256 tool exists or the manifest can't be fetched (older fork) the check is
 # skipped gracefully so those installs still work, exactly like --update.
 runtime_files="${SCRIPT_NAME} statusline-helper.js statusline-subagent.js"
-stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/ccsb-install-XXXXXX")"
-cleanup_stage() { [ -n "${stage_dir:-}" ] && rm -rf "$stage_dir"; }
-trap cleanup_stage EXIT
 
 for f in $runtime_files; do
   if ! fetch "${REPO_RAW}/${f}" "${stage_dir}/${f}" 2>/dev/null; then
@@ -116,6 +120,7 @@ mv -f "${stage_dir}/${SCRIPT_NAME}" "$target_file"
 [ -f "${stage_dir}/statusline-subagent.js" ] && mv -f "${stage_dir}/statusline-subagent.js" "${target_dir}/statusline-subagent.js"
 
 chmod +x "$target_file"
+mv -f "${stage_dir}/VERSION" "$version_file"
 echo "  Script installed to: ${target_file}"
 echo "  Version: ${VERSION}"
 

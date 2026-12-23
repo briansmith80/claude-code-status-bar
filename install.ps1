@@ -53,15 +53,7 @@ New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
 # ── Download files ────────────────────────────────────────────
 $versionFile = Join-Path $TargetDir '.statusline-version'
-Get-RepoFile -Name 'VERSION' -Dest $versionFile
-$version = (Get-Content $versionFile -Raw).Trim()
-
 $scriptPath = Join-Path $TargetDir 'statusline-command.sh'
-if (Test-Path $scriptPath) {
-  Write-Host "Updating claude-code-status-bar to v$version..."
-} else {
-  Write-Host "Installing claude-code-status-bar v$version..."
-}
 
 # Stage the runtime files, verify each against the release's SHA256SUMS, then
 # move them into place - mirroring the runtime self-updater (security finding
@@ -74,6 +66,18 @@ $runtimeFiles = @('statusline-command.sh', 'statusline-helper.js', 'statusline-s
 $stageDir = New-Item -ItemType Directory -Force -Path `
   (Join-Path ([System.IO.Path]::GetTempPath()) ("ccsb-install-" + [System.IO.Path]::GetRandomFileName()))
 try {
+  # VERSION is shown now and put in place last: when a later step stops the
+  # install, the bar must not call the old script the new version, or --update
+  # would answer "already up to date".
+  $stagedVersion = Join-Path $stageDir 'VERSION'
+  Get-RepoFile -Name 'VERSION' -Dest $stagedVersion
+  $version = (Get-Content $stagedVersion -Raw).Trim()
+  if (Test-Path $scriptPath) {
+    Write-Host "Updating claude-code-status-bar to v$version..."
+  } else {
+    Write-Host "Installing claude-code-status-bar v$version..."
+  }
+
   foreach ($f in $runtimeFiles) {
     try {
       Get-RepoFile -Name $f -Dest (Join-Path $stageDir $f)
@@ -119,6 +123,7 @@ try {
     $staged = Join-Path $stageDir $helper
     if (Test-Path $staged) { Move-Item -Path $staged -Destination (Join-Path $TargetDir $helper) -Force }
   }
+  Move-Item -Path $stagedVersion -Destination $versionFile -Force
 
   # The config template is optional, and checked like the rest: on a first
   # install it becomes statusline.conf, which the bar runs as shell.

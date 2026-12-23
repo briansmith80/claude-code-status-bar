@@ -100,3 +100,22 @@ assert_untouched() {
   install_bar
   node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); if (d.a !== "é" || !d.statusLine) process.exit(1)' < "$SETTINGS"
 }
+
+@test "an install that stops at a bad download does not claim the new version" {
+  setup_install
+  install_bar
+  echo 1.0.0 > "${TEST_HOME}/.claude/.statusline-version"
+  cp "${TEST_HOME}/.claude/statusline-command.sh" "${TEST_HOME}/before"
+  # A release whose script does not match its SHA256SUMS.
+  mkdir -p "${TEST_HOME}/bad"
+  cp "${REPO_ROOT}"/VERSION "${REPO_ROOT}"/SHA256SUMS "${REPO_ROOT}"/statusline* "${TEST_HOME}/bad/"
+  echo "# changed" >> "${TEST_HOME}/bad/statusline-command.sh"
+  local bad="${TEST_HOME}/bad"
+  if command -v cygpath > /dev/null 2>&1; then bad="/$(cygpath -m "$bad")"; fi
+  run env HOME="$TEST_HOME" USERPROFILE="$TEST_HOME" PATH="${TEST_HOME}/bin:${PATH}" \
+    STATUSLINE_REPO_RAW="file://${bad}" bash "${REPO_ROOT}/install.sh"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  cmp "${TEST_HOME}/before" "${TEST_HOME}/.claude/statusline-command.sh"
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-version")" = "1.0.0" ]
+}
