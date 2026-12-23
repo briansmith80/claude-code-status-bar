@@ -1587,11 +1587,14 @@ git_ro() {
 # escaped or split in git's config format, so a text search finds them all; a
 # subsection can hold backslashes, so any backslash in an [lfs "..."] counts.
 # With $3 = local, a value that is a network address fails too (//server/..., or
-# the same with backslashes, quotes, a continued line or ":(optional)" in it):
-# git opens the files its settings name (core.excludesFile), and Windows may
-# offer the user's login to that server. A url is left out: only a fetch uses it.
+# the same with backslashes, quotes, a continued line, ":(optional)" or
+# "%(prefix)/" in it): git opens the files its settings name (core.excludesFile),
+# and Windows may offer the user's login to that server. A url is left out: only
+# a fetch uses it. These are the spellings we know of, not a full list.
+# -a: with a zero byte in the file, grep -v takes it for a binary and passes no
+# lines on.
 git_config_plain() {
-  local f rc net='=[[:space:]"]*((/|\\\\)"*(/|\\\\)|:"*\()|(^|[^\\])(\\\\)*\\[[:space:]]*$'
+  local f rc net='=[[:space:]"]*((/|\\\\)"*(/|\\\\)|:"*\(|%"*\("*p)|(^|[^\\])(\\\\)*\\[[:space:]]*$'
   for f in "$2/config" "$1/config.worktree"; do
     case "$f" in */config.worktree) [ -e "$f" ] || continue ;; esac
     rc=0
@@ -1599,7 +1602,7 @@ git_config_plain() {
     [ "$rc" -eq 1 ] || return 1   # 1 = read to the end, nothing found
     [ "$3" = "local" ] || continue
     rc=0
-    LC_ALL=C grep -viE '^[[:space:]]*(push)?url[[:space:]]*=' "$f" 2>/dev/null | LC_ALL=C grep -qE "$net" || rc=$?
+    LC_ALL=C grep -aviE '^[[:space:]]*(push)?url[[:space:]]*=' "$f" 2>/dev/null | LC_ALL=C grep -qE "$net" || rc=$?
     [ "$rc" -eq 1 ] || return 1
   done
   return 0
@@ -1629,11 +1632,12 @@ git_owns_tree() {
 # name when it adds it, but not when it reads an index that came with the
 # folder, so "../../notes.txt" or "//server/x" there is a file git opens and
 # filters. In this output a backslash is always written double. A failed listing
-# counts as a bad name.
+# counts as a bad name. "a:b.txt" is a drive on Windows and a plain name elsewhere.
 git_names_inside() {
-  local rc=0
+  local rc=0 root='/|\\\\|[A-Za-z]:'
+  case "${OSTYPE:-}" in linux*|darwin*|*bsd*) root='/|\\\\' ;; esac
   { git_ro "$1" -c core.quotePath=false ls-files --full-name ':(top)' || echo /; } \
-    | LC_ALL=C grep -qE '^"?(/|\\\\|[A-Za-z]:)|(^"?|/|\\\\)\.\.(/|\\\\|"?$)' || rc=$?
+    | LC_ALL=C grep -qE '^"?('"$root"')|(^"?|/|\\\\)\.\.(/|\\\\|"?$)' || rc=$?
   [ "$rc" -eq 1 ]
 }
 
@@ -1662,9 +1666,19 @@ git_probe_refs() {
 # With a cache file $2, also store the result there atomically (temp file +
 # rename), so a reader in another session never sees a half-written file.
 git_probe() {
-  local dir="$1" file="$2" dirs="" st="" line rest headers=0 ab nl tmp git_abs="" common_abs="" in_tree="" top="" where=local
+  local dir="$1" key="$1" base file="$2" dirs="" st="" line rest headers=0 ab nl tmp git_abs="" common_abs="" in_tree="" top="" where=local
   git_c_repo=false git_c_common="" git_c_oid="" git_c_head=""
   git_c_ahead="" git_c_behind="" git_c_entries=""
+  # The folder can be a link into a repo (a junction). git goes up from the real
+  # folder, but Git Bash reads "link/.." as the folder the link is in, and the
+  # checks below would look at other files than git does. So: the real folder.
+  case "${OSTYPE:-}" in
+    msys*|cygwin*)
+      rest=$(CDPATH="" cd -P -- "$dir" 2>/dev/null && pwd -W 2>/dev/null) || rest=""
+      [ -z "$rest" ] || dir="$rest"
+      ;;
+  esac
+  base="${dir%/}"   # "" for /, so that "$base/.git" is never "//.git", a share
   # Repo gate doubles as git-dir discovery: --git-dir for the gate itself,
   # --git-common-dir for the stash log (linked worktrees share the stash in
   # the common dir) and the repo's config. --show-cdup is the way up to the top
@@ -1681,15 +1695,17 @@ git_probe() {
     nl="${dirs//[!$'\n']/}"
     if [ "${#nl}" -eq 3 ]; then
       in_tree="${dirs%%$'\n'*}"; rest="${dirs#*$'\n'}"
-      top="$dir/${rest%%$'\n'*}"; rest="${rest#*$'\n'}"
+      top="$base/${rest%%$'\n'*}"; rest="${rest#*$'\n'}"
       git_abs="${rest%%$'\n'*}"; common_abs="$git_c_common"
-      case "$git_abs" in /*|[A-Za-z]:*|\\*) ;; *) git_abs="$dir/$git_abs" ;; esac
-      case "$common_abs" in /*|[A-Za-z]:*|\\*) ;; *) common_abs="$dir/$common_abs" ;; esac
+      case "$git_abs" in /*|[A-Za-z]:*|\\*) ;; *) git_abs="$base/$git_abs" ;; esac
+      case "$common_abs" in /*|[A-Za-z]:*|\\*) ;; *) common_abs="$base/$common_abs" ;; esac
     fi
     # A project on this PC whose repo sits on a share: git has been there by
-    # now (rev-parse opens it), but nothing below goes there again. A project
-    # that is on a share itself is where the user put it. That can be behind a
-    # drive letter, and then git knows the top folder by the share's address.
+    # now (rev-parse opens it) and the question below can go there once more,
+    # so this does not keep the share out of it. It stops the bar from reading
+    # files by what a repo there says. A project that is on a share itself is
+    # where the user put it. That can be behind a drive letter, and then git
+    # knows the top folder by the share's address.
     if on_share "$dir"; then
       where=share
     elif on_share "$git_abs" || on_share "$common_abs" || on_share "$git_c_common"; then
@@ -1748,7 +1764,7 @@ git_probe() {
   # PC a render can take seconds, and a cache born that old would look stale
   # on the very next render and keep a refresh permanently in flight.
   fresh_epoch
-  if printf '%s\n' "$REPLY" "$git_sig" "$dir" "$git_c_repo" "$git_c_common" "$git_c_oid" \
+  if printf '%s\n' "$REPLY" "$git_sig" "$key" "$git_c_repo" "$git_c_common" "$git_c_oid" \
        "$git_c_head" "$git_c_ahead" "$git_c_behind" "$git_c_entries" "end" > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
   else

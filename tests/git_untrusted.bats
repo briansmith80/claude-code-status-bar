@@ -337,6 +337,67 @@ index_name() {
   done
 }
 
+@test "a file with a colon in its name keeps the dirty count outside Windows" {
+  git_sandbox
+  ! command -v cygpath > /dev/null 2>&1 || skip "no such names on Windows, where a:b is a drive"
+  printf 'x\n' > "${REPO}/a:b.txt"
+  git -C "$REPO" add -A
+  git -C "$REPO" commit -q -m colon
+  printf 'new\n' > "${REPO}/untracked"
+  show "$REPO"
+  assert_plain_contains "1 dirty"
+}
+
+# A folder link that needs no rights: $1 = the link, $2 = the folder it is for.
+# LINK is the link as Claude Code would name it, C:/..., which is the spelling
+# where Git Bash takes "link/.." by its text.
+junction() {
+  command -v cygpath > /dev/null 2>&1 || skip "junctions are a Windows thing"
+  command -v node > /dev/null 2>&1 || skip "node not available"
+  node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$(cygpath -w "$2")" "$(cygpath -w "$1")"
+  LINK="$(cygpath -m "$1")"
+}
+
+@test "a folder link into a subfolder of a repo keeps the dirty count" {
+  git_sandbox
+  mkdir -p "${REPO}/sub/deep" "${TEST_HOME}/links"
+  printf 'new\n' > "${REPO}/sub/deep/untracked"
+  junction "${TEST_HOME}/links/j" "${REPO}/sub/deep"
+  show "$LINK"
+  assert_plain_contains "main"
+  assert_plain_contains "1 dirty"
+}
+
+@test "through a folder link, the real repo's config is the one that is checked" {
+  git_sandbox
+  mkdir -p "${REPO}/sub/deep" "${TEST_HOME}/links"
+  junction "${TEST_HOME}/links/j" "${REPO}/sub/deep"
+  # What "links/j/../.." is when the link is not followed: a repo with nothing wrong.
+  cp -r "${REPO}/.git" "${TEST_HOME}/.git"
+  git -C "$REPO" config filter.own.clean "$(marker)"
+  arm "$LINK"
+  show "$LINK"
+  [ ! -f "$MARK" ]
+  assert_plain_contains "main"
+  assert_plain_not_contains "dirty"
+}
+
+@test "a folder link does not make files somewhere else the project's" {
+  git_sandbox
+  git config --global filter.own.clean "$(marker)"
+  mkdir -p "${TEST_HOME}/private/sub"
+  cp "${REPO}/f.x" "${TEST_HOME}/private/f.x"
+  touch -t 202001010000 "${TEST_HOME}/private/f.x"
+  junction "${REPO}/j" "${TEST_HOME}/private/sub"
+  printf '*.x filter=own\n' > "${REPO}/.git/info/attributes"
+  git -C "$REPO" config core.worktree "$(cygpath -m "${TEST_HOME}/private")"
+  printf 'gitdir: %s/.git\n' "$(cygpath -m "$REPO")" > "${TEST_HOME}/private/sub/.git"
+  arm "$LINK"
+  show "$LINK"
+  [ ! -f "$MARK" ]
+  assert_plain_not_contains "dirty"
+}
+
 @test "git-lfs is not told to keep its copies in a folder the repo picked" {
   git_sandbox
   git config --global filter.own.clean "git config lfs.storage >> '$MARK'; cat"
@@ -372,7 +433,8 @@ index_name() {
   assert_plain_contains "1 dirty"
   cp "${REPO}/.git/config" "${TEST_HOME}/config"
   # The spellings git reads as //localhost/none/x or \\localhost\none\x.
-  for value in '//localhost/none/x' '"\\\\localhost\\none\\x"' '/"/localhost/none/x"' $'/\\\n/localhost/none/x' ':(optional)//localhost/none/x'; do
+  for value in '//localhost/none/x' '"\\\\localhost\\none\\x"' '/"/localhost/none/x"' $'/\\\n/localhost/none/x' ':(optional)//localhost/none/x' \
+    '%(prefix)///localhost/none/x' '"%"(pre"fix)///localhost/none/x"'; do
     cp "${TEST_HOME}/config" "${REPO}/.git/config"
     printf '[core]\n\texcludesFile = %s\n' "$value" >> "${REPO}/.git/config"
     rm -f "${TEST_HOME}"/.claude/.statusline-git-cache.*
@@ -380,6 +442,19 @@ index_name() {
     assert_plain_contains "main"
     assert_plain_not_contains "dirty" || { echo "with: $value" >&2; return 1; }
   done
+}
+
+@test "a zero byte in the config does not hide a network share from the check" {
+  git_sandbox
+  printf 'new\n' > "${REPO}/untracked"
+  printf '# \000\n' >> "${REPO}/.git/config"
+  show "$REPO"
+  assert_plain_contains "1 dirty"
+  printf '[core]\n\texcludesFile = //localhost/none/x\n' >> "${REPO}/.git/config"
+  rm -f "${TEST_HOME}"/.claude/.statusline-git-cache.*
+  show "$REPO"
+  assert_plain_contains "main"
+  assert_plain_not_contains "dirty"
 }
 
 @test "a repo on a network share, for a project that is not on one, is left alone" {
@@ -441,6 +516,34 @@ lesser_git() {
   printf '#!/usr/bin/env bash\n%s\nexec "%s" "$@"\n' "$1" "$(command -v git)" > "${TEST_HOME}/lesser/git"
   chmod +x "${TEST_HOME}/lesser/git"
   LESSER="PATH=${TEST_HOME}/lesser:${PATH}"
+}
+
+@test "a config the check can't read: the files are not read" {
+  git_sandbox
+  printf 'new\n' > "${REPO}/untracked"
+  rm "${REPO}/.git/config"   # git does without one
+  [ -n "$(git -C "$REPO" status --porcelain)" ]
+  show "$REPO"
+  assert_plain_contains "main"
+  assert_plain_not_contains "dirty"
+}
+
+@test "a file list git can't give: the files are not read" {
+  git_sandbox
+  printf 'new\n' > "${REPO}/untracked"
+  lesser_git 'case " $* " in *" ls-files "*) exit 1 ;; esac'
+  show "$REPO" "$LESSER"
+  assert_plain_contains "main"
+  assert_plain_not_contains "dirty"
+}
+
+# No test may put a repo in the real /, so this git answers for one that is not there.
+@test "a repo at / is not taken for a network share" {
+  git_sandbox
+  ! command -v cygpath > /dev/null 2>&1 || skip "/ is a normal folder on Windows"
+  lesser_git "[ \"\$2\" != / ] || { shift 2; set -- -C '${REPO}' \"\$@\"; }"
+  show / "$LESSER"
+  assert_plain_contains "main"
 }
 
 # The commit's tree is gone and the repo says where to fetch it.
