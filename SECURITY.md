@@ -30,9 +30,11 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
 - **A project's git settings are not trusted:** the bar shows the branch of
   whatever folder Claude Code is in, so git runs read-only, without fetching,
   and the project's files are not read when its own config names a filter, or
-  when its `.git` points at files outside the project. Known limit: a `.git`
-  folder that came with a project (a zip, not a clone) can still make git look
-  at a network address, which on Windows can offer your login to that server.
+  when its `.git` points at files outside the project. Known limit: a prepared
+  project can still make git look at a network address, which on Windows can
+  offer your login to that server. A `.git` folder that came with it can do
+  that, and so can ordinary files in a subfolder of a plain clone, when Claude
+  Code is opened in that subfolder or below it.
   On git older than 2.38 a bare repo hidden in a clone is still opened, but its
   files are not read.
 - **Checksum-verified updates:** the self-updater (`--update` / opt-in
