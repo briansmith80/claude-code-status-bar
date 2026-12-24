@@ -406,6 +406,21 @@ run_statusline_within() {
   output="$(cat "${TEST_HOME}/render.out")"
 }
 
+# The git trap, already started once. macOS can take over a second to start a
+# script it has not seen before, and a test that looks for a git call after a
+# fixed wait would then miss it.
+install_warm_git_trap() {
+  install_git_trap
+  "${TEST_HOME}/trap/git" warm-up || true
+  rm -f "${TEST_HOME}/git-calls.log"
+}
+
+wait_for_file() {
+  local i
+  for i in $(seq 1 100); do [ -e "$1" ] && return 0; sleep 0.1; done
+  return 1
+}
+
 # Write folder cache $1's claim as $2 seconds old, held by the job with PID $3.
 hold_git_claim() {
   printf '%s held %s\n' "$(( $(date +%s) - $2 ))" "$3" > "${1}.lock"
@@ -444,7 +459,7 @@ hold_git_claim() {
   age_git_cache 10
   f="$(git_cache_file)"
   hold_git_claim "$f" 61 "$$"            # past the 60s claim, but its job (this test) is alive
-  install_git_trap
+  install_warm_git_trap
   run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
   sleep 1
   assert_plain_contains "main"           # the old result is still shown
@@ -460,10 +475,9 @@ hold_git_claim() {
   sleep 0 & gone=$!
   wait "$gone"
   hold_git_claim "$f" 61 "$gone"
-  install_git_trap
+  install_warm_git_trap
   run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
-  sleep 1
-  [ -f "${TEST_HOME}/git-calls.log" ]
+  wait_for_file "${TEST_HOME}/git-calls.log"
 }
 
 @test "a claim is taken over after 10 minutes even though its job is alive" {
@@ -473,10 +487,9 @@ hold_git_claim() {
   age_git_cache 10
   f="$(git_cache_file)"
   hold_git_claim "$f" 601 "$$"
-  install_git_trap
+  install_warm_git_trap
   run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
-  sleep 1
-  [ -f "${TEST_HOME}/git-calls.log" ]
+  wait_for_file "${TEST_HOME}/git-calls.log"
 }
 
 @test "a running refresh job records its PID in the folder's claim, then frees it" {
