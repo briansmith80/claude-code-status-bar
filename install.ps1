@@ -40,19 +40,20 @@ function Write-NoBomFile {
   [System.IO.File]::WriteAllText($Path, $Content, (New-Object System.Text.UTF8Encoding $false))
 }
 
+# Read a settings file as the UTF-8 it is. Windows PowerShell 5.1's Get-Content
+# assumes the PC's old code page when a file has no BOM, so accented letters
+# came back as two wrong ones and were saved that way. A BOM is honoured, and a
+# file that is not valid text in its encoding throws instead of being "repaired".
+function Read-TextFile {
+  param([string]$Path)
+  return [System.IO.File]::ReadAllText($Path, (New-Object System.Text.UTF8Encoding $false, $true))
+}
+
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
 # ── Download files ────────────────────────────────────────────
 $versionFile = Join-Path $TargetDir '.statusline-version'
-Get-RepoFile -Name 'VERSION' -Dest $versionFile
-$version = (Get-Content $versionFile -Raw).Trim()
-
 $scriptPath = Join-Path $TargetDir 'statusline-command.sh'
-if (Test-Path $scriptPath) {
-  Write-Host "Updating claude-code-status-bar to v$version..."
-} else {
-  Write-Host "Installing claude-code-status-bar v$version..."
-}
 
 # Stage the runtime files, verify each against the release's SHA256SUMS, then
 # move them into place - mirroring the runtime self-updater (security finding
@@ -65,6 +66,18 @@ $runtimeFiles = @('statusline-command.sh', 'statusline-helper.js', 'statusline-s
 $stageDir = New-Item -ItemType Directory -Force -Path `
   (Join-Path ([System.IO.Path]::GetTempPath()) ("ccsb-install-" + [System.IO.Path]::GetRandomFileName()))
 try {
+  # VERSION is shown now and put in place last: when a later step stops the
+  # install, the bar must not call the old script the new version, or --update
+  # would answer "already up to date".
+  $stagedVersion = Join-Path $stageDir 'VERSION'
+  Get-RepoFile -Name 'VERSION' -Dest $stagedVersion
+  $version = (Get-Content $stagedVersion -Raw).Trim()
+  if (Test-Path $scriptPath) {
+    Write-Host "Updating claude-code-status-bar to v$version..."
+  } else {
+    Write-Host "Installing claude-code-status-bar v$version..."
+  }
+
   foreach ($f in $runtimeFiles) {
     try {
       Get-RepoFile -Name $f -Dest (Join-Path $stageDir $f)
@@ -82,8 +95,8 @@ try {
     $haveSums = (Test-Path $sumsPath) -and ((Get-Item $sumsPath).Length -gt 0)
   } catch { $haveSums = $false }
 
+  $expected = @{}
   if ($haveSums) {
-    $expected = @{}
     foreach ($line in Get-Content $sumsPath) {
       $parts = $line.Trim() -split '\s+', 2
       if ($parts.Count -eq 2) {
@@ -100,6 +113,8 @@ try {
       }
     }
     Write-Host "  Integrity verified against SHA256SUMS."
+  } else {
+    Write-Host "  No SHA256SUMS to check against, so the files were not verified."
   }
 
   # Verified (or skipped gracefully) - move staged files into place.
@@ -107,6 +122,20 @@ try {
   foreach ($helper in @('statusline-helper.js', 'statusline-subagent.js')) {
     $staged = Join-Path $stageDir $helper
     if (Test-Path $staged) { Move-Item -Path $staged -Destination (Join-Path $TargetDir $helper) -Force }
+  }
+  Move-Item -Path $stagedVersion -Destination $versionFile -Force
+
+  # The config template is optional, and checked like the rest: on a first
+  # install it becomes statusline.conf, which the bar runs as shell.
+  $confExample = Join-Path $TargetDir 'statusline.conf.example'
+  $staged = Join-Path $stageDir 'statusline.conf.example'
+  try { Get-RepoFile -Name 'statusline.conf.example' -Dest $staged } catch { }
+  if (Test-Path $staged) {
+    if (-not $haveSums -or $expected['statusline.conf.example'] -eq (Get-FileHash -Path $staged -Algorithm SHA256).Hash.ToLower()) {
+      Move-Item -Path $staged -Destination $confExample -Force
+    } else {
+      Write-Host "  Config template skipped (it does not match SHA256SUMS)."
+    }
   }
 } finally {
   Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -120,9 +149,7 @@ Write-Host "  Version: $version"
 # statusline.conf from it on first install ONLY - never overwrite an existing
 # one (user config survives updates). Every line is commented, so a fresh copy
 # changes nothing; it just makes the options discoverable and editable.
-$confExample = Join-Path $TargetDir 'statusline.conf.example'
 $confFile = Join-Path $TargetDir 'statusline.conf'
-try { Get-RepoFile -Name 'statusline.conf.example' -Dest $confExample } catch { }
 if ((Test-Path $confExample) -and -not (Test-Path $confFile)) {
   Copy-Item -Path $confExample -Destination $confFile -Force
   Write-Host "  Config created: $confFile (commented - edit to customise)"
@@ -164,7 +191,11 @@ if (-not (Test-Path $settingsFile)) {
   Write-Host "  Created settings: $settingsFile"
 } else {
   try {
-    $json = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    # PowerShell 7 turns text that looks like a date into a date and writes it
+    # back differently; 7.5 and later can be told to leave it as text.
+    $asText = @{}
+    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $asText = @{ DateKind = 'String' } }
+    $json = Read-TextFile -Path $settingsFile | ConvertFrom-Json @asText
     $added = @()
     if (-not $json.PSObject.Properties['statusLine']) {
       $json | Add-Member -NotePropertyName 'statusLine' `
@@ -212,6 +243,11 @@ if (-not (Test-Path $settingsFile)) {
       $refreshAdded = $true
     }
     if ($added.Count -gt 0 -or $migrated.Count -gt 0 -or $refreshAdded -or $retired) {
+      # Keep the file as it was: the whole of it is about to be written again.
+      # If the copy fails, so does this block, and nothing is changed.
+      $backupFile = "$settingsFile.backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+      Copy-Item -LiteralPath $settingsFile -Destination $backupFile
+      Write-Host "  Settings backup: $backupFile"
       Write-NoBomFile -Path $settingsFile -Content (($json | ConvertTo-Json -Depth 50) + "`n")
       if ($added.Count -gt 0) { Write-Host "  Updated settings ($($added -join ', ')): $settingsFile" }
       if ($migrated.Count -gt 0) { Write-Host "  Migrated to Windows-native quoted paths ($($migrated -join ', ')): $settingsFile" }

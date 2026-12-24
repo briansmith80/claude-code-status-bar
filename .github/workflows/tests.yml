@@ -10,6 +10,7 @@ jobs:
   linux:
     name: BATS (ubuntu-latest)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Verify SHA256SUMS is in sync
@@ -27,6 +28,7 @@ jobs:
   macos:
     name: BATS (macos-latest)
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install BATS
@@ -37,6 +39,7 @@ jobs:
   windows:
     name: BATS (windows-latest, MSYS2)
     runs-on: windows-latest
+    timeout-minutes: 15
     defaults:
       run:
         shell: msys2 {0}
@@ -52,6 +55,7 @@ jobs:
             coreutils
             sed
             grep
+            diffutils
       - name: Install BATS
         # The MSYS2 pacman repo no longer ships a bats package; bats-core is
         # pure bash, so run it straight from a pinned clone instead.

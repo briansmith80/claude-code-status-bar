@@ -367,11 +367,13 @@ install_slow_git() {
 
 # ── Large worktrees and slow refreshes ───────────────────────
 
-# A git that answers at once with a canned porcelain-v2 status of $1 changed
-# files, so the test needs no real files and runs the same on every platform.
+# A git that answers `status` with a canned porcelain-v2 listing of $1 changed
+# files and hands every other call to the real git, so the test needs a real
+# repo (the checks before `status` read it) but not thousands of real files.
 install_big_status_git() {
-  local i=0 oid=0123456789abcdef0123456789abcdef01234567
-  mkdir -p "${TEST_HOME}/big" "${TEST_HOME}/work"
+  local i=0 oid=0123456789abcdef0123456789abcdef01234567 real
+  real="$(command -v git)"
+  mkdir -p "${TEST_HOME}/big"
   {
     printf '# branch.oid %s\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n' "$oid"
     while [ "$i" -lt "$1" ]; do
@@ -379,8 +381,8 @@ install_big_status_git() {
       i=$(( i + 1 ))
     done
   } > "${TEST_HOME}/big/status.txt"
-  printf '#!/bin/bash\ncase "$*" in\n  *rev-parse*) printf ".git\\n.git\\n" ;;\n  *status*) cat "%s/big/status.txt" ;;\nesac\n' \
-    "${TEST_HOME}" > "${TEST_HOME}/big/git"
+  printf '#!/bin/bash\ncase " $* " in\n  *" status "*) cat "%s/big/status.txt" ;;\n  *) exec "%s" "$@" ;;\nesac\n' \
+    "${TEST_HOME}" "$real" > "${TEST_HOME}/big/git"
   chmod +x "${TEST_HOME}/big/git"
 }
 
@@ -410,6 +412,8 @@ hold_git_claim() {
 }
 
 @test "a worktree with thousands of changed files is counted without stalling" {
+  require_git
+  make_repo
   install_big_status_git 3000
   write_conf "git_cache_seconds=0"
   run_statusline_within 30 "$(repo_json)" "PATH=${TEST_HOME}/big:${PATH}"

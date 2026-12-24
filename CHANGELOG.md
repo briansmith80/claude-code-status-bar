@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.30.0] - 2026-12-23
+
+A security update. The bar no longer trusts the git settings that come with a project, and the Windows installer keeps accented letters in `settings.json`. A few kinds of repo stop showing the dirty count: see "Changed".
+
+### Security
+
+- **A project's own git settings can't start a program through the bar's git calls, in any way we know of.** git can be told by a repo's config to run a program when it reads files or fetches. The bar now runs git without fetching, ignores bare repos inside a clone (git 2.38+), doesn't look inside submodules, and doesn't read the project's files when the repo's own config sets up a filter, an include or a git-lfs extension.
+- **A project that brings its own `.git` folder can't have the bar read or copy files from outside the project.** Such a folder (from a zip or a copied folder) could name files elsewhere on the PC, and your own git-lfs filter then made a copy of them, in a place the project chose. The bar now reads files only when they belong to the folder the `.git` is in, checks every name in git's file list, and keeps git-lfs copies in the repo's own `.git/lfs`.
+- The bar doesn't read a project's files when a value in its git config starts like a network address, or when a project on this PC keeps its repo on a network share. This does not keep git away from such an address in every case, not in a plain `git clone` either: see "Security" in the README for what a prepared project can still do.
+- `statusline.conf.example` is in `SHA256SUMS` and is checked before it is installed. The installers and `--update` say so when there was no list to check against.
+
+### Changed
+
+- In a repo whose own config has a `[filter]` or `[include]` section (git-crypt, nbstripout, `git lfs install --local`), the branch, ahead/behind and stashes show and the dirty count doesn't. Moving the `[filter]` section to `~/.gitconfig` brings it back. A normal git-lfs install is not affected.
+- A `[filter]` or `[include]` line that is commented out counts too.
+- The dirty count is also left out when the work tree is not the folder that holds `.git` (`core.worktree` set by hand; opened outside that work tree, the branch doesn't show either), or when the repo's own config has a value that starts with `//`, `\\` or `%(prefix)` (a remote's `url` is fine). Submodules and linked worktrees are not affected.
+- The background check runs one more short git command per folder.
+- Edits inside a submodule no longer count as dirty. A submodule on another commit still does.
+
+### Fixed
+
+- **`install.ps1` garbled accented letters in `settings.json` under Windows PowerShell 5.1**, which could stop a permission rule from matching. `install.sh` did the same on Windows when only Python was available. If you installed on Windows and have such letters in `settings.json`, check them once.
+- **`install.sh` damaged a `settings.json` that is not UTF-8** (each accented letter became a "?" sign). It now leaves a file it can't read exactly as it is, says what to add by hand and finishes the install, where a comment or an extra comma in the file used to stop it half way.
+- **An install that stopped at a bad download still recorded the new version.** The old script stayed, but the bar showed the new number and `--update` answered "already up to date". Both installers now record the version last. If an install ever stopped with a checksum or download error, run it again.
+- Under PowerShell 7.5+, `install.ps1` no longer rewrites text that looks like a date.
+- Both installers keep a copy (`settings.json.backup-<date>-<time>`) whenever they change `settings.json`.
+- `PRIVACY.md` and `SECURITY.md` now say when current Claude Code versions use the usage API, and how to turn that off.
+
+### Internal
+
+- New tests in `tests/git_untrusted.bats` and `tests/install_settings.bats`. Each guard has a test that fails without it; some of them need Windows, Linux or a newer git and are skipped elsewhere. The suite now has 303 tests.
+
 ## [2.29.1] - 2026-12-11
 
 Two rendering fixes for macOS and non-English locales. Thanks to @ded703 (#75).
