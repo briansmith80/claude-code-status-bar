@@ -613,8 +613,11 @@ function computeNext(data, nowMs) {
 // Record the binary this run is, for the bash side to start directly next
 // time: under a version manager the `node` on PATH is a shim that resolves a
 // version on every start. Written plainly, not temp + rename: a reader that
-// catches it empty just uses `node` from PATH.
+// catches it empty just uses `node` from PATH. A project's own node (the npm
+// `node` package, first on PATH inside that project) is not recorded: it
+// would then run the helper for every other project too.
 function recordNodePath() {
+  if (/[\\/]node_modules[\\/]/.test(process.execPath)) return;
   const file = path.join(path.dirname(cachePath), '.statusline-node-path');
   const line = `${process.execPath}\n`;
   try {

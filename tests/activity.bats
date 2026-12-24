@@ -440,3 +440,39 @@ node_path_json() {
   assert_plain_contains "first.ts"
   [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" != "${TEST_HOME}/removed/bin/node" ]
 }
+
+@test "a recorded node binary that fails to start is forgotten and node on PATH runs instead" {
+  require_node
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  mkdir -p "${TEST_HOME}/broken/bin"
+  printf '#!/bin/bash\nexit 127\n' > "${TEST_HOME}/broken/bin/node"   # there, executable, and no use
+  chmod +x "${TEST_HOME}/broken/bin/node"
+  printf '%s\n' "${TEST_HOME}/broken/bin/node" > "${TEST_HOME}/.claude/.statusline-node-path"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  run_statusline "$(node_path_json)"
+  wait_for_helper
+  run_statusline "$(node_path_json)"
+  assert_plain_contains "first.ts"                              # the same job fell back to PATH
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" != "${TEST_HOME}/broken/bin/node" ]
+}
+
+@test "a node binary inside node_modules is not recorded" {
+  require_node
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) skip "only POSIX paths are started directly" ;;
+  esac
+  # A project's own copy of node (the npm `node` package) that happens to be
+  # first on PATH must not become the binary every other project is run with.
+  local_node="${TEST_HOME}/proj/node_modules/node/bin/node"
+  mkdir -p "${local_node%/*}"
+  ln "$(command -v node)" "$local_node" 2>/dev/null || cp "$(command -v node)" "$local_node"
+  "$local_node" -e 0 2>/dev/null || skip "this node cannot be started from another folder"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  cache="${TEST_HOME}/.claude/.statusline-activity-cache"
+  "$local_node" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  [[ "$(cat "$cache")" == *"first.ts"* ]]                       # the helper itself ran
+  [ ! -e "${TEST_HOME}/.claude/.statusline-node-path" ]
+  printf '/opt/node/bin/node\n' > "${TEST_HOME}/.claude/.statusline-node-path"
+  "$local_node" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" = "/opt/node/bin/node" ]   # nor replaces one
+}

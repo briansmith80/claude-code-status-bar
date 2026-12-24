@@ -1929,8 +1929,14 @@ activity_has_colour=false
 # session's helper lock (held under token $1). On ~1 in 37 runs it also sweeps
 # old caches.
 activity_helper_job() {
-  local node_bin=""
-  hold_claim "${ACTIVITY_CACHE_FILE}.lock" "$1"
+  local token="$1" node_bin="" ran=false
+  hold_claim "${ACTIVITY_CACHE_FILE}.lock" "$token"
+  # --live (v2.26.0): the helper leaves elapsed slots ({T<epoch>}/{A<epoch>})
+  # that expand_live_tokens fills on every render, so a running tool's timer
+  # no longer needs a helper run per refresh. An older helper ignores the flag
+  # (it then ticks itself, as before).
+  set -- "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live
+  [ "$activity_colour" = "true" ] && set -- "$@" --colour
   # Under a version manager (mise, asdf, volta, nodenv) the `node` on PATH is
   # a shim that works out which version to run on every start, which costs
   # several times the helper's own work. The helper records the binary it
@@ -1939,19 +1945,21 @@ activity_helper_job() {
     IFS= read -r node_bin < "$NODE_PATH_FILE" 2>/dev/null || true
   fi
   case "$node_bin" in
-    /*) [ -f "$node_bin" ] && [ -x "$node_bin" ] || node_bin=node ;;
-    *) node_bin=node ;;
+    /*)
+      if [ -f "$node_bin" ] && [ -x "$node_bin" ]; then
+        if "$node_bin" "$@" 2>/dev/null; then
+          ran=true
+        else
+          # There, but it does not run (a library went with an upgrade): the
+          # helper exits 0 whenever node gets as far as running it. Forget
+          # the binary, or the activity line would stay off for good.
+          rm -f "$NODE_PATH_FILE" 2>/dev/null
+        fi
+      fi
+      ;;
   esac
-  # --live (v2.26.0): the helper leaves elapsed slots ({T<epoch>}/{A<epoch>})
-  # that expand_live_tokens fills on every render, so a running tool's timer
-  # no longer needs a helper run per refresh. An older helper ignores the flag
-  # (it then ticks itself, as before).
-  if [ "$activity_colour" = "true" ]; then
-    "$node_bin" "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live --colour 2>/dev/null || true
-  else
-    "$node_bin" "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live 2>/dev/null || true
-  fi
-  release_claim "${ACTIVITY_CACHE_FILE}.lock" "$1"
+  if [ "$ran" = "false" ]; then node "$@" 2>/dev/null || true; fi
+  release_claim "${ACTIVITY_CACHE_FILE}.lock" "$token"
   if [ $(( NOW_EPOCH % 37 )) -eq 0 ]; then sweep_old_caches; fi
 }
 
