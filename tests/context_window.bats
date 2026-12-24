@@ -94,9 +94,10 @@ acw_json() {
 @test "settings.json is not read again while it is unchanged" {
   printf '{\n  "autoCompactWindow": 200000\n}\n' > "${TEST_HOME}/.claude/settings.json"
   sleep 1
-  # An earlier render's answer, newer than the file. A different number here
-  # shows which of the two the render used.
+  # An earlier render's answer, stamped with the file's own time. A different
+  # number here shows which of the two the render used.
   printf '900000\n' > "${TEST_HOME}/.claude/.statusline-compact-cache"
+  touch -r "${TEST_HOME}/.claude/settings.json" "${TEST_HOME}/.claude/.statusline-compact-cache"
   run_statusline "$(acw_json)"
   assert_plain_not_contains "▲"
 }
@@ -109,6 +110,29 @@ acw_json() {
   [ "$(cat "${TEST_HOME}/.claude/.statusline-compact-cache")" = "none" ]
   run_statusline "$(acw_json)"
   assert_plain_not_contains "▲"
+}
+
+@test "an older settings.json moved into place is read, not answered from memory" {
+  printf '{\n  "autoCompactWindow": 200000\n}\n' > "${TEST_HOME}/.claude/settings.json"
+  sleep 1
+  run_statusline "$(acw_json)"
+  assert_plain_contains "▲"
+  # A backup from last year, restored with its old date (mv, cp -p).
+  printf '{\n  "autoCompactWindow": 900000\n}\n' > "${TEST_HOME}/old-settings.json"
+  touch -t 202501010000 "${TEST_HOME}/old-settings.json"
+  mv -f "${TEST_HOME}/old-settings.json" "${TEST_HOME}/.claude/settings.json"
+  run_statusline "$(acw_json)"
+  assert_plain_not_contains "▲"
+}
+
+@test "no answer is kept for a settings.json that is not older than the answer" {
+  # Dated ahead of the clock: nothing written now can be told apart from an
+  # edit made in the same moment, so the file is read on every render.
+  printf '{\n  "autoCompactWindow": 200000\n}\n' > "${TEST_HOME}/.claude/settings.json"
+  touch -t "$(( $(date +%Y) + 1 ))01010000" "${TEST_HOME}/.claude/settings.json"
+  run_statusline "$(acw_json)"
+  assert_plain_contains "▲"
+  [ ! -e "${TEST_HOME}/.claude/.statusline-compact-cache" ]
 }
 
 @test "DISABLE_AUTO_COMPACT removes the marker and falls back to the 80% rule" {

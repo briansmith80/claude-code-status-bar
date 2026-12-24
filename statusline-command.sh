@@ -2776,10 +2776,12 @@ calc_compact_tokens() {
   if [ -z "$acw" ] && [ -f "${SCRIPT_DIR}/settings.json" ]; then
     # Reading all of settings.json for this one number took about 5 ms of a
     # 22 ms render with a 60 KB file, so the answer is kept until the file
-    # changes. Strictly newer: an answer written in the same second as an
-    # edit is not trusted.
+    # changes. The answer carries the file's own time and counts only while
+    # the two times are the same: "newer than the file" would miss an older
+    # settings.json moved into place (mv, cp -p).
     acw_cache="${SCRIPT_DIR}/.statusline-compact-cache"
-    if [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ]; then
+    if [ -f "$acw_cache" ] && ! [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ] \
+       && ! [ "${SCRIPT_DIR}/settings.json" -nt "$acw_cache" ]; then
       read -r acw < "$acw_cache" 2>/dev/null || acw=""
       case "$acw" in
         none) acw=""; acw_known=true ;;
@@ -2797,7 +2799,13 @@ calc_compact_tokens() {
       if [[ $acw_settings =~ $acw_pattern ]]; then
         acw="${BASH_REMATCH[1]}"
       fi
-      printf '%s\n' "${acw:-none}" > "$acw_cache" 2>/dev/null || true
+      # Kept only when written later than the file's time: an edit in the
+      # same moment as this read would leave that time as it is.
+      if ! { printf '%s\n' "${acw:-none}" > "$acw_cache" \
+             && [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ] \
+             && touch -r "${SCRIPT_DIR}/settings.json" "$acw_cache"; } 2>/dev/null; then
+        rm -f "$acw_cache" 2>/dev/null || true
+      fi
     fi
   fi
   [ -z "$acw" ] && acw="$win"
