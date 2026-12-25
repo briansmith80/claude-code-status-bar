@@ -334,7 +334,10 @@ if isinstance(entry, dict) and entry.get("command") in own:
 fi
 
 if [ -n "$settings_backup" ]; then
-  if cmp -s "$settings_backup" "$settings_file"; then
+  # cksum, not cmp: cmp is not part of coreutils, and a small system may not
+  # have it. Without an answer the copy stays.
+  backup_sum=$(cksum < "$settings_backup" 2>/dev/null) || backup_sum=""
+  if [ -n "$backup_sum" ] && [ "$backup_sum" = "$(cksum < "$settings_file" 2>/dev/null)" ]; then
     rm -f "$settings_backup"
   else
     echo "  Settings backup: ${settings_backup}"
