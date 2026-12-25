@@ -154,7 +154,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 
 ### Layout
 - `layout` — `classic` (default), `three-line`, `stacked`.
-- `line1` / `line2` / `line3` — space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `update`, `activity`.
+- `line1` / `line2` / `line3` — space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `update`, `activity`.
 - `bar_width` (default 10) · `branch_max_length` (default unlimited) · `dir_style` — `auto` (default) / `full` / `basename` · `enable_truncation` (default true) · `max_width`.
 - `use_groups` (default false) · `group_open` / `group_close` (default `[` / `]`).
 
@@ -165,6 +165,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 - `usage_label` — `countdown` (default, e.g. 2h20m) or `clock` (e.g. 2pm).
 - `usage_forecast` (default true) — ▲time-to-limit warning when on track to hit a limit before reset; quiet otherwise.
 - `usage_scoped` (default true) — swap the weekly bar to a per-model weekly cap ("wk:Fable") when that cap is running higher than the all-models one. Reads the OAuth usage data in the background; fail-silent where unavailable.
+- `show_usage_promo` (default true) — "2x usage (9d4h)" while Anthropic runs a usage promotion for the account, nothing otherwise. Read from Claude Code's own `~/.claude.json`, no request. With custom `line1`/`line2`/`line3`, add the `usage_promo` token.
 - `usage_cache_seconds` (default 600) — OAuth usage refresh (fallback 5h/7d numbers on old Claude Code; the scoped-weekly data on new ones).
 - `context_warn_threshold` — `auto` (within 20k tokens of auto-compact, default) or a raw % like 80.
 - `auto_hide` (default true) — hide zero/empty values.

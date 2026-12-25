@@ -179,7 +179,7 @@ line2="dir branch lines_changed ahead_behind dirty stash pr"
 line3="activity"
 ```
 
-Reorder freely (e.g. activity on top), and set a line to `""` to hide that row. Tokens: `dir` `branch` `model` `context` `usage_5h` `usage_7d` `lines_changed` `dirty` `ahead_behind` `stash` `pr` `duration` `worktree` `cost` `cost_rate` `vim` `agent` `effort` `fast_mode` `tokens` `update` `activity`. A token still obeys its `show_*` toggle, unknown tokens are ignored, a segment lives on the first line that lists it, and segments you don't list anywhere won't show. The default (no `layout`/`line*` set) is byte-identical to previous versions.
+Reorder freely (e.g. activity on top), and set a line to `""` to hide that row. Tokens: `dir` `branch` `model` `context` `usage_5h` `usage_7d` `usage_promo` `lines_changed` `dirty` `ahead_behind` `stash` `pr` `duration` `worktree` `cost` `cost_rate` `vim` `agent` `effort` `fast_mode` `tokens` `update` `activity`. A token still obeys its `show_*` toggle, unknown tokens are ignored, a segment lives on the first line that lists it, and segments you don't list anywhere won't show. The default (no `layout`/`line*` set) is byte-identical to previous versions.
 
 ### Icons
 
@@ -303,6 +303,7 @@ The full list (every segment toggle, the activity-line options, grouping, and ti
 - **Context warnings are compaction-aware**: Claude Code auto-compacts at a fixed reserve below the window (~83% of a 200k window, ~97% of a 1M one). With `context_warn_threshold=auto` (default) the `│` marker sits at that point and `▲` fires within 20k tokens of it. Honours `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the `autoCompactWindow` setting, and `DISABLE_AUTO_COMPACT`; set a number to use a fixed percentage instead.
 - **Animated effects** (opt-in `activity_pulse`, `activity_scanner`): need a low **odd** `refreshInterval` such as `3` to animate, otherwise they sit static. `/claude-code-status-bar:configure` can set it for you.
 - **Claude API status** (opt-in `show_claude_status`, off by default): a degraded-only early-warning badge fed by the public [`status.claude.com`](https://status.claude.com) page. It polls in the background (never on the render path, so it can't slow or block the bar) and appears **only when Claude is degraded** — `claude_status_min=major` (default) shows major/critical outages, `minor` also surfaces minor degradation and maintenance windows. It's an early warning, not ground truth: a status page is reactive and can lag a live incident.
+- **Usage promotions** (`show_usage_promo`, on by default): while Anthropic runs a promotion such as doubled usage for your account, the bar shows `2x usage (9d4h)` with the time left, and nothing the rest of the time. Anthropic sends the promotion (start, end and label, so `3x` works too) to Claude Code, which keeps it in `~/.claude.json`; the bar reads it from there in the background, so there is no request and nothing to update when a new one starts. It is an undocumented field: if Claude Code changes it, the badge stops showing until the bar is updated. It also needs Claude Code to fetch its feature flags, which some privacy settings turn off. If you set your own `line1`/`line2`/`line3`, add the `usage_promo` token where you want it.
 - **Git results are cached** (`git_cache_seconds=5`, default): each folder's branch, dirty count and ahead/behind are reused for 5 seconds by every session, then refreshed by a background job, so most renders run no git at all. A branch switch or new file can show up a few seconds late. `git_cache_seconds=0` runs git on every render (the old behaviour). For huge or network-mounted repos, `git_untracked=false` skips the untracked-file scan and `git_timeout=N` caps each git call.
 - **Session file for other tools** (opt-in `session_file`, off by default): Claude Code tells only the status line the real context window size (1M vs 200k); hooks never see it. With `session_file=true` the script keeps `~/.claude/.statusline-sessions/<session_id>.json` up to date so a local tool (a terminal panel, say) can show each session's context use. One line of JSON: `{"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"…","at":<epoch>}`. `total_input_tokens` is the tokens in context now (Claude Code 2.1.132+), `compact_at` the token count where auto-compact fires (same rules as the `│` marker; `null` when compaction is off), and any value Claude Code didn't send is `null`. The file is written through a temp file and a rename, only when a value changes (`at` is the time of that change), and swept after 7 days untouched. The bar's output is the same with it on or off.
 - **Narrow terminals**: with `enable_truncation=true` (default) low-priority segments drop tier by tier (update notice first, directory and branch last), after `dir_style=auto` has already collapsed the path to its basename.
@@ -396,6 +397,7 @@ rm -f ~/.claude/.statusline-activity-cache.*
 rm -f ~/.claude/.statusline-node-path
 rm -f ~/.claude/.statusline-compact-cache
 rm -f ~/.claude/.statusline-claude-status-cache
+rm -f ~/.claude/.statusline-promo-cache ~/.claude/.statusline-promo-cache.tmp
 rm -f ~/.claude/.statusline-git-cache.*
 rm -f ~/.claude/.statusline-*.lock
 rm -rf ~/.claude/.statusline-transcript-cache
@@ -431,6 +433,7 @@ All segments are on by default except token counts, cost rate, and the Claude AP
 | Token counts | `348k in 820 out` | `show_tokens` *(off)* | From the most recent API response: `in` is the context it carried, `out` the size of that one reply (a few hundred tokens is normal, so it's shown exactly under 1k and as `1.2k` under 10k). Cumulative session totals before CC 2.1.132. |
 | 5-hour usage | `5hr (2h20m) ███│░░░░░░ 37%` | `show_usage_5h` | Rolling 5-hour window with countdown to reset and pacing marker |
 | Weekly usage | `wk (3d4h) ███████│░░ 72%` | `show_usage_7d` | Rolling 7-day window with countdown to reset and pacing marker. Swaps to a per-model weekly cap (`wk:Fable … 36%`) when that cap is the binding one; `usage_scoped=false` disables |
+| Usage promotion | `2x usage (9d4h)` | `show_usage_promo` | Shows only while Claude runs a usage promotion, with the time left. See the note under [Configuration](#configuration) |
 | Lines changed | `+42 -7` | `show_lines_changed` | Session lines added (green) and removed (red) |
 | Dirty count | `● 3 dirty` | `show_dirty_count` | Staged + unstaged + untracked files |
 | Ahead/behind | `↓2 ↑1` | `show_ahead_behind` | Commits behind/ahead of upstream; hidden when there is no upstream |
@@ -575,6 +578,7 @@ Files at `~/.claude/` after install:
 | `.statusline-version` | Installed version | Yes |
 | `statusline.conf` | Your config overrides | **Never** |
 | `.statusline-update-cache` | Update check cache | Cleared on update |
+| `.statusline-promo-cache` | The usage promotion last seen in `~/.claude.json` (dates and label only) | Auto-refreshes |
 | `.statusline-usage-cache` | OAuth usage cache | Auto-refreshes |
 | `.statusline-usage-backoff` | OAuth failure backoff state | Auto-expires |
 | `.statusline-activity-cache.<id>` | Live activity cache (one per session) | Auto-refreshes, swept after a day |

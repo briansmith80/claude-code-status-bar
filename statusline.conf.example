@@ -55,7 +55,8 @@
 #   line2="dir branch"
 #   line3="model context cost"
 # Tokens (one segment each; list in the order you want them):
-#   dir branch model context usage_5h usage_7d lines_changed dirty
+#   dir branch model context usage_5h usage_7d usage_promo
+#   lines_changed dirty
 #   ahead_behind stash pr duration worktree cost cost_rate vim agent
 #   effort fast_mode tokens update activity
 # Notes: 'activity' is the live line (needs Node.js). Unknown tokens are
@@ -84,6 +85,11 @@
 # simply stays — fail-silent, never a prompt or an error. Set false to always
 # keep the plain all-models wk bar (and skip the background fetch).
 # usage_scoped=true
+#
+# "2x usage (9d4h)" while Anthropic runs a usage promotion for your account,
+# with the time left; nothing otherwise. Read in the background from Claude
+# Code's own ~/.claude.json: no request, nothing to update.
+# show_usage_promo=true
 
 # ── Claude API status (status.claude.com) ───────────────────
 # Opt-in early-warning badge — shows ONLY when Claude is degraded (nothing when

@@ -19,7 +19,10 @@ turn on `session_file` (off by default), it also keeps one small file per
 session in `~/.claude/.statusline-sessions/` holding the session ID, context
 window size, token count, context percentage, auto-compact point and working
 folder, for other tools on your own machine to read; files untouched for 7 days
-are deleted. Nothing leaves your machine as a result of normal rendering.
+are deleted. To show a running usage
+promotion (`show_usage_promo`, on by default) it searches Claude Code's own
+`~/.claude.json` for that one entry and keeps only its dates and label. Nothing
+leaves your machine as a result of normal rendering.
 
 ## Network access
 
@@ -60,4 +63,4 @@ your `~/.claude/` directory.
 Questions or concerns: please open an issue at
 <https://github.com/briansmith80/claude-code-status-bar/issues>.
 
-_Last updated: 2026-12-22_
+_Last updated: 2026-12-25_
