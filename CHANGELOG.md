@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.31.0] - 2026-12-25
+
+The bar shows when Claude runs a usage promotion, such as 2x usage. Thanks to @ArtMin96 (#81).
+
+### Added
+
+- **Usage promotion badge** (`show_usage_promo`, on by default). While Anthropic runs a usage promotion for your account, the bar shows it after the usage bars with the time left, for example `2x usage (9d4h)`. It starts and ends on time by itself, and the rest of the time nothing shows. Sessions without usage limits (API key, Bedrock) don't show it.
+- It is a layout token too: `usage_promo`. **If you set your own `line1`/`line2`/`line3`, add it to the line where you want it.** The presets have it already, and so does the web configurator.
+
+### Good to know
+
+- The bar finds the promotion in Claude Code's own `~/.claude.json`, in the background and without any request. It keeps only the two dates and the label, in `~/.claude/.statusline-promo-cache`, which `--uninstall` removes.
+- The entry in that file is not documented. If Claude Code renames it, the badge stops showing until the bar is updated. It also needs Claude Code to fetch its feature flags, which some privacy settings turn off.
+- The label is Anthropic's own. How much extra you get is up to the terms of the promotion.
+
+### Internal
+
+- 12 new tests. The suite now has 333.
+
 ## [2.30.1] - 2026-12-25
 
 Speed fixes, most of all for projects with many changed files. Thanks to @ArtMin96 (#77).
