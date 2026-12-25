@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.30.1] - 2026-12-25
+
+Speed fixes, most of all for projects with many changed files. Thanks to @ArtMin96 (#77).
+
+### Fixed
+
+- **Many changed files could keep a processor core busy for a very long time.** Counting them got much slower with every extra file, worst on bash 3.2, the default on macOS: 30 changed files took 6.9 s there and now take 0.06 s. On bash 5, 500 files went from 3.2 s to 0.08 s.
+- **A slow git no longer piles up background jobs.** A git refresh that took longer than a minute was joined by another one every minute. A job now notes its process ID, and no second one starts beside it while it runs. After 10 minutes a new one may start anyway, so a job that hangs can't block a folder for good.
+- **`install.sh` no longer needs `cmp`.** On a small system without it, every install left an extra copy of `settings.json` and printed a "command not found" line.
+
+### Changed
+
+- The activity helper starts the Node.js program it last ran as, instead of the version manager's stand-in (mise, asdf, volta, nodenv) that works out the version each time. If that program is gone or fails, `node` from `PATH` runs as before. A copy inside a project's `node_modules` is never remembered. Nothing changes on Windows.
+- `autoCompactWindow` is read from `settings.json` only when that file has changed, not on every render.
+- Two small new files in `~/.claude`, both removed by `--uninstall`: `.statusline-node-path` and `.statusline-compact-cache`.
+
+### Internal
+
+- The Mac tests run on `macos-26-intel`, because GitHub is short of Apple chip machines.
+- 17 new tests. The suite now has 320.
+
 ## [2.30.0] - 2026-12-23
 
 A security update. The bar no longer trusts the git settings that come with a project, and the Windows installer keeps accented letters in `settings.json`. A few kinds of repo stop showing the dirty count: see "Changed".

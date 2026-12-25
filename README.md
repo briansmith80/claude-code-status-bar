@@ -650,6 +650,7 @@ See [`tests/README.md`](tests/README.md) for layout details.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md). Recent highlights:
 
+- **2.30.1**: the bar no longer keeps a processor core busy in a project with many changed files (worst on macOS), a slow git no longer piles up background jobs, and each render and activity update does less work (#77, thanks @ArtMin96).
 - **2.30.0**: security update. The git settings that come with a project can't start a program through the bar or have it read files outside the project, as far as we know (see [Security](#security) for what is left). Repos with their own `[filter]` or `[include]` section no longer show the dirty count. The Windows installer keeps accented letters in `settings.json`, and both installers make a backup before they change it.
 - **2.29.1**: the folder shows as `~/proj` on macOS bash 3.2 (was `\~/proj`), and the cost rounds to two places under comma-decimal locales such as fr_FR and de_DE (#75, thanks @ded703).
 - **2.29.0**: the agent panel rows now ship as the `status-bar-agent-rows` mod (Claude Code 2.1.326 deprecated `subagentStatusLine`), the installers stop writing that setting, and a usage window whose reset time has passed no longer shows an old number.
