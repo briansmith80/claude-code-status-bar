@@ -14,14 +14,14 @@ Speed fixes, most of all for projects with many changed files. Thanks to @ArtMin
 
 ### Changed
 
-- The activity helper starts the Node.js program it last ran as, instead of the version manager's stand-in (mise, asdf, volta, nodenv) that works out the version each time. If that program is gone or fails, `node` from `PATH` runs as before. A copy inside a project's `node_modules` is never remembered. Nothing changes on Windows.
+- The activity helper starts the Node.js program it last ran as, instead of the version manager's stand-in (mise, asdf, volta, nodenv) that works out the version each time. If that program is gone or fails, `node` from `PATH` runs as before. A copy inside a project's `node_modules` is never remembered. On Windows the bar still starts `node` from `PATH`.
 - `autoCompactWindow` is read from `settings.json` only when that file has changed, not on every render.
 - Two small new files in `~/.claude`, both removed by `--uninstall`: `.statusline-node-path` and `.statusline-compact-cache`.
 
 ### Internal
 
 - The Mac tests run on `macos-26-intel`, because GitHub is short of Apple chip machines.
-- 17 new tests. The suite now has 320.
+- 18 new tests. The suite now has 321.
 
 ## [2.30.0] - 2026-12-23
 

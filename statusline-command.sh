@@ -2751,6 +2751,17 @@ if [ "$show_fast_mode" = "true" ]; then
   fi
 fi
 
+# autoCompactWindow as settings.json has it now, into REPLY: digits, or empty
+# when it is not set. Fork-free (a $(cat ...) substitution costs a subshell).
+read_compact_window() {
+  local pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)' text="" line
+  while IFS= read -r line || [ -n "$line" ]; do
+    text+="$line"
+  done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || text=""
+  REPLY=""
+  if [[ $text =~ $pattern ]]; then REPLY="${BASH_REMATCH[1]}"; fi
+}
+
 # ── Auto-compact awareness ─────────────────────────────────
 # Claude Code auto-compacts at (autocompact window - 33000) tokens and its
 # own UI warns 20000 tokens before that. Constants extracted from Claude
@@ -2762,7 +2773,7 @@ fi
 # empty when the window is unknown, compaction is off, or the window is too
 # small. Shared by the context bar's marker and the opt-in session file.
 calc_compact_tokens() {
-  local win="$1" acw="" acw_pattern acw_settings acw_line acw_cache acw_known=false
+  local win="$1" acw="" acw_cache acw_known=false
   REPLY=""
   [ -n "$win" ] && [ -z "${DISABLE_AUTO_COMPACT:-}" ] && [ -z "${DISABLE_COMPACT:-}" ] || return 0
   case "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" in
@@ -2790,22 +2801,23 @@ calc_compact_tokens() {
       esac
     fi
     if [ "$acw_known" = "false" ]; then
-      acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
-      # Fork-free file read (a $(cat ...) substitution costs a subshell)
-      acw_settings=""
-      while IFS= read -r acw_line || [ -n "$acw_line" ]; do
-        acw_settings+="$acw_line"
-      done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
-      if [[ $acw_settings =~ $acw_pattern ]]; then
-        acw="${BASH_REMATCH[1]}"
-      fi
+      read_compact_window; acw="$REPLY"
       # Kept only when written later than the file's time: an edit in the
       # same moment as this read would leave that time as it is.
-      if ! { printf '%s\n' "${acw:-none}" > "$acw_cache" \
-             && [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ] \
-             && touch -r "${SCRIPT_DIR}/settings.json" "$acw_cache"; } 2>/dev/null; then
+      if { printf '%s\n' "${acw:-none}" > "$acw_cache" \
+           && [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ] \
+           && touch -r "${SCRIPT_DIR}/settings.json" "$acw_cache"; } 2>/dev/null; then
+        # An edit between the read and the touch gave the old answer the new
+        # file's time, and it would count until the next edit. So look again.
+        read_compact_window
+        if [ "$REPLY" != "$acw" ]; then
+          acw="$REPLY"
+          rm -f "$acw_cache" 2>/dev/null || true
+        fi
+      else
         rm -f "$acw_cache" 2>/dev/null || true
       fi
+      REPLY=""
     fi
   fi
   [ -z "$acw" ] && acw="$win"
