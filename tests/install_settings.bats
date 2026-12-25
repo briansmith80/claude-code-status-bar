@@ -16,7 +16,17 @@ setup_install() {
   mkdir -p "${TEST_HOME}/bin"
   printf '#!/usr/bin/env bash\necho 2.1.999\n' > "${TEST_HOME}/bin/claude"
   chmod +x "${TEST_HOME}/bin/claude"
+  # Small systems have no cmp, so the installer has to do without it.
+  broken_command cmp
 }
+
+# A command that the installer finds and that does not work.
+broken_command() {
+  printf '#!/usr/bin/env bash\nexit 127\n' > "${TEST_HOME}/bin/$1"
+  chmod +x "${TEST_HOME}/bin/$1"
+}
+
+same_file() { [ -f "$1" ] && [ -f "$2" ] && [ "$(cksum < "$1")" = "$(cksum < "$2")" ]; }
 
 install_bar() {
   run env HOME="$TEST_HOME" USERPROFILE="$TEST_HOME" PATH="${TEST_HOME}/bin:${PATH}" \
@@ -33,7 +43,7 @@ backups() { find "${TEST_HOME}/.claude" -name 'settings.json.backup-*' | wc -l |
 assert_untouched() {
   cp "$SETTINGS" "${TEST_HOME}/before" || return 1
   install_bar || return 1
-  cmp "${TEST_HOME}/before" "$SETTINGS" || return 1
+  same_file "${TEST_HOME}/before" "$SETTINGS" || return 1
   [ "$(backups)" -eq 0 ] || return 1
   [[ "$output" == *"Done!"* ]] || return 1
   [[ "$output" != *"at JSON.parse"* ]] || return 1
@@ -48,7 +58,24 @@ assert_untouched() {
   LC_ALL=C grep -qF 'Edit(日本/😀)' "$SETTINGS"
   grep -q '"statusLine"' "$SETTINGS"
   [ "$(backups)" -eq 1 ]
-  cmp "${TEST_HOME}/before" "${TEST_HOME}"/.claude/settings.json.backup-*
+  same_file "${TEST_HOME}/before" "${TEST_HOME}"/.claude/settings.json.backup-*
+}
+
+@test "a second install changes nothing in settings.json and leaves no copy" {
+  setup_install
+  printf '{"a":1}\n' > "$SETTINGS"
+  install_bar
+  rm -f "${TEST_HOME}"/.claude/settings.json.backup-*
+  assert_untouched
+}
+
+@test "the copy of settings.json stays when the installer can't compare it" {
+  setup_install
+  broken_command cksum
+  printf '{"a":1}\n' > "$SETTINGS"
+  install_bar
+  grep -q '"statusLine"' "$SETTINGS"
+  [ "$(backups)" -eq 1 ]
 }
 
 # Node 8 has TextDecoder in util only. A good file must not be blamed for that.
@@ -118,6 +145,6 @@ assert_untouched() {
     STATUSLINE_REPO_RAW="file://${bad}" bash "${REPO_ROOT}/install.sh"
   echo "$output"
   [ "$status" -ne 0 ]
-  cmp "${TEST_HOME}/before" "${TEST_HOME}/.claude/statusline-command.sh"
+  same_file "${TEST_HOME}/before" "${TEST_HOME}/.claude/statusline-command.sh"
   [ "$(cat "${TEST_HOME}/.claude/.statusline-version")" = "1.0.0" ]
 }
