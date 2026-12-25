@@ -125,6 +125,25 @@ acw_json() {
   assert_plain_not_contains "▲"
 }
 
+@test "an edit while settings.json is being read is not missed" {
+  printf '{\n  "autoCompactWindow": 200000\n}\n' > "${TEST_HOME}/.claude/settings.json"
+  sleep 1
+  # A touch that saves a new settings.json just before it does its work: the
+  # edit lands after the render has read the file.
+  mkdir -p "${TEST_HOME}/edit"
+  cat > "${TEST_HOME}/edit/touch" <<SHIM
+#!/bin/bash
+echo x >> "${TEST_HOME}/edits.log"
+echo '{ "autoCompactWindow": 900000 }' > "${TEST_HOME}/.claude/settings.json"
+exec "$(command -v touch)" "\$@"
+SHIM
+  chmod +x "${TEST_HOME}/edit/touch"
+  run_statusline_env "$(acw_json)" "PATH=${TEST_HOME}/edit:${PATH}"
+  [ -s "${TEST_HOME}/edits.log" ]         # the edit did happen
+  run_statusline "$(acw_json)"
+  assert_plain_not_contains "▲"
+}
+
 @test "no answer is kept for a settings.json that is not older than the answer" {
   # Dated ahead of the clock: nothing written now can be told apart from an
   # edit made in the same moment, so the file is read on every render.
