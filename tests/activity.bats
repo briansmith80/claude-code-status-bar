@@ -458,21 +458,22 @@ node_path_json() {
 
 @test "a node binary inside node_modules is not recorded" {
   require_node
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) skip "only POSIX paths are started directly" ;;
-  esac
   # A project's own copy of node (the npm `node` package) that happens to be
   # first on PATH must not become the binary every other project is run with.
-  local_node="${TEST_HOME}/proj/node_modules/node/bin/node"
-  mkdir -p "${local_node%/*}"
-  ln "$(command -v node)" "$local_node" 2>/dev/null || cp "$(command -v node)" "$local_node"
-  "$local_node" -e 0 2>/dev/null || skip "this node cannot be started from another folder"
-  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  # Only the path is made up: a real copy does not start everywhere (the node
+  # on GitHub's Intel Mac needs its library beside it).
+  record="${TEST_HOME}/.claude/.statusline-node-path"
   cache="${TEST_HOME}/.claude/.statusline-activity-cache"
-  "$local_node" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  echo 'process.execPath = process.env.FAKE_NODE;' > "${TEST_HOME}/fake.js"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  FAKE_NODE=/proj/node_modules/node/bin/node \
+    node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
   [[ "$(cat "$cache")" == *"first.ts"* ]]                       # the helper itself ran
-  [ ! -e "${TEST_HOME}/.claude/.statusline-node-path" ]
-  printf '/opt/node/bin/node\n' > "${TEST_HOME}/.claude/.statusline-node-path"
-  "$local_node" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
-  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" = "/opt/node/bin/node" ]   # nor replaces one
+  [ ! -e "$record" ]
+  FAKE_NODE=/opt/node/bin/node \
+    node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  [[ "$(cat "$record")" == *"/opt/node/bin/node" ]]             # any other path is
+  FAKE_NODE=/proj/node_modules/node/bin/node \
+    node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  [[ "$(cat "$record")" == *"/opt/node/bin/node" ]]             # and it is not replaced
 }
