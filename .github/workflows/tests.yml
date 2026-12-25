@@ -26,8 +26,11 @@ jobs:
         run: bats tests/
 
   macos:
-    name: BATS (macos-latest)
-    runs-on: macos-latest
+    name: BATS (macos-26-intel)
+    # Same macOS as macos-latest, on Intel. GitHub is short of Apple chip machines
+    # (actions/runner-images#15291): jobs there were often cancelled after 15
+    # minutes in the queue, before any test ran.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
