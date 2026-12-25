@@ -828,7 +828,7 @@
 
     // Segment model — mirrors statusline-command.sh add-order, priorities, groups.
     var ALL = ['dir','branch','vim','model','agent','effort','fast_mode','context','tokens',
-               'usage_5h','usage_7d','lines_changed','dirty','ahead_behind','stash','pr','claude_status',
+               'usage_5h','usage_7d','usage_promo','lines_changed','dirty','ahead_behind','stash','pr','claude_status',
                'duration','worktree','cost','cost_rate','update'];
     var TOKENS = ALL.concat(['activity']);
     var SEG = {
@@ -843,6 +843,7 @@
       tokens:       {pri:5, grp:'',        show:'show_tokens',        label:'tokens',       role:'info'},
       usage_5h:     {pri:3, grp:'usage',   show:'show_usage_5h',      label:'5-hour',       role:'bar_ok'},
       usage_7d:     {pri:3, grp:'usage',   show:'show_usage_7d',      label:'weekly',       role:'bar_ok'},
+      usage_promo:  {pri:5, grp:'usage',   show:'show_usage_promo',   label:'promotion',    role:'add'},
       lines_changed:{pri:5, grp:'git',     show:'show_lines_changed', label:'lines',        role:'add'},
       dirty:        {pri:5, grp:'git',     show:'show_dirty_count',   label:'dirty',        role:'warn'},
       ahead_behind: {pri:6, grp:'git',     show:'show_ahead_behind',  label:'ahead/behind', role:'info'},
@@ -878,7 +879,7 @@
     var DEFAULTS = {
       colour_theme:'default', bar_gradient:'true', icon_set:'classic', use_icons:'true',
       layout:'classic', dir_style:'auto', bar_width:'10', enable_truncation:'true', use_groups:'false',
-      usage_label:'countdown', usage_forecast:'true', usage_scoped:'true',
+      usage_label:'countdown', usage_forecast:'true', usage_scoped:'true', show_usage_promo:'true',
       show_claude_status:'false', claude_status_min:'major', claude_status_cache_seconds:'300',
       show_directory:'true', show_branch:'true', show_model:'true', show_context_bar:'true',
       show_usage_5h:'true', show_usage_7d:'true', show_cost:'true', show_cost_rate:'false',
@@ -1028,6 +1029,7 @@
         case 'tokens': text=SAMPLE.tokensIn+' in '+SAMPLE.tokensOut+' out'; html=span(text,'info'); break;
         case 'usage_5h': return usageSeg('5h');
         case 'usage_7d': return usageSeg('wk');
+        case 'usage_promo': text=state.promo+' usage (9d4h)'; html=span(text,'add'); break;
         case 'lines_changed':
           var ic=ico('lines_changed'); text=ic+'+'+SAMPLE.linesAdd+' -'+SAMPLE.linesDel;
           html=esc(ic)+span('+'+SAMPLE.linesAdd,'add')+' '+span('-'+SAMPLE.linesDel,'del'); break;
@@ -1120,6 +1122,7 @@
         if(t==='activity'){ if(state.show_activity==='true') hasAct=true; continue; }
         var sh=SEG[t].show; if(sh && state[sh]!=='true') continue;
         if(t==='claude_status' && !claudeStatusVisible()) continue;
+        if(t==='usage_promo' && state.promo==='none') continue;
         normal.push(t);
       }
       if(!normal.length && !hasAct) return null;
@@ -1131,8 +1134,8 @@
     // ----- layout presets + composer state -----
     function expandPreset(name){
       var p;
-      if(name==='three-line') p={l1:['vim','model','agent','effort','fast_mode','context','usage_5h','usage_7d','tokens','duration','claude_status','cost','cost_rate','update'], l2:['dir','branch','lines_changed','dirty','ahead_behind','stash','pr','worktree'], l3:['activity']};
-      else if(name==='stacked') p={l1:['dir','branch','model','context','usage_5h','usage_7d','claude_status','cost'], l2:['lines_changed','dirty','ahead_behind','stash','pr','duration','worktree','update'], l3:['activity']};
+      if(name==='three-line') p={l1:['vim','model','agent','effort','fast_mode','context','usage_5h','usage_7d','usage_promo','tokens','duration','claude_status','cost','cost_rate','update'], l2:['dir','branch','lines_changed','dirty','ahead_behind','stash','pr','worktree'], l3:['activity']};
+      else if(name==='stacked') p={l1:['dir','branch','model','context','usage_5h','usage_7d','usage_promo','claude_status','cost'], l2:['lines_changed','dirty','ahead_behind','stash','pr','duration','worktree','update'], l3:['activity']};
       else p={l1:ALL.slice(), l2:['activity'], l3:[]};
       var placed={}; [].concat(p.l1,p.l2,p.l3).forEach(function(t){ placed[t]=1; });
       p.off=TOKENS.filter(function(t){ return !placed[t]; });
@@ -1190,7 +1193,7 @@
         '',
         '# ── Segments (set =false to hide) ──',
         b('show_directory'), b('show_branch'), b('show_model'), b('show_context_bar'),
-        b('show_usage_5h'), b('show_usage_7d'), b('show_cost'), b('show_cost_rate'),
+        b('show_usage_5h'), b('show_usage_7d'), b('show_usage_promo'), b('show_cost'), b('show_cost_rate'),
         b('show_lines_changed'), b('show_dirty_count'), b('show_ahead_behind'), b('show_stash'),
         b('show_pr'), b('show_duration'), b('show_worktree'),
         b('show_vim_mode'), b('show_agent'), b('show_effort'), b('show_fast_mode'), b('show_tokens'),
@@ -1364,6 +1367,7 @@
       host.appendChild(rngRow('Scoped weekly %','wksc',0,100));
       host.appendChild(selRow('Model','model',['Opus 4.8','Sonnet 4.6','Haiku 4.5','Fable 5']));
       host.appendChild(selRow('Claude status','cstatus',['none','minor','major','critical','maintenance']));
+      host.appendChild(selRow('Usage promotion','promo',['none','2x']));
       host.appendChild(rngRow('Width (cols)','width',40,180));
     }
 
@@ -1446,7 +1450,7 @@
 
     // ----- init -----
     state=clone(DEFAULTS);
-    state.ctx='64'; state.h5='42'; state.wk='71'; state.wksc='0'; state.model='Opus 4.8'; state.width='150'; state.cstatus='major';
+    state.ctx='64'; state.h5='42'; state.wk='71'; state.wksc='0'; state.model='Opus 4.8'; state.width='150'; state.cstatus='major'; state.promo='none';
     state.comp=expandPreset('classic');
     var hm=location.hash.match(/cfg=([^&]+)/);
     if(hm){ try{ applyDiff(JSON.parse(decodeURIComponent(hm[1]))); }catch(_){} }

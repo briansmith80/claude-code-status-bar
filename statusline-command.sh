@@ -121,6 +121,19 @@ _ENV_REPO_RAW="${STATUSLINE_REPO_RAW:-}"
 REPO_RAW_DEFAULT="https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main"
 REPO_RAW="${_ENV_REPO_RAW:-$REPO_RAW_DEFAULT}"
 
+# ── Usage promotions ("2x usage") ────────────────────────────
+# Anthropic sends Claude Code a feature flag with the running promotion, per
+# account: {"from": <ISO>, "to": <ISO>, "label": "2x", …}. Claude Code keeps it
+# in its own state file, so reading that needs no request, no login and no list
+# of dates in this repo. The flag name is undocumented: if it ever changes, the
+# badge just stops showing.
+CLAUDE_STATE_FILE="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+PROMO_FLAG="tengu_goofy_hippo"
+PROMO_CACHE_FILE="${SCRIPT_DIR}/.statusline-promo-cache"
+PROMO_CHECK_INTERVAL=300  # seconds between looks at the state file
+PROMO_RETRY_SECONDS=60    # minimum gap between looks that settle nothing
+PROMO_CACHE_RE='^([1-9][0-9]{9})( ([1-9][0-9]{9}) ([1-9][0-9]{9}) ([0-9A-Za-z.+%][0-9A-Za-z.+% ]{0,15}))?$'
+
 # ── Claude API status (status.claude.com) ────────────────────
 # Optional, default-off early-warning segment. Polls the public Atlassian
 # Statuspage status.json in a detached background subshell (like the update
@@ -729,6 +742,73 @@ claude_status_job() {
   fi
 }
 
+# Set promo_label and promo_end when a usage promotion is running now, and queue
+# another look at Claude Code's state file when it changed. Fork-free. The cache
+# is one line, "<checked>" or "<checked> <from> <to> <label>", matched whole, so
+# nothing else can reach the terminal. The clock decides here on every render,
+# so the badge starts and ends on time whatever the cache age.
+check_usage_promo() {
+  local line="" age=-1
+  if [ -f "$PROMO_CACHE_FILE" ]; then
+    IFS= read -r line 2>/dev/null < "$PROMO_CACHE_FILE" || true
+    if [[ $line =~ $PROMO_CACHE_RE ]]; then
+      age=$(( NOW_EPOCH - BASH_REMATCH[1] ))
+      if [ -n "${BASH_REMATCH[2]}" ] && [ "$NOW_EPOCH" -ge "${BASH_REMATCH[3]}" ] \
+         && [ "$NOW_EPOCH" -lt "${BASH_REMATCH[4]}" ]; then
+        promo_end="${BASH_REMATCH[4]}" promo_label="${BASH_REMATCH[5]}"
+      fi
+      if [ "$age" -ge 0 ] && [ "$age" -lt "$PROMO_CHECK_INTERVAL" ]; then return 0; fi
+      [ "$CLAUDE_STATE_FILE" -nt "$PROMO_CACHE_FILE" ] || return 0
+    fi
+  fi
+  [ -f "$CLAUDE_STATE_FILE" ] || return 0
+  claim_slot "${PROMO_CACHE_FILE}.lock" "$PROMO_RETRY_SECONDS" || return 0
+  queue_job usage_promo_job
+}
+
+# ISO 8601 time with "Z" or a "+hh:mm" / "-hh:mm" offset to an epoch in REPLY.
+# (iso_to_epoch ignores the offset.)
+iso_offset_to_epoch() {
+  local re='^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?(Z|([+-])([0-9]{2}):([0-9]{2}))$'
+  local sign shift_secs
+  [[ $1 =~ $re ]] || return 1
+  sign="${BASH_REMATCH[4]}"
+  shift_secs=$(( 10#${BASH_REMATCH[5]:-0} * 3600 + 10#${BASH_REMATCH[6]:-0} * 60 ))
+  iso_to_epoch "${BASH_REMATCH[1]}" || return 1
+  if [ "$sign" = "-" ]; then REPLY=$(( REPLY + shift_secs )); else REPLY=$(( REPLY - shift_secs )); fi
+}
+
+# Copy the promotion from Claude Code's state file to our cache. grep prints
+# only the flag and two markers, so no account data from that file is held or
+# stored. The claim allows one writer, so one fixed temp name is enough.
+usage_promo_job() {
+  local found flag="" from to label line
+  found=$(LC_ALL=C tr -d '\r\n' < "$CLAUDE_STATE_FILE" 2>/dev/null | LC_ALL=C grep -oE \
+    -e '"cached(FeatureFlags|GrowthBookFeatures)"[[:space:]]*:[[:space:]]*[{]' \
+    -e '"cachedFeatureFlagsWithoutPlanAt"[[:space:]]*:[[:space:]]*[0-9]+' \
+    -e "\"${PROMO_FLAG}\"[[:space:]]*:[[:space:]]*[{][^{}]*" 2>/dev/null) || return 0
+  # No flags in the file (caught mid-write, or none fetched yet): keep the cache.
+  case "$found" in *'"cachedFeatureFlags"'*|*'"cachedGrowthBookFeatures"'*) ;; *) return 0 ;; esac
+  case "$found" in *"\"${PROMO_FLAG}\""*) flag="${found#*"\"${PROMO_FLAG}\""}" ;; esac
+  fresh_epoch; line=$REPLY
+  if [ -n "$flag" ]; then
+    extract_from "$flag" "from"; from=$REPLY
+    extract_from "$flag" "to"; to=$REPLY
+    extract_from "$flag" "label"; label=$REPLY
+    iso_offset_to_epoch "$from" || return 0; from=$REPLY
+    iso_offset_to_epoch "$to" || return 0; to=$REPLY
+    line="${line} ${from} ${to} ${label}"
+    [[ $line =~ $PROMO_CACHE_RE ]] || return 0
+  else
+    # Some clients (editors, the SDK) fetch the flags without the account's
+    # plan. The promotion is then missing whether or not it runs, so that says
+    # nothing: keep the cache. Missing with the plan known means it is over.
+    case "$found" in *'"cachedFeatureFlagsWithoutPlanAt"'*) return 0 ;; esac
+  fi
+  printf '%s\n' "$line" > "${PROMO_CACHE_FILE}.tmp" \
+    && mv -f "${PROMO_CACHE_FILE}.tmp" "$PROMO_CACHE_FILE"
+}
+
 # Skip the background update check for diagnostic / management flags
 # (they would race with cache deletion or pollute --dump-config output).
 case "${1:-}" in
@@ -793,6 +873,10 @@ usage_forecast=true
 # cached, never on the render hot path. false = plain all-models wk bar (and no
 # OAuth fetch when stdin already covers the numbers).
 usage_scoped=true
+# "2x usage (9d4h)" next to the usage bars while Anthropic runs a usage
+# promotion for your account, with the time left; nothing otherwise. Read from
+# Claude Code's own state file (~/.claude.json): no request, nothing to set up.
+show_usage_promo=true
 show_pr=true
 pr_link=true
 # Claude API status (status.claude.com). Opt-in early-warning segment: polls
@@ -910,6 +994,7 @@ if [ "${STATUSLINE_DEMO:-}" = "1" ]; then
   # Keep the preview deterministic: the scoped-weekly swap reads the REAL
   # usage cache, which would vary the canned wk bar per machine/account.
   usage_scoped=false
+  show_usage_promo=false
 fi
 
 # ── Post-config CLI Flags ─────────────────────────────────────
@@ -969,6 +1054,7 @@ case "${1:-}" in
       printf 'show_tokens=%s\n'            "${show_tokens}"
       printf 'show_usage_5h=%s\n'          "${show_usage_5h}"
       printf 'show_usage_7d=%s\n'          "${show_usage_7d}"
+      printf 'show_usage_promo=%s\n'       "${show_usage_promo}"
       printf 'show_vim_mode=%s\n'          "${show_vim_mode}"
       printf 'show_worktree=%s\n'          "${show_worktree}"
       printf 'subagent_rows=%s\n'          "${subagent_rows}"
@@ -997,6 +1083,8 @@ case "${1:-}" in
       "${SCRIPT_DIR}/.statusline-node-path"
       "${SCRIPT_DIR}/.statusline-compact-cache"
       "${SCRIPT_DIR}/.statusline-claude-status-cache"
+      "${SCRIPT_DIR}/.statusline-promo-cache"
+      "${SCRIPT_DIR}/.statusline-promo-cache.tmp"
       "${SCRIPT_DIR}/statusline.conf.example"
     )
     UNINSTALL_DIRS=(
@@ -1126,6 +1214,10 @@ esac
 # never blocks; sets cs_ind/cs_ts for the segment built later.
 cs_ind="" cs_ts=""
 [ "$show_claude_status" = "true" ] && check_claude_status
+
+# ── Usage promotion refresh ──────────────────────────────────
+promo_label="" promo_end=""
+[ "$show_usage_promo" = "true" ] && check_usage_promo
 
 # ── Auto-update (opt-in) ─────────────────────────────────────
 # With auto_update=true, once the background check has flagged a newer
@@ -2989,6 +3081,13 @@ if [ "$show_usage_7d" = "true" ] && [ -n "$usage_7d" ]; then
   add_seg "${u7_prefix}${u7_label:+ ${u7_label}} ${u7_bar} ${u7_bar_clr}${u7_int}%${CLR_RESET}${u7_suffix}" 3 "usage" "usage_7d"
 fi
 
+# Usage promotion (priority 5). Needs a usage window in this session: API-key,
+# Bedrock and other pay-per-token sessions have none, so there is nothing to double.
+if [ -n "$promo_label" ] && [ -n "${usage_5h}${usage_7d}" ]; then
+  format_reset_label "$promo_end" "countdown" || true
+  add_seg "${CLR_ADD}${promo_label} usage${REPLY:+ (${REPLY})}${CLR_RESET}" 5 "usage" "usage_promo"
+fi
+
 # Lines changed (priority 5)
 if [ "$show_lines_changed" = "true" ]; then
   added="${lines_added:-0}"
@@ -3346,11 +3445,11 @@ assemble_line() {
 resolve_layout_preset() {
   case "${1:-classic}" in
     three-line)
-      lp1="vim model agent effort fast_mode context usage_5h usage_7d tokens duration claude_status cost cost_rate update"
+      lp1="vim model agent effort fast_mode context usage_5h usage_7d usage_promo tokens duration claude_status cost cost_rate update"
       lp2="dir branch lines_changed dirty ahead_behind stash pr worktree"
       lp3="activity" ;;
     stacked)
-      lp1="dir branch model context usage_5h usage_7d claude_status cost"
+      lp1="dir branch model context usage_5h usage_7d usage_promo claude_status cost"
       lp2="lines_changed dirty ahead_behind stash pr duration worktree update"
       lp3="activity" ;;
     classic|*)
