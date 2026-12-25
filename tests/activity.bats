@@ -376,3 +376,103 @@ parsed_cache_file() {
   [ -z "$(ls "${TEST_HOME}/.claude" | grep '\.tmp')" ]
   [ -z "$(ls "${TEST_HOME}/.claude/.statusline-transcript-cache" | grep '\.tmp')" ]
 }
+
+# ── The helper starts the node binary it last ran as ─────────
+# Under a version manager (mise, asdf, volta, nodenv) the `node` on PATH is a
+# shim that works out which version to run on every start. The helper records
+# its own binary and later runs start that directly.
+
+# A `node` first on PATH that counts its starts and hands over to the real one.
+install_node_shim() {
+  local real; real="$(command -v node)"
+  mkdir -p "${TEST_HOME}/shim"
+  printf '#!/bin/bash\necho x >> "%s/shim-calls.log"\nexec "%s" "$@"\n' "${TEST_HOME}" "$real" > "${TEST_HOME}/shim/node"
+  chmod +x "${TEST_HOME}/shim/node"
+}
+
+tool_line() {   # $1 = tool id, $2 = file
+  printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"%s","name":"Read","input":{"file_path":"%s"}}]}}\n' \
+    "$(iso_at "$(date +%s)")" "$1" "$2"
+}
+
+wait_for_helper() {   # until the session's helper run has released its claim
+  local i
+  for i in $(seq 1 100); do
+    [ -e "${TEST_HOME}/.claude/.statusline-activity-cache.nodepath.lock" ] || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+node_path_json() {
+  echo "{\"cwd\":\"/tmp\",\"session_id\":\"nodepath\",\"model\":{\"display_name\":\"Opus\"},\"context_window\":{\"used_percentage\":40},\"transcript_path\":\"${TEST_HOME}/t.jsonl\"}"
+}
+
+@test "the helper records its node binary and later runs skip the PATH lookup" {
+  require_node
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) skip "only POSIX paths are started directly" ;;
+  esac
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  install_node_shim
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  run_statusline_env "$(node_path_json)" "PATH=${TEST_HOME}/shim:${PATH}"
+  wait_for_helper
+  [ "$(wc -l < "${TEST_HOME}/shim-calls.log")" -eq 1 ]          # first run: off PATH
+  [ -x "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" ]
+  sleep 1                                                       # transcript newer than the marker
+  tool_line t2 /src/second.ts >> "${TEST_HOME}/t.jsonl"
+  run_statusline_env "$(node_path_json)" "PATH=${TEST_HOME}/shim:${PATH}"
+  wait_for_helper
+  run_statusline_env "$(node_path_json)" "PATH=${TEST_HOME}/shim:${PATH}"
+  assert_plain_contains "second.ts"                             # the helper did run again
+  [ "$(wc -l < "${TEST_HOME}/shim-calls.log")" -eq 1 ]          # but not through PATH
+}
+
+@test "a recorded node binary that is gone falls back to node on PATH and is replaced" {
+  require_node
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  printf '%s\n' "${TEST_HOME}/removed/bin/node" > "${TEST_HOME}/.claude/.statusline-node-path"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  run_statusline "$(node_path_json)"
+  wait_for_helper
+  run_statusline "$(node_path_json)"
+  assert_plain_contains "first.ts"
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" != "${TEST_HOME}/removed/bin/node" ]
+}
+
+@test "a recorded node binary that fails to start is forgotten and node on PATH runs instead" {
+  require_node
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  mkdir -p "${TEST_HOME}/broken/bin"
+  printf '#!/bin/bash\nexit 127\n' > "${TEST_HOME}/broken/bin/node"   # there, executable, and no use
+  chmod +x "${TEST_HOME}/broken/bin/node"
+  printf '%s\n' "${TEST_HOME}/broken/bin/node" > "${TEST_HOME}/.claude/.statusline-node-path"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  run_statusline "$(node_path_json)"
+  wait_for_helper
+  run_statusline "$(node_path_json)"
+  assert_plain_contains "first.ts"                              # the same job fell back to PATH
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" != "${TEST_HOME}/broken/bin/node" ]
+}
+
+@test "a node binary inside node_modules is not recorded" {
+  require_node
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) skip "only POSIX paths are started directly" ;;
+  esac
+  # A project's own copy of node (the npm `node` package) that happens to be
+  # first on PATH must not become the binary every other project is run with.
+  local_node="${TEST_HOME}/proj/node_modules/node/bin/node"
+  mkdir -p "${local_node%/*}"
+  ln "$(command -v node)" "$local_node" 2>/dev/null || cp "$(command -v node)" "$local_node"
+  "$local_node" -e 0 2>/dev/null || skip "this node cannot be started from another folder"
+  tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
+  cache="${TEST_HOME}/.claude/.statusline-activity-cache"
+  "$local_node" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  [[ "$(cat "$cache")" == *"first.ts"* ]]                       # the helper itself ran
+  [ ! -e "${TEST_HOME}/.claude/.statusline-node-path" ]
+  printf '/opt/node/bin/node\n' > "${TEST_HOME}/.claude/.statusline-node-path"
+  "$local_node" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
+  [ "$(cat "${TEST_HOME}/.claude/.statusline-node-path")" = "/opt/node/bin/node" ]   # nor replaces one
+}

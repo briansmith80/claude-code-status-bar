@@ -281,6 +281,7 @@ wait_for_file_gone() {
   cp "${REPO_ROOT}/statusline.conf.example" "$d/statusline.conf.example"
   : > "$d/.statusline-git-cache.deadbeef"; : > "$d/.statusline-git-cache.deadbeef.lock"
   : > "$d/.statusline-update-cache.lock"; : > "$d/.statusline-activity-cache.abcd1234"
+  : > "$d/.statusline-node-path"; : > "$d/.statusline-compact-cache"
   mkdir -p "$d/.statusline-autoupdate.lock"
   run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
@@ -291,6 +292,8 @@ wait_for_file_gone() {
   [ ! -e "$d/.statusline-update-cache.lock" ]
   [ ! -e "$d/.statusline-activity-cache.abcd1234" ]
   [ ! -e "$d/.statusline-autoupdate.lock" ]
+  [ ! -e "$d/.statusline-node-path" ]
+  [ ! -e "$d/.statusline-compact-cache" ]
 }
 
 # ── v2.27.0: the cold probe runs detached too; jobs start in one spawn ──
@@ -360,4 +363,150 @@ install_slow_git() {
   run_statusline "$json"
   assert_plain_contains "2 dirty"          # the git job ran
   assert_plain_contains "Bash npm test"    # and so did the helper
+}
+
+# ── Large worktrees and slow refreshes ───────────────────────
+
+# A git that answers `status` with a canned porcelain-v2 listing of $1 changed
+# files and hands every other call to the real git, so the test needs a real
+# repo (the checks before `status` read it) but not thousands of real files.
+install_big_status_git() {
+  local i=0 oid=0123456789abcdef0123456789abcdef01234567 real
+  real="$(command -v git)"
+  mkdir -p "${TEST_HOME}/big"
+  {
+    printf '# branch.oid %s\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n' "$oid"
+    while [ "$i" -lt "$1" ]; do
+      printf '1 .M N... 100644 100644 100644 %s %s src/feature%d/component%d.tsx\n' "$oid" "$oid" "$i" "$i"
+      i=$(( i + 1 ))
+    done
+  } > "${TEST_HOME}/big/status.txt"
+  printf '#!/bin/bash\ncase " $* " in\n  *" status "*) cat "%s/big/status.txt" ;;\n  *) exec "%s" "$@" ;;\nesac\n' \
+    "${TEST_HOME}" "$real" > "${TEST_HOME}/big/git"
+  chmod +x "${TEST_HOME}/big/git"
+}
+
+# Render with extra env vars ($3...) under a time limit of $1 seconds. A render
+# still running at the limit is killed and the call fails, so a runaway parse
+# fails its test instead of hanging the suite.
+run_statusline_within() {
+  local limit="$1" json="$2" i=0 pid
+  shift 2
+  printf '%s' "$json" | env "$@" HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" \
+    > "${TEST_HOME}/render.out" 2>/dev/null 3>&- &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$i" -ge $(( limit * 10 )) ]; then
+      kill -9 "$pid" 2>/dev/null
+      return 1
+    fi
+    sleep 0.1
+    i=$(( i + 1 ))
+  done
+  output="$(cat "${TEST_HOME}/render.out")"
+}
+
+# The git trap, already started once. macOS can take over a second to start a
+# script it has not seen before, and a test that looks for a git call after a
+# fixed wait would then miss it.
+install_warm_git_trap() {
+  install_git_trap
+  "${TEST_HOME}/trap/git" warm-up || true
+  rm -f "${TEST_HOME}/git-calls.log"
+}
+
+wait_for_file() {
+  local i
+  for i in $(seq 1 100); do [ -e "$1" ] && return 0; sleep 0.1; done
+  return 1
+}
+
+# Write folder cache $1's claim as $2 seconds old, held by the job with PID $3.
+hold_git_claim() {
+  printf '%s held %s\n' "$(( $(date +%s) - $2 ))" "$3" > "${1}.lock"
+}
+
+@test "a worktree with thousands of changed files is counted without stalling" {
+  require_git
+  make_repo
+  install_big_status_git 3000
+  write_conf "git_cache_seconds=0"
+  run_statusline_within 30 "$(repo_json)" "PATH=${TEST_HOME}/big:${PATH}"
+  assert_plain_contains "main"
+  assert_plain_contains "3000 dirty"
+  assert_plain_contains "↓1 ↑2"
+}
+
+@test "the dirty count is exact for renamed, staged, modified and oddly named files" {
+  require_git
+  make_repo                                             # u1.txt untracked
+  echo b > "${TEST_HOME}/work/g.txt"
+  git -C "${TEST_HOME}/work" -c core.fsmonitor=false add g.txt
+  git -C "${TEST_HOME}/work" -c core.fsmonitor=false commit -qm two
+  git -C "${TEST_HOME}/work" -c core.fsmonitor=false mv g.txt "moved file.txt"   # staged rename
+  echo changed >> "${TEST_HOME}/work/f.txt"             # modified
+  echo u > "${TEST_HOME}/work/with space.txt"           # untracked, space in the name
+  echo u > "${TEST_HOME}/work/q[1].txt"                 # untracked, glob characters
+  write_conf "git_cache_seconds=0"
+  run_statusline "$(repo_json)"
+  assert_plain_contains "5 dirty"
+}
+
+@test "a refresh whose job is still running is not joined by a second one when its claim expires" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  hold_git_claim "$f" 61 "$$"            # past the 60s claim, but its job (this test) is alive
+  install_warm_git_trap
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  sleep 1
+  assert_plain_contains "main"           # the old result is still shown
+  [ ! -f "${TEST_HOME}/git-calls.log" ]  # and no second job ran git
+}
+
+@test "an expired claim whose job has exited is taken over" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  sleep 0 & gone=$!
+  wait "$gone"
+  hold_git_claim "$f" 61 "$gone"
+  install_warm_git_trap
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  wait_for_file "${TEST_HOME}/git-calls.log"
+}
+
+@test "a claim is taken over after 10 minutes even though its job is alive" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  hold_git_claim "$f" 601 "$$"
+  install_warm_git_trap
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  wait_for_file "${TEST_HOME}/git-calls.log"
+}
+
+@test "a running refresh job records its PID in the folder's claim, then frees it" {
+  require_git
+  make_repo
+  run_statusline "$(repo_json)"
+  age_git_cache 10
+  f="$(git_cache_file)"
+  install_slow_git 2
+  run_statusline_env "$(repo_json)" "PATH=${TEST_HOME}/slow:${PATH}"
+  job_pid=""
+  for _ in $(seq 1 50); do
+    { read -r _ _ job_pid < "${f}.lock"; } 2>/dev/null || job_pid=""
+    [ -n "$job_pid" ] && break
+    sleep 0.1
+  done
+  [ -n "$job_pid" ]
+  kill -0 "$job_pid"                     # the job named in the claim is running
+  wait_for_file_gone "${f}.lock"
 }

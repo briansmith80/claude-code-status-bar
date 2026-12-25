@@ -230,15 +230,17 @@ flush_jobs() {
   bg_jobs=()
 }
 
-# Age of claim file $1 in seconds into REPLY, and its holder token into
-# CLAIM_HOLDER. A missing or malformed file, or one stamped in the future
+# Age of claim file $1 in seconds into REPLY, its holder token into
+# CLAIM_HOLDER and, once the job has recorded it (hold_claim), the job's PID
+# into CLAIM_PID. A missing or malformed file, or one stamped in the future
 # (the clock stepped backwards), reads as very old, so a claim can never pin
 # forever. Fork-free on bash 5.
 claim_age() {
   local ts="" now
-  REPLY=999999 CLAIM_HOLDER=""
+  REPLY=999999 CLAIM_HOLDER="" CLAIM_PID=""
   [ -f "$1" ] || return 0
-  read -r ts CLAIM_HOLDER < "$1" 2>/dev/null || ts=""
+  read -r ts CLAIM_HOLDER CLAIM_PID _ < "$1" 2>/dev/null || ts=""
+  case "$CLAIM_PID" in *[!0-9]*) CLAIM_PID="" ;; esac
   case "$ts" in ''|*[!0-9]*) return 0 ;; esac
   fresh_epoch; now=$REPLY; REPLY=999999
   [ "$ts" -le "$now" ] && REPLY=$(( now - ts ))
@@ -253,7 +255,9 @@ claim_age() {
 # renders from refreshing the same git repo at once. The file holds
 # "<epoch> <token>"; the token (CLAIM_TOKEN) lets the holder release only its
 # own claim (release_claim), or it is left to expire (a minimum gap between
-# attempts).
+# attempts). A job that records its PID in the file (hold_claim) keeps an
+# expired claim for as long as it is still running, up to CLAIM_LIVE_SECONDS.
+CLAIM_LIVE_SECONDS=600
 claim_slot() {
   local f="$1" now rc=0
   fresh_epoch; now=$REPLY
@@ -261,6 +265,14 @@ claim_slot() {
   if [ -f "$f" ]; then
     claim_age "$f"
     [ "$REPLY" -lt "$2" ] && return 1
+    # Expired, but its job is still at work (git on a huge or network repo, a
+    # loaded machine). A second job beside it would only add load, and one
+    # more every $2 seconds for as long as the first stays slow. The limit is
+    # for a PID that now belongs to another program, or a job hung for good.
+    if [ -n "$CLAIM_PID" ] && [ "$REPLY" -lt "$CLAIM_LIVE_SECONDS" ] \
+       && kill -0 "$CLAIM_PID" 2>/dev/null; then
+      return 1
+    fi
     printf '%s %s\n' "$now" "$CLAIM_TOKEN" > "$f" 2>/dev/null || return 1
     return 0
   fi
@@ -268,6 +280,20 @@ claim_slot() {
   { printf '%s %s\n' "$now" "$CLAIM_TOKEN" > "$f"; } 2>/dev/null || rc=1
   set +C
   return $rc
+}
+
+# Called by a background job first thing: record its PID in claim file $1,
+# held under token $2, so claim_slot can tell a job that is still running
+# from one that died without releasing its claim. $BASHPID is bash 4+; bash
+# 3.2 asks a child for its parent, which costs the job one fork.
+hold_claim() {
+  local pid="${BASHPID:-}"
+  [ -n "$pid" ] || pid=$(exec "${BASH:-sh}" -c 'echo "$PPID"' 2>/dev/null) || pid=""
+  claim_age "$1"
+  [ "$CLAIM_HOLDER" = "$2" ] || return 0
+  fresh_epoch
+  printf '%s %s %s\n' "$REPLY" "$2" "$pid" > "$1" 2>/dev/null
+  return 0
 }
 
 # Remove claim file $1 only while token $2 still holds it, so a job that
@@ -968,6 +994,8 @@ case "${1:-}" in
       "${SCRIPT_DIR}/.statusline-usage-cache"
       "${SCRIPT_DIR}/.statusline-usage-backoff"
       "${SCRIPT_DIR}/.statusline-activity-cache"
+      "${SCRIPT_DIR}/.statusline-node-path"
+      "${SCRIPT_DIR}/.statusline-compact-cache"
       "${SCRIPT_DIR}/.statusline-claude-status-cache"
       "${SCRIPT_DIR}/statusline.conf.example"
     )
@@ -1718,7 +1746,7 @@ git_probe() {
     # One `status --porcelain=v2 --branch` call provides the branch name,
     # ahead/behind, and the dirty count — replacing three git forks plus
     # their wc/tr/cut pipelines. Header lines are parsed in pure bash; the
-    # entry count comes from line arithmetic so huge dirty trees stay cheap.
+    # entry count is the number of lines left after them.
     # A submodule is a repo with settings of its own, so its files are left
     # alone (--ignore-submodules=dirty): one that moved to another commit
     # counts as dirty, one with edits inside does not.
@@ -1730,30 +1758,34 @@ git_probe() {
       fi
       # Not allowed to read the files, or git could not without a fetch.
       if [ -z "$st" ]; then git_probe_refs "$dir"; fi
-      rest="$st"
-      while [ -n "$rest" ]; do
-        line="${rest%%$'\n'*}"
-        case "$line" in
-          "# branch.oid "*)  git_c_oid="${line#"# branch.oid "}" ;;
-          "# branch.head "*) git_c_head="${line#"# branch.head "}" ;;
-          "# branch.ab "*)
-            ab="${line#"# branch.ab "}"        # "+A -B"
-            git_c_ahead="${ab%% *}"; git_c_ahead="${git_c_ahead#+}"
-            git_c_behind="${ab##* }"; git_c_behind="${git_c_behind#-}"
-            ;;
-          "#"*) ;;
-          *) break ;;
-        esac
-        headers=$(( headers + 1 ))
-        case "$rest" in
-          *$'\n'*) rest="${rest#*$'\n'}" ;;
-          *) rest="" ;;
-        esac
-      done
       if [ -n "$st" ]; then
-        nl="${st//[!$'\n']/}"
-        git_c_entries=$(( ${#nl} + 1 - headers ))
-        [ "$git_c_entries" -lt 0 ] && git_c_entries=0
+        # One positional parameter per line, split by the shell: time linear
+        # in the size of git's output. Never run a pattern expansion over all
+        # of $st: in bash 3.2 (macOS) ${st//pattern/} takes time that grows
+        # with the cube of the length (17 s for 40 changed files), so the
+        # refresh job of a large change set ran at full CPU for hours.
+        # noglob, or every "? path" line would be tried as a glob.
+        local IFS=$'\n'
+        set -f
+        # shellcheck disable=SC2086  # split on newlines on purpose
+        set -- $st
+        set +f
+        IFS=$' \t\n'
+        for line in "$@"; do
+          case "$line" in
+            "# branch.oid "*)  git_c_oid="${line#"# branch.oid "}" ;;
+            "# branch.head "*) git_c_head="${line#"# branch.head "}" ;;
+            "# branch.ab "*)
+              ab="${line#"# branch.ab "}"        # "+A -B"
+              git_c_ahead="${ab%% *}"; git_c_ahead="${git_c_ahead#+}"
+              git_c_behind="${ab##* }"; git_c_behind="${git_c_behind#-}"
+              ;;
+            "#"*) ;;
+            *) break ;;
+          esac
+          headers=$(( headers + 1 ))
+        done
+        git_c_entries=$(( $# - headers ))
       fi
     fi
   fi
@@ -1793,6 +1825,7 @@ git_cache_read() {
 # release its lock (held under token $3). On ~1 in 37 runs it also sweeps old
 # caches.
 git_refresh_job() {
+  hold_claim "${2}.lock" "$3"
   git_probe "$1" "$2"
   release_claim "${2}.lock" "$3"
   if [ $(( NOW_EPOCH % 37 )) -eq 0 ]; then sweep_old_caches; fi
@@ -1888,6 +1921,7 @@ ACTIVITY_CACHE_FILE="${SCRIPT_DIR}/.statusline-activity-cache"
 # Key the cache by session so parallel sessions each get their own line 2
 [ -n "$session_id" ] && ACTIVITY_CACHE_FILE="${SCRIPT_DIR}/.statusline-activity-cache.${session_id:0:8}"
 HELPER_SCRIPT="${SCRIPT_DIR}/statusline-helper.js"
+NODE_PATH_FILE="${SCRIPT_DIR}/.statusline-node-path"
 activity_line=""
 activity_has_colour=false
 
@@ -1895,16 +1929,37 @@ activity_has_colour=false
 # session's helper lock (held under token $1). On ~1 in 37 runs it also sweeps
 # old caches.
 activity_helper_job() {
+  local token="$1" node_bin="" ran=false
+  hold_claim "${ACTIVITY_CACHE_FILE}.lock" "$token"
   # --live (v2.26.0): the helper leaves elapsed slots ({T<epoch>}/{A<epoch>})
   # that expand_live_tokens fills on every render, so a running tool's timer
   # no longer needs a helper run per refresh. An older helper ignores the flag
   # (it then ticks itself, as before).
-  if [ "$activity_colour" = "true" ]; then
-    node "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live --colour 2>/dev/null || true
-  else
-    node "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live 2>/dev/null || true
+  set -- "$HELPER_SCRIPT" "$transcript_path" "$ACTIVITY_CACHE_FILE" --live
+  [ "$activity_colour" = "true" ] && set -- "$@" --colour
+  # Under a version manager (mise, asdf, volta, nodenv) the `node` on PATH is
+  # a shim that works out which version to run on every start, which costs
+  # several times the helper's own work. The helper records the binary it
+  # ran as; start that one directly for as long as it exists.
+  if [ -f "$NODE_PATH_FILE" ]; then
+    IFS= read -r node_bin < "$NODE_PATH_FILE" 2>/dev/null || true
   fi
-  release_claim "${ACTIVITY_CACHE_FILE}.lock" "$1"
+  case "$node_bin" in
+    /*)
+      if [ -f "$node_bin" ] && [ -x "$node_bin" ]; then
+        if "$node_bin" "$@" 2>/dev/null; then
+          ran=true
+        else
+          # There, but it does not run (a library went with an upgrade): the
+          # helper exits 0 whenever node gets as far as running it. Forget
+          # the binary, or the activity line would stay off for good.
+          rm -f "$NODE_PATH_FILE" 2>/dev/null
+        fi
+      fi
+      ;;
+  esac
+  if [ "$ran" = "false" ]; then node "$@" 2>/dev/null || true; fi
+  release_claim "${ACTIVITY_CACHE_FILE}.lock" "$token"
   if [ $(( NOW_EPOCH % 37 )) -eq 0 ]; then sweep_old_caches; fi
 }
 
@@ -2707,7 +2762,7 @@ fi
 # empty when the window is unknown, compaction is off, or the window is too
 # small. Shared by the context bar's marker and the opt-in session file.
 calc_compact_tokens() {
-  local win="$1" acw="" acw_pattern acw_settings acw_line
+  local win="$1" acw="" acw_pattern acw_settings acw_line acw_cache acw_known=false
   REPLY=""
   [ -n "$win" ] && [ -z "${DISABLE_AUTO_COMPACT:-}" ] && [ -z "${DISABLE_COMPACT:-}" ] || return 0
   case "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" in
@@ -2719,14 +2774,38 @@ calc_compact_tokens() {
       ;;
   esac
   if [ -z "$acw" ] && [ -f "${SCRIPT_DIR}/settings.json" ]; then
-    acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
-    # Fork-free file read (a $(cat ...) substitution costs a subshell)
-    acw_settings=""
-    while IFS= read -r acw_line || [ -n "$acw_line" ]; do
-      acw_settings+="$acw_line"
-    done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
-    if [[ $acw_settings =~ $acw_pattern ]]; then
-      acw="${BASH_REMATCH[1]}"
+    # Reading all of settings.json for this one number took about 5 ms of a
+    # 22 ms render with a 60 KB file, so the answer is kept until the file
+    # changes. The answer carries the file's own time and counts only while
+    # the two times are the same: "newer than the file" would miss an older
+    # settings.json moved into place (mv, cp -p).
+    acw_cache="${SCRIPT_DIR}/.statusline-compact-cache"
+    if [ -f "$acw_cache" ] && ! [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ] \
+       && ! [ "${SCRIPT_DIR}/settings.json" -nt "$acw_cache" ]; then
+      read -r acw < "$acw_cache" 2>/dev/null || acw=""
+      case "$acw" in
+        none) acw=""; acw_known=true ;;
+        ''|*[!0-9]*) acw="" ;;
+        *) acw_known=true ;;
+      esac
+    fi
+    if [ "$acw_known" = "false" ]; then
+      acw_pattern='"autoCompactWindow"[[:space:]]*:[[:space:]]*([0-9]+)'
+      # Fork-free file read (a $(cat ...) substitution costs a subshell)
+      acw_settings=""
+      while IFS= read -r acw_line || [ -n "$acw_line" ]; do
+        acw_settings+="$acw_line"
+      done < "${SCRIPT_DIR}/settings.json" 2>/dev/null || acw_settings=""
+      if [[ $acw_settings =~ $acw_pattern ]]; then
+        acw="${BASH_REMATCH[1]}"
+      fi
+      # Kept only when written later than the file's time: an edit in the
+      # same moment as this read would leave that time as it is.
+      if ! { printf '%s\n' "${acw:-none}" > "$acw_cache" \
+             && [ "$acw_cache" -nt "${SCRIPT_DIR}/settings.json" ] \
+             && touch -r "${SCRIPT_DIR}/settings.json" "$acw_cache"; } 2>/dev/null; then
+        rm -f "$acw_cache" 2>/dev/null || true
+      fi
     fi
   fi
   [ -z "$acw" ] && acw="$win"
