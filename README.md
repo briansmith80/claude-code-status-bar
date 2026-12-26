@@ -37,8 +37,15 @@ Claude Code warns you about your rate limit and your full context window only on
 - **Context**: a colour-coded bar that warns *before* auto-compact, not after.
 - **Live activity**: a second line of running tools, subagents, and todo progress.
 - **Cost**: session cost and burn rate, colour-coded.
+- **Usage promotions**: when Claude runs one, such as 2x usage, a badge shows it with the time left, then goes away by itself:
 
-Pure bash, no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash); every network call runs in the background, so the bar itself never blocks. Backed by 171 automated tests on all three platforms (plus ShellCheck) in CI.
+<div align="center">
+
+<img src="docs/assets/promo-badge.svg" alt="The 5-hour and weekly usage bars, followed by a green badge that reads 2x usage with 8 days and 3 hours left" width="640">
+
+</div>
+
+Pure bash, no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash); every network call runs in the background, so the bar itself never blocks. Backed by 333 automated tests on all three platforms (plus ShellCheck) in CI.
 
 ## Install
 
@@ -140,23 +147,20 @@ curl -fsSL https://raw.githubusercontent.com/briansmith80/claude-code-status-bar
 
 ## How it compares
 
-There are a lot of Claude Code status lines now. Here's where this one is different from the most popular ones, focused on the things that actually bite you in daily use:
+There are a lot of Claude Code status lines now, and the big ones are good. This is where this one differs from three popular ones:
 
 | | **this** | claude-hud | ccstatusline | claude-powerline |
 |---|:---:|:---:|:---:|:---:|
-| Native Windows / Git Bash (one codebase) | ✅ | ⚠️ known bugs | ⚠️ needs Node | ⚠️ needs Node |
-| No required runtime (pure bash; Node *optional*) | ✅ | ❌ Node | ❌ Node | ❌ Node |
-| Runs nothing extra on every render (no `npx`/`node` in the hot path) | ✅ | ❌ | ❌ | ❌ |
-| Pacing marker **+ burn-rate forecast** (`▲time-to-limit`) | ✅ | ❌ | ❌ | ❌ |
-| **Claude API status early-warning** (degraded badge from status.claude.com) | ✅ | ❌ | ❌ | ❌ |
-| Warns *before* auto-compact (real CC compact maths) | ✅ | ⚠️ counter | ⚠️ counter | ⚠️ threshold |
-| Stdin-native limits **with OAuth fallback** for older CC | ✅ | ⚠️ | ⚠️ | ⚠️ vanishes w/o hook data |
-| Checksum-verified self-update (per-release `SHA256SUMS`) | ✅ | ❌ | ❌ | ❌ |
-| Live activity (tools/subagents/todos) that degrades w/o Node | ✅ | ✅ (Node-only) | ⚠️ | ⚠️ |
-| Guided in-Claude config wizard (`/configure`) | ✅ | ⚠️ | ✅ TUI | ✅ wizard + web |
-| Automated tests + CI across macOS / Linux / Windows | ✅ 233 | ❌ | ❌ | ❌ |
+| Runs without Node.js | ✅ bash (Node adds the activity line) | ❌ | ❌ Node or Bun | ❌ |
+| Marker for an even pace on the usage bars | ✅ | – | ✅ | ✅ opt-in |
+| Time left before you hit a limit (`▲1h20m`) | ✅ | – | ✅ | – |
+| Badge while a usage promotion runs (`2x usage`) | ✅ | – | – | – |
+| Marks the auto-compact point and warns before it | ✅ | – | ⚠️ as a percentage | ⚠️ as a percentage |
+| Warning when Claude itself has problems | ✅ opt-in | – | ✅ | – |
+| Live tools, subagents and todos | ✅ | ✅ | – | – |
+| Automated tests on macOS, Linux and Windows | ✅ 333 | ✅ | ⚠️ Linux | ⚠️ Linux |
 
-<sub>Snapshot of public docs, June 2026; the others are good tools and evolve quickly — check their repos for the latest. ✅ yes · ⚠️ partial/caveated · ❌ no.</sub>
+<sub>From each project's public docs and test setup on 26 December 2026. "–" means we didn't find it there. They change quickly, so check their repos, and tell us if a cell is wrong.</sub>
 
 ## Layouts (1–3 lines)
 
