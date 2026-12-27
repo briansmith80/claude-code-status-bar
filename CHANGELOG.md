@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.31.1] - 2026-12-27
+
+The context bar counts right again with current Claude Code.
+
+### Fixed
+
+- **The context bar showed the wrong size, and for many people never warned.** Since 2.1.336, Claude Code gives the context percentage against the auto-compact window. The bar still set it beside the model's whole window: `27% of 1M` where it was 27% of 400k. The `│` line then stood too far left or too far right, and with no size of your own set, the `▲` warning never came before a compact. Claude Code is moving most current 1M models to a window near 400k without any setting, so this can hit many people. The bar now works out the real size from the tokens, and the size, the line and the warning follow it.
+- Once Claude has answered, a window size saved for one model no longer moves the line and the warning for another model (on Claude Code 2.1.336 or later).
+- `compact_at` in the opt-in session file follows the same size.
+
+### Good to know
+
+- Before Claude's first answer the context bar can still say `0% of 1M`: there is nothing to work the size out from yet. In the first few percent the size is a best guess.
+
+### Internal
+
+- 8 new tests, so the suite now has 341.
+
 ## [2.31.0] - 2026-12-25
 
 The bar shows when Claude runs a usage promotion, such as 2x usage. Thanks to @ArtMin96 (#81).

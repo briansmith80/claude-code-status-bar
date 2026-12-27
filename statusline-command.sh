@@ -2920,16 +2920,75 @@ calc_compact_tokens() {
   return 0
 }
 
+# What the context percentage counts against, into ctx_counted, and the token
+# count where compaction fires, into compact_tokens (empty when unknown or off).
+# $1 the model's window, $2 the percentage, $3 the tokens in context, all whole.
+#
+# Claude Code 2.1.336 changed used_percentage: it counts against the
+# auto-compact window now, like /context, while context_window_size is still
+# the model's own. That window is not on stdin, and it is often about 400k on a
+# 1M model without any setting. So it is worked out: 107k tokens at 27% make
+# 400k. The percentage is rounded, so a range of sizes fits. Taken from it, in
+# this order: a size from the settings, 400k, the roundest number. In the first
+# few percent the range is wide, so the size can still be off there.
+resolve_context_window() {
+  local win="$1" pct="$2" tok="$3" acw="" off lo hi mid near step
+  ctx_counted="$win" compact_tokens=""
+  [ -n "$win" ] || return 0
+  calc_compact_tokens "$win"; compact_tokens=$REPLY
+  # Older versions count against the whole window. There is nothing to work out
+  # then, and before 2.1.132 the token count was the whole session's.
+  extract "version"
+  version_gt "${REPLY:-0}" "2.1.335" || return 0
+  [ -n "$compact_tokens" ] && acw=$(( compact_tokens + 33000 ))
+  case "$tok" in *[!0-9]*) tok="" ;; esac
+  case "$pct" in ''|*[!0-9]*) pct=0 ;; esac
+  if [ "$pct" -eq 0 ]; then
+    # Nothing to work it out from before the first answer.
+    [ -n "$acw" ] && ctx_counted=$acw
+    return 0
+  fi
+  [ "${tok:-0}" -gt 0 ] || return 0
+  if [ -n "$acw" ]; then
+    off=$(( 2 * (pct * acw - 100 * tok) ))    # within half a point: it fits
+    if [ "${off#-}" -le "$acw" ] || { [ "$pct" -ge 100 ] && [ "$tok" -ge "$acw" ]; }; then
+      ctx_counted=$acw
+      return 0
+    fi
+  fi
+  off=$(( 2 * (pct * win - 100 * tok) ))
+  if [ "$off" -gt "$win" ]; then
+    lo=$(( tok * 200 / (2 * pct + 1) )) hi=$(( tok * 200 / (2 * pct - 1) ))
+    mid=$(( tok * 100 / pct ))
+    ctx_counted=$mid
+    if [ "$lo" -le 400000 ] && [ "$hi" -ge 400000 ]; then
+      ctx_counted=400000                      # what most 1M models get
+    else
+      for step in 100000 50000 10000 1000; do
+        near=$(( (mid + step / 2) / step * step ))
+        if [ "$near" -ge "$lo" ] && [ "$near" -le "$hi" ]; then ctx_counted=$near; break; fi
+      done
+    fi
+  fi
+  # Otherwise it counts against the whole window, so this model has no smaller
+  # one: a size found in the settings is another model's.
+  if [ -z "${DISABLE_AUTO_COMPACT:-}" ] && [ -z "${DISABLE_COMPACT:-}" ] && [ "$ctx_counted" -gt 33000 ]; then
+    compact_tokens=$(( ctx_counted - 33000 ))
+  fi
+  return 0
+}
+
 # Context bar (priority 2)
 if [ "$show_context_bar" = "true" ]; then
   pct="${used:-0}"
   pct_int="${pct%%.*}"
 
-  compact_pct="" compact_tokens="" ctx_window=""
+  compact_pct="" compact_tokens="" ctx_window="" used_tokens=""
   if [ -n "$context_size" ] && [ "$context_size" != "0" ]; then
     ctx_window="${context_size%%.*}"
   fi
-  calc_compact_tokens "$ctx_window"; compact_tokens=$REPLY
+  if [ -n "$cw_block" ]; then extract_num_from "$cw_block" "total_input_tokens"; used_tokens="${REPLY%%.*}"; fi
+  resolve_context_window "$ctx_window" "$pct_int" "$used_tokens"; ctx_window=$ctx_counted
   if [ -n "$compact_tokens" ]; then
     compact_pct=$(( compact_tokens * 100 / ctx_window ))
     [ "$compact_pct" -ge 100 ] && compact_pct=99
@@ -2946,9 +3005,6 @@ if [ "$show_context_bar" = "true" ]; then
   warn_now=false
   if [ "${context_warn_threshold:-auto}" = "auto" ]; then
     if [ -n "$compact_tokens" ]; then
-      used_tokens=""
-      if [ -n "$cw_block" ]; then extract_num_from "$cw_block" "total_input_tokens"; used_tokens=$REPLY; fi
-      used_tokens="${used_tokens%%.*}"
       [ -z "$used_tokens" ] && used_tokens=$(( pct_int * ctx_window / 100 ))
       if [ "$used_tokens" -ge $(( compact_tokens - 20000 )) ] 2>/dev/null; then
         warn_now=true
@@ -2964,8 +3020,8 @@ if [ "$show_context_bar" = "true" ]; then
     [ "$use_icons" = "true" ] && warn_prefix="${CLR_WARN}▲${CLR_RESET} "
   fi
   ctx_suffix=""
-  if [ -n "$context_size" ] && [ "$context_size" != "0" ]; then
-    ctx_int=${context_size%%.*}
+  if [ -n "$ctx_window" ]; then
+    ctx_int=$ctx_window
     if [ "$ctx_int" -ge 1000000 ] 2>/dev/null; then
       ctx_m=$(( ctx_int / 1000000 ))
       ctx_tenths=$(( (ctx_int % 1000000) / 100000 ))
@@ -3619,8 +3675,9 @@ done
 # 200k/400k); hooks never see it. One line of JSON:
 #   {"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,
 #    "used_percentage":26,"compact_at":967000,"cwd":"C:\\…","at":<epoch>}
-# Values are the ones already extracted above; a missing one is null, never a
-# guess. compact_at is null when compaction is off or the window is unknown.
+# Values are the ones already extracted above, and a missing one is null. Only
+# compact_at is worked out (resolve_context_window), so it can be off in the
+# first few percent; it is null when compaction is off or the window is unknown.
 # It runs after the bar has printed, so it can never change the output, and
 # any failure is swallowed. Hot path: an unchanged render reads the old file
 # with the read builtin, compares, and stops (no fork, no write; `at` is the
@@ -3668,7 +3725,7 @@ write_session_file() {
   else
     win=""
     if [ -n "$context_size" ] && [ "$context_size" != "0" ]; then win="${context_size%%.*}"; fi
-    calc_compact_tokens "$win"; ca=$REPLY
+    resolve_context_window "$win" "${used%%.*}" "${tok%%.*}"; ca=$compact_tokens
   fi
   json_num_or_null "$ca"; ca=$REPLY
   if [ -n "$cwd" ]; then json_escape "$cwd"; dir_json="\"${REPLY}\""; fi

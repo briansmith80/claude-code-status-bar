@@ -117,3 +117,13 @@ body_of() { local c; c="$(cat "$1")"; printf '%s' "${c%,\"at\":*}"; }
   [ "$status" -eq 0 ]
   [ ! -e "${TEST_HOME}/${SESS_DIR_REL}" ]
 }
+
+@test "compact_at follows the window Claude Code counts against, bar on or off" {
+  local shown
+  for shown in true false; do
+    write_conf "session_file=true" "show_context_bar=${shown}"
+    run_statusline '{"version":"2.1.358","session_id":"win-400","cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":27,"context_window_size":1000000,"total_input_tokens":107000}}'
+    [[ "$(cat "$(sess_file win-400)")" == *'"context_window_size":1000000,"total_input_tokens":107000,"used_percentage":27,"compact_at":367000,'* ]]
+    rm -f "$(sess_file win-400)"
+  done
+}
