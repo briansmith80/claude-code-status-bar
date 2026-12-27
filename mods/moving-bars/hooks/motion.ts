@@ -1,13 +1,15 @@
 // What moves, and until when. Told the time, so that it can be tested without one.
 
-import type { Gauge } from '../types'
+import type { Card, Gauge } from '../types'
+import { wordsOf } from './card'
 import { rowOf } from './cells'
 import type { Run } from './cells'
 import { demoAt } from './demo'
 import { readingOf } from './reading'
-import { boxesOf } from './smooth'
+import { boxesOf, MOST } from './smooth'
 import type { Smooth } from './smooth'
 import type { Look } from './theme'
+import { fitting } from './view'
 import type { Bar } from './view'
 
 /** `isSmooth` where parts of a cell can be drawn, `isPlain` where there are no colours. */
@@ -40,26 +42,47 @@ const FADES_MS = 800
 
 /** One bar as it was last drawn. */
 type Kept = { shown: number; alarm: string; warnsUntil: number }
-export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean }
-export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false })
+/** `pointer` is where the pointer rests, and since when. */
+export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean; pointer: { x: number; at: number } | null }
+export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false, pointer: null })
+
+/** What there is to show now, made up or real. A limit whose window is over is not. */
+function known({ demoFrom, gauges, isWorking }: Props, now: number): { gauges: Gauge[]; isWorking: boolean; isDemo: boolean } {
+  const demo = demoAt(now - demoFrom, now)
+  const all = demo ?? { gauges, isWorking }
+  return { gauges: all.gauges.filter(one => one.kind === 'context' || one.resetAt > now), isWorking: all.isWorking, isDemo: demo !== null }
+}
+
+/** A terminal doesn't say when the pointer leaves its window, so a card goes by itself once the pointer rests for so long. */
+export const CARD_MS = 15_000
+/** The bar under the pointer, if it is on one. The gap after a bar counts as that bar, or the card would blink on the way to the next. */
+function pointedAt(life: Life, columns: number, now: number): { bar: Gauge; left: number } | null {
+  const { pointer, props } = life
+  if (pointer === null || now - pointer.at >= CARD_MS) return null
+  const { bars } = fitting(known(props, now).gauges, columns, props.isSmooth ? MOST : undefined)
+  const i = bars.findLastIndex(({ left }) => left <= pointer.x)
+  const on = bars[i]
+  if (on === undefined || (i === bars.length - 1 && pointer.x >= on.end)) return null
+  return on
+}
+export function cardAt(life: Life, columns: number, now: number): Card | null {
+  const on = pointedAt(life, columns, now)
+  return on && { ...wordsOf(on.bar, now), left: on.left, columns }
+}
 
 /** Moves everything on to now. Says what there is to draw, and whether anything still moves. */
 export function step(life: Life, columns: number, isStill: boolean, now: number): { drawn: Drawn; isMoving: boolean } {
   const { props, kept } = life
-  const demo = demoAt(now - props.demoFrom, now)
-  const isWorking = demo?.isWorking ?? props.isWorking
+  const { gauges, isWorking, isDemo } = known(props, now)
   const by = isStill ? 1 : 1 - Math.exp(-Math.max(0, Math.min(250, now - life.last)) / EASE_MS)
   life.last = now
   const isDone = life.wasWorking && !isWorking
   life.wasWorking = isWorking
-  let isMoving = demo !== null || isWorking
+  let isMoving = isDemo || isWorking
 
-  const bars = (demo?.gauges ?? props.gauges).flatMap((gauge): Bar[] => {
+  for (const kind of kept.keys()) if (!gauges.some(one => one.kind === kind)) kept.delete(kind)
+  const bars = gauges.map((gauge): Bar => {
     const { kind } = gauge
-    if (gauge.kind !== 'context' && gauge.resetAt <= now) {
-      kept.delete(kind)
-      return []
-    }
     const reading = readingOf(gauge, now)
     const used = reading.used ?? 0
     const one = kept.get(kind) ?? { shown: 0, alarm: '', warnsUntil: 0 }
@@ -72,9 +95,9 @@ export function step(life: Life, columns: number, isStill: boolean, now: number)
     kept.set(kind, one)
     const left = one.warnsUntil - now
     if (one.shown !== used || left > 0) isMoving = true
-    return [{ kind, reading, shown: one.shown, beat: alarm === '' ? 0 : isWorking ? 1 : Math.max(0, Math.min(1, left / FADES_MS)) }]
+    return { kind, reading, shown: one.shown, beat: alarm === '' ? 0 : isWorking ? 1 : Math.max(0, Math.min(1, left / FADES_MS)) }
   })
-  const scene = { bars, columns, t: now, isWorking, isStill, look: props.look }
+  const scene = { bars, columns, t: now, isWorking, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
 
   return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: isMoving && !isStill }
 }

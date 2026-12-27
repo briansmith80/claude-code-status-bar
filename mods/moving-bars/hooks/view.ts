@@ -14,10 +14,11 @@ import { fillFor } from './theme'
  * how much of the pulse there is, from 0 to 1.
  */
 export type Bar = { kind: Gauge['kind']; reading: Reading; shown: number; beat: number }
-/** `t` drives the motion, in milliseconds. `isStill` holds everything where it is. */
-export type Scene = { bars: readonly Bar[]; columns: number; t: number; isWorking: boolean; isStill: boolean; look: Look }
+/** `t` drives the motion, in milliseconds. `isStill` holds everything where it is. The name of the bar that is `pointed` at lights up. */
+export type Scene = { bars: readonly Bar[]; columns: number; t: number; isWorking: boolean; isStill: boolean; look: Look; pointed?: Gauge['kind'] }
 export type View = {
   name: string
+  isPointed: boolean
   /** How many cells are filled, with the part of the last one. */
   filled: number
   /** Where the upright line stands, in cells. */
@@ -55,7 +56,7 @@ function along(stops: readonly Rgb[], at: number): Rgb {
 }
 const breath = (t: number, ms: number): number => (1 - Math.cos((2 * Math.PI * t) / ms)) / 2
 
-export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, isWorking, isStill, look }: Scene): View {
+export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, isWorking, isStill, look, pointed }: Scene): View {
   const { percent, note, isOver, isHigh } = reading
   const filled = (shown / 100) * width
   const marker = reading.marker === null ? null : (reading.marker / 100) * width
@@ -67,6 +68,7 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, 
 
   return {
     name: NAMES[kind],
+    isPointed: kind === pointed,
     filled,
     marker,
     colorAt: cell => {
@@ -83,14 +85,21 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, 
   }
 }
 
-/** The bars that fit side by side in so many columns, how wide each is, and where each starts. */
-export function fitting(bars: readonly Bar[], columns: number): { bars: { bar: Bar; left: number }[]; width: number } {
+/** The bars that fit side by side in so many columns, how wide each is, `most` at most, and from where to where each goes with its words. */
+export function fitting<T extends { kind: Gauge['kind'] }>(bars: readonly T[], columns: number, most = Infinity): { bars: { bar: T; left: number; end: number }[]; width: number } {
   const kinds = FIRST.filter(kind => bars.some(bar => bar.kind === kind))
   for (let n = kinds.length; n > 0; n -= 1) {
     const some = bars.filter(({ kind }) => kinds.indexOf(kind) < n)
     const words = some.map(({ kind }) => NAMES[kind].length + WORDS)
-    const width = Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n)
-    if (width >= LEAST) return { bars: some.map((bar, i) => ({ bar, left: words.slice(0, i).reduce((a, b) => a + b + width + GAP, 0) })), width }
+    const width = Math.min(most, Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n))
+    if (width < LEAST) continue
+    let next = 0
+    const placed = some.map((bar, i) => {
+      const left = next
+      next = left + words[i]! + width + GAP
+      return { bar, left, end: next - GAP }
+    })
+    return { bars: placed, width }
   }
   return { bars: [], width: 0 }
 }

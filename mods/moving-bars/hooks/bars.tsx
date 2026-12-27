@@ -1,6 +1,6 @@
 import type { ClientModule } from 'claude-code'
 
-import { begin, keepUp, step } from './motion'
+import { begin, cardAt, keepUp, step } from './motion'
 import type { Drawn, Life, Props } from './motion'
 import { MARKER } from './smooth'
 
@@ -13,8 +13,18 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
   if (known === undefined) {
     const life = begin(props, Date.now())
     let last = ''
+    let said = 'null'
     lives.set(surface, life)
+    // A card has no room in this row, so the hooks module draws it: it hears the words, and only when they change.
+    const point = (): void => {
+      if (life.pointer === null && said === 'null') return
+      const card = cardAt(life, surface.columns || life.props.columns, Date.now())
+      const key = JSON.stringify(card)
+      if (key !== said) surface.post(card)
+      said = key
+    }
     const look = (): boolean => {
+      point()
       // It only moves for someone who looks, and who didn't ask for less motion.
       const isStill = life.props.isStill || surface.isMotionReduced || !surface.isWindowFocused
       const { drawn, isMoving } = step(life, surface.columns || life.props.columns, isStill, Date.now())
@@ -24,6 +34,10 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
       return isMoving
     }
     keepUp((ms, fn) => surface.every(ms, fn), look)
+    surface.onPointer(({ type, x, y }) => {
+      life.pointer = type === 'leave' || y !== 0 ? null : { x, at: Date.now() }
+      look()
+    })
   } else known.props = props
 
   const { runs, boxes } = surface.state ?? { runs: [], boxes: [] }
@@ -41,9 +55,9 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
 
   return (
     <Box height={1} width="100%">
-      {boxes.flatMap(({ left, track, width, slices, marker, name, percent, note, isOver, isHigh }) => [
+      {boxes.flatMap(({ left, track, width, slices, marker, name, isPointed, percent, note, isOver, isHigh }) => [
         <Box position="absolute" left={left}>
-          <Text dimColor>{name}</Text>
+          <Text {...(isPointed ? { bold: true } : { dimColor: true })}>{name}</Text>
         </Box>,
         <Box position="absolute" left={track} top={0.25} width={width} height={0.5} backgroundColor="promptBorder" />,
         ...slices.map(slice => <Box position="absolute" left={track + slice.left} top={0.25} width={slice.width} height={0.5} backgroundColor={slice.color} />),

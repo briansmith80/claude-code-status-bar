@@ -28,7 +28,7 @@ function bar(view: View, width: number, pace: string, isPlain: boolean): Run[] {
 function withWords(view: View, runs: readonly Run[], isPlain: boolean): Run[] {
   const alarm: Run = { text: '', bold: true, ...(isPlain ? {} : { color: view.alarm }) }
   return [
-    { text: `${view.name} `, dim: true },
+    { text: `${view.name} `, ...(view.isPointed ? { bold: true } : { dim: true }) },
     ...runs,
     { ...(view.isHigh ? alarm : {}), text: ` ${view.percent.padStart(4)}` },
     { ...(view.isOver ? alarm : { dim: true }), text: ` ${view.note.padEnd(8)}` },

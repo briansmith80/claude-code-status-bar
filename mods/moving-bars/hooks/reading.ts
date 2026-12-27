@@ -19,7 +19,7 @@ export type Reading = {
 
 export const NAMES: Record<Gauge['kind'], string> = { context: 'ctx', five_hour: '5h', seven_day: 'wk' }
 /** The status bar warns this many tokens before the compact point too, as Claude Code does. */
-const NEAR = 20_000
+export const NEAR = 20_000
 /** Without a compact point, in percent. */
 const FULL = 80
 const HIGH = 90

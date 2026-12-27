@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Context, Gauge, Limit, Mode } from '../types'
+import type { Card, Context, Gauge, Limit, Mode } from '../types'
+import { WORDS_WIDE } from './card'
 import { DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
@@ -19,6 +20,9 @@ const demoFrom = atom({ plugin: 'status-bar-moving-bars', key: 'demoFrom' } as c
 const mode = atom({ plugin: 'status-bar-moving-bars', key: 'mode' } as const, null)
 /** Goes up once a minute while a panel shows a still bar, so that its countdown is right. */
 const minute = atom({ plugin: 'status-bar-moving-bars', key: 'minute' } as const, 0)
+
+/** The bar under the pointer, as `bars.tsx` tells it. */
+const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as const, null, { shape: 'card-1' })
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -143,6 +147,22 @@ async function modeNow($: EngineInterface): Promise<Mode> {
   return kept === 'still' || kept === 'off' ? kept : 'moving'
 }
 
+// ---- What shows ----
+
+/** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
+async function showing($: EngineInterface, now: number, canMove: boolean): Promise<{ gauges: Gauge[]; from: number; isDemo: boolean; picked: Mode; isOn: boolean }> {
+  const [known, room, from, picked] = await Promise.all([read($, limits), read($, context), read($, demoFrom), modeNow($)])
+  // A timer stands still while the computer sleeps, so one may be over by now.
+  const all = known.filter(({ resetAt }) => resetAt > now)
+  // Nothing to say before the first answer.
+  const gauges: Gauge[] = all.length > 0 || (room !== null && room.tokens !== null) ? [...(room === null ? [] : [room]), ...all] : []
+  const isDemo = canMove && now - from < DEMO_MS
+  return { gauges, from, isDemo, picked, isOn: isDemo || (picked !== 'off' && gauges.length > 0) }
+}
+
+/** The card with its border and a blank on each side. */
+const CARD_WIDE = WORDS_WIDE + 4
+
 /** So many rows for the band leave one for a gap. */
 const ROOMY = 5
 
@@ -154,6 +174,8 @@ export const register: Register = on => {
     await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
+    // After a reload nobody would take the old one away.
+    void update($, pointed, () => null).catch(() => undefined)
     everyMinute?.cancel()
     everyMinute = $.clock.every(EVERY_MS, () => void lookRound($).catch(() => undefined))
 
@@ -233,13 +255,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface === 'mobile' || e.props.hasSurvey) return next(e)
     const now = await $.clock.now()
-    const [known, room, from, picked] = await Promise.all([read($, limits), read($, context), read($, demoFrom), modeNow($)])
-    // A timer stands still while the computer sleeps, so one may be over by now.
-    const all = known.filter(({ resetAt }) => resetAt > now)
-    // Nothing to say before the first answer.
-    const gauges: Gauge[] = all.length > 0 || (room !== null && room.tokens !== null) ? [...(room === null ? [] : [room]), ...all] : []
-    const isDemo = e.surface !== 'vscode' && now - from < DEMO_MS
-    if (!isDemo && (picked === 'off' || gauges.length === 0)) return next(e)
+    const { gauges, from, isDemo, picked, isOn } = await showing($, now, e.surface !== 'vscode')
+    if (!isOn) return next(e)
     const { look, isPlain } = await dressNow($, now)
 
     if (e.surface === 'vscode') {
@@ -282,6 +299,42 @@ export const register: Register = on => {
           height={1}
           props={{ gauges, demoFrom: from, isWorking: e.props.isWorking, columns: e.props.bodyColumns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
         />
+      </Box>
+    )
+  })
+
+  on('ui.message', async ($, e, next) => {
+    if (e.element === 'bars') {
+      const card = e.data as Card | null
+      await update($, pointed, () => (card === null ? null : { ...card, surface: e.surface }))
+    }
+    return next(e)
+  })
+
+  // The row above is cut at its own edges, so the card hangs from a cell of no width at the prompt's right end, which moves nothing.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    const card = await read($, pointed)
+    if (card === null || card.surface !== e.surface) return next(e)
+    const { floatColumns, floatRows } = e.props
+    if (floatColumns < CARD_WIDE || floatRows < card.lines.length + 3 || !(await showing($, await $.clock.now(), true)).isOn) return next(e)
+    // It starts where its bar starts, or as near to that as it may. The terminal keeps it to the 40 columns on the right.
+    const row = e.surface === 'terminal' ? (e.viewport?.columns ?? card.columns) : card.columns
+    const right = Math.max(0, Math.min(floatColumns, Math.round(row - card.left)) - CARD_WIDE)
+    const { Box, Text } = $.ui.resolve(e)
+
+    return (
+      <Box width={0}>
+        <Box position="absolute" anchor="above" right={right} width={CARD_WIDE} flexDirection="column" borderStyle="round" borderColor="promptBorder" paddingX={1}>
+          <Box justifyContent="space-between">
+            <Text bold>{card.title}</Text>
+            <Text bold {...(card.isHigh && { color: 'error' })}>
+              {card.percent}
+            </Text>
+          </Box>
+          {card.lines.map(({ text, isAlarm }) => (
+            <Text {...(isAlarm && { color: 'error' })}>{text}</Text>
+          ))}
+        </Box>
       </Box>
     )
   })

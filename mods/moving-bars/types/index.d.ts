@@ -6,11 +6,13 @@ export type Limit = { kind: 'five_hour' | 'seven_day'; used: number; resetAt: nu
  */
 export type Context = { kind: 'context'; tokens: number | null; window: number; compactAt: number | null }
 export type Gauge = Context | Limit
+/** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. */
+export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; left: number; columns: number }
 /** `still` keeps the bars and stops the shine and the pulse. */
 export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number }
+    'status-bar-moving-bars': { limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null> }
   }
 }

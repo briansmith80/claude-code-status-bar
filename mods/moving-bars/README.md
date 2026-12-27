@@ -6,6 +6,7 @@ Three moving bars just above Claude Code's message box: how full the conversatio
 - **A shine runs along them** while Claude works.
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
+- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
 
 ## Install
@@ -30,9 +31,9 @@ show_usage_7d=false
 
 | Where | What you get |
 |---|---|
-| Terminal, fullscreen layout | The moving bars |
+| Terminal, fullscreen layout | The moving bars, and the card when you point at one |
 | Terminal, classic layout | The same bars, held still |
-| Desktop app, Code tab | The moving bars, drawn finer |
+| Desktop app, Code tab | The moving bars, drawn finer, and the card |
 | VS Code panel | Still bars, kept up to date |
 | Desktop Chat and Cowork tabs, claude.ai, phones | Nothing: mods can't draw there |
 

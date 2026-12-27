@@ -3,11 +3,12 @@ import type { Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
+import { WORDS_WIDE, wordsOf } from '../hooks/card'
 import { rowOf } from '../hooks/cells'
 import { demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { joined, renewed } from '../hooks/known'
-import { begin, FRAME_MS, keepUp, step } from '../hooks/motion'
+import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
@@ -793,5 +794,141 @@ test('after a clear the row is back at once', async ($, on) => {
   await clock.settle()
   await (ui as never as Ui).advance(1100)
   expect(/ctx .* – of 200k .*5h .* 42%.*wk .* 31%/.test(await said(ui))).toBe(true)
+  await ui.unmount()
+})
+
+// ---- The card on a bar ----
+
+const linesOf = (gauge: Gauge): string[] => wordsOf(gauge, T).lines.map(({ text: one }) => one)
+const five = (used: number, left = 2 * HOUR): Limit => ({ kind: 'five_hour', used, resetAt: T + left, at: T })
+
+test('the card says in words what the bar shows', () => {
+  expect(linesOf(room(108_000, 400_000, 367_000))).toEqual(['108k of 400k tokens used', 'Compacts at 367k (upright line)', '259k to go until then'])
+  expect(linesOf(room(152_000))[2]).toBe('▲ 15k to go until then')
+  expect(linesOf(room(190_000))[2]).toBe('▲ Compacts any moment now')
+  expect(linesOf(room(50_000, 200_000, null))).toEqual(['50k of 200k tokens used', '150k left'])
+  expect(linesOf(room(null))).toEqual(["Known after Claude's next answer"])
+  expect(linesOf(five(42)).slice(1)).toEqual(['Even pace now: 60% (upright line)', 'Lasts until it resets at this speed'])
+  expect(linesOf(five(80))[2]).toBe('▲ Runs out in 45m at this speed')
+  expect(linesOf(five(100))[2]).toBe('▲ Used up until it resets')
+  expect(linesOf(five(3, 5 * HOUR - 60e3))[2]).toBe('It has only just started')
+  expect(/^Resets in 2h0m, at \d\d:\d\d$/.test(linesOf(five(42))[0]!)).toBe(true)
+  expect(/^Resets in 4d0h, [A-Z][a-z]{2} \d\d:\d\d$/.test(linesOf({ kind: 'seven_day', used: 10, resetAt: T + 96 * HOUR, at: T })[0]!)).toBe(true)
+})
+
+test('no line of the card is too long for it', () => {
+  for (const used of [0, 9, 50, 99, 100]) {
+    for (let left = 60e3; left < 168 * HOUR; left *= 1.7) {
+      const all: Gauge[] = [{ kind: 'seven_day', used, resetAt: T + left, at: T }, five(used, Math.min(left, 5 * HOUR)), room(used * 9999, 999_000), room(used * 9999, 1_500_000)]
+      for (const gauge of all) for (const one of linesOf(gauge)) expect([...one].length <= WORDS_WIDE).toBe(true)
+    }
+  }
+})
+
+test('the card belongs to the bar under the pointer, all along the row', () => {
+  const gauges: Gauge[] = [room(60_000), five(42), { kind: 'seven_day', used: 31, resetAt: T + 90 * HOUR, at: T }]
+  for (const [columns, isSmooth] of [[100, false], [60, false], [200, true]] as const) {
+    const life = begin({ gauges, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
+    const at = (x: number): string | undefined => ((life.pointer = { x, at: T }), cardAt(life, columns, T)?.title)
+    const drawn = isSmooth ? boxesOf(scene(42, 31, columns)).map(({ name, left }) => ({ name, left })) : [...text(scene(42, 31, columns)).matchAll(/ctx |5h |wk /g)].map(one => ({ name: one[0].trim(), left: one.index }))
+    const titles: Record<string, string> = { ctx: 'Context', '5h': '5-hour limit', wk: 'Weekly limit' }
+    drawn.forEach(({ name, left }, i) => {
+      expect(at(left)).toBe(titles[name])
+      expect(cardAt(life, columns, T)!.left).toBe(left)
+      if (i > 0) expect(at(left - 1)).toBe(titles[drawn[i - 1]!.name])
+    })
+    expect(at(columns + 5)).toBe(undefined)
+  }
+})
+
+test('the name of the bar under the pointer lights up, and no other', () => {
+  const life = begin({ gauges: [room(60_000), five(42)], demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const lit = (): string[] => step(life, 100, true, T).drawn.runs.filter(({ text: one, bold }) => bold === true && /ctx|5h/.test(one)).map(one => one.text.trim())
+  expect(lit()).toEqual([])
+  life.pointer = { x: 1, at: T }
+  expect(lit()).toEqual(['ctx'])
+  life.pointer = { x: 70, at: T }
+  expect(lit()).toEqual(['5h'])
+})
+
+test('a pointer that is gone without a word takes its card with it', () => {
+  const life = begin({ gauges: [five(42)], demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  life.pointer = { x: 5, at: T }
+  expect(cardAt(life, 100, T + CARD_MS - 1) === null).toBe(false)
+  expect(cardAt(life, 100, T + CARD_MS)).toBe(null)
+  // In the demo it tells the demo's numbers.
+  const demo = begin({ gauges: [], demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  demo.pointer = { x: 1, at: T }
+  expect(cardAt(demo, 100, T)!.lines[0]!.text).toBe('38k of 200k tokens used')
+  // Nor is there one for a limit that is over.
+  life.pointer = { x: 5, at: T + 3 * HOUR }
+  expect(cardAt(life, 100, T + 3 * HOUR)).toBe(null)
+})
+
+const beside = (surface: string, more: Record<string, unknown> = {}): never =>
+  ({
+    plugin: 'status-bar-moving-bars',
+    component: 'BesidePrompt',
+    requestId: 'cell',
+    surface,
+    viewport: { columns: 110, rows: 40, isFullscreen: true },
+    props: { maxColumns: 20, floatRows: 20, floatColumns: 110, isWorking: false, view: {}, ...more },
+  }) as never
+type Point = { pointer: (e: object) => Promise<void> }
+/** The card's text and how far from the right it stands, or nothing. */
+async function cardIn($: Engine, input: never): Promise<{ text: string; right: number } | null> {
+  const ui = await $.ui.mount(input).catch(() => null)
+  if (ui === null) return null
+  const boxes = (await ui.findAll({ type: 'Box' })) as unknown as { props: { position?: string; right: number } }[]
+  const card = boxes.find(({ props }) => props.position === 'absolute')
+  const words = ((await ui.findAll({ type: 'Text' })) as unknown as { text: string }[]).map(one => one.text).join('|')
+  await ui.unmount()
+  return card === undefined ? null : { text: words, right: card.props.right }
+}
+
+test('pointing at a bar floats its card, and moving away takes it back', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+  for (const surface of ['terminal', 'desktop']) {
+    const ui = await $.ui.mount(band(surface))
+    await (ui as never as Ui).advance(120)
+    expect(await cardIn($, beside(surface))).toBe(null)
+    await (ui as never as Point).pointer({ type: 'enter', x: 3, y: 0 })
+    await (ui as never as Point).pointer({ type: 'move', x: 3, y: 0 })
+    const first = (await cardIn($, beside(surface)))!
+    expect(/^5-hour limit\|42%\|Resets in .*\|Even pace now: 60%.*\|Lasts until/.test(first.text)).toBe(true)
+    // The terminal gives it 40 columns on the right, so there it stands.
+    expect((await cardIn($, beside(surface, { floatColumns: 40, floatRows: 8 })))!.right).toBe(0)
+    // Not where another app shows the same session.
+    expect(await cardIn($, beside(surface === 'terminal' ? 'desktop' : 'terminal'))).toBe(null)
+    // No room.
+    expect(await cardIn($, beside(surface, { floatColumns: 30 }))).toBe(null)
+    expect(await cardIn($, beside(surface, { floatRows: 4 }))).toBe(null)
+    await (ui as never as Point).pointer({ type: 'move', x: 60, y: 0 })
+    const second = (await cardIn($, beside(surface)))!
+    expect(/^Weekly limit\|31%/.test(second.text)).toBe(true)
+    expect(second.right < first.right && second.right >= 0).toBe(true)
+    await (ui as never as Point).pointer({ type: 'leave', x: 60, y: 0 })
+    expect(await cardIn($, beside(surface))).toBe(null)
+    await ui.unmount()
+  }
+})
+
+test('with the bars switched off no card stays behind', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await (ui as never as Point).pointer({ type: 'move', x: 3, y: 0 })
+  expect((await cardIn($, beside('terminal'))) === null).toBe(false)
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect(await cardIn($, beside('terminal'))).toBe(null)
+  await $.command.run({ command: 'bars', args: 'on' } as never)
+  await $.session.start(start)
+  await clock.settle()
+  expect(await cardIn($, beside('terminal'))).toBe(null)
   await ui.unmount()
 })

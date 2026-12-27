@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
   Then type `/bars demo`.
 
+  Point at a bar for a small card with more: when the limit resets, where an even pace would be and whether it lasts, or how much room is left before a compact.
+
 ### Good to know
 
 - The moving bars hold still in the terminal's classic layout, and nothing shows in the desktop app's Chat and Cowork tabs, where add-ons can't draw.

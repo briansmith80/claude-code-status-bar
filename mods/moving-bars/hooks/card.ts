@@ -1,0 +1,56 @@
+// What the card says while the pointer rests on a bar: the numbers the row has
+// no room for, in words. It reckons with the same maths as the bar.
+
+import type { Gauge } from '../types'
+import { duration, forecast, pacingTarget, WINDOW_SECS } from './pacing'
+import { NEAR, readingOf, size } from './reading'
+
+export type Line = { text: string; isAlarm: boolean }
+export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[] }
+
+const TITLES: Record<Gauge['kind'], string> = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/** So many columns hold every line there is. */
+export const WORDS_WIDE = 36
+
+const line = (text: string): Line => ({ text, isAlarm: false })
+const alarm = (text: string): Line => ({ text: `▲ ${text}`, isAlarm: true })
+
+/** Less than this ahead, the time alone says which one is meant. */
+const SOON_MS = 20 * 3600e3
+/** `at 17:40`, or `Thu 17:40` when that is days away. */
+function moment(at: number, now: number): string {
+  const then = new Date(at)
+  const [hours, minutes] = [then.getHours(), then.getMinutes()].map(n => `${n}`.padStart(2, '0'))
+  return `${at - now < SOON_MS ? 'at' : DAYS[then.getDay()]} ${hours}:${minutes}`
+}
+
+function linesOf(gauge: Gauge, now: number): Line[] {
+  if (gauge.kind === 'context') {
+    const { tokens, window, compactAt } = gauge
+    if (tokens === null) return [line("Known after Claude's next answer")]
+    const used = line(`${size(tokens)} of ${size(window)} tokens used`)
+    if (compactAt === null) return [used, line(`${size(Math.max(0, window - tokens))} left`)]
+    const left = compactAt - tokens
+    const toGo = left < 1000 ? alarm('Compacts any moment now') : (left <= NEAR ? alarm : line)(`${size(left)} to go until then`)
+    return [used, line(`Compacts at ${size(compactAt)} (upright line)`), toGo]
+  }
+  const secs = Math.floor(now / 1000)
+  const reset = Math.floor(gauge.resetAt / 1000)
+  const span = WINDOW_SECS[gauge.kind]
+  const used = Math.floor(gauge.used)
+  const runsOut = forecast(reset, span, used, secs)
+  const speed =
+    used >= 100
+      ? alarm('Used up until it resets')
+      : runsOut !== null
+        ? alarm(`Runs out in ${runsOut} at this speed`)
+        : // The first two minutes say nothing about the speed.
+          line(secs - (reset - span) < 120 ? 'It has only just started' : 'Lasts until it resets at this speed')
+  return [line(`Resets in ${duration(reset - secs)}, ${moment(gauge.resetAt, now)}`), line(`Even pace now: ${pacingTarget(reset, span, secs)}% (upright line)`), speed]
+}
+
+export function wordsOf(gauge: Gauge, now: number): Words {
+  const { percent, isHigh } = readingOf(gauge, now)
+  return { title: TITLES[gauge.kind], percent, isHigh, lines: linesOf(gauge, now) }
+}
