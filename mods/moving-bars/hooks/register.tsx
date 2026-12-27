@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Context, Gauge, Limit, Mode } from '../types'
 import { DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
-import { isSame, joined, limitsFrom, shared } from './known'
+import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { NAMES, readingOf } from './reading'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
@@ -52,19 +52,25 @@ const WATCH_MS = 3000
 let watching: ReturnType<EngineInterface['clock']['every']> | undefined
 /**
  * Where Claude Code compacts by itself, and the window it counts against. It knows best, with every setting and variable that
- * counts, but adds up the whole context to tell. So it is asked for another model, or now and then when the context grew.
+ * counts, but adds up the whole context to tell. So it is asked for another model or setting, or now and then when the context
+ * grew.
  */
 const COMPACT_MS = 5 * 60_000
 /** When it couldn't say. */
 const RETRY_MS = 30_000
-let compacts: { model: number; tokens: number | null; window: number; at: number | null } | undefined
+let compacts: { model: string; tokens: number | null; window: number; at: number | null } | undefined
 let askFrom = 0
+/** A setting changed, and it may be this one. */
+let isUnsure = false
 
 async function weighOnce($: EngineInterface): Promise<void> {
   if ((await modeNow($)) === 'off') return
   const now = await $.clock.now()
-  const { tokens = null, window: model } = (await $.session.usage()).context
-  if ((compacts !== undefined && compacts.model !== model) || (now >= askFrom && compacts?.tokens !== tokens)) {
+  const { tokens = null, window: full } = (await $.session.usage()).context
+  // Two models with the same window can compact at different points.
+  const model = `${await $.session.model().catch(() => '')} ${full}`
+  if (isUnsure || (compacts !== undefined && compacts.model !== model) || (now >= askFrom && compacts?.tokens !== tokens)) {
+    isUnsure = false
     askFrom = now + RETRY_MS
     const all = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
     if (all !== undefined) {
@@ -72,7 +78,7 @@ async function weighOnce($: EngineInterface): Promise<void> {
       askFrom = now + COMPACT_MS
     } else if (compacts?.model !== model) compacts = undefined
   }
-  const { window, at } = compacts ?? { window: model, at: null }
+  const { window, at } = compacts ?? { window: full, at: null }
   if (!(window > 0)) return
   const heard: Context = { kind: 'context', tokens, window, compactAt: at }
   if (JSON.stringify(heard) !== JSON.stringify(await read($, context))) await update($, context, () => heard)
@@ -99,15 +105,14 @@ let atReset: Timer | undefined
 /** What is measured before the first turn may be what the last session knew, so nobody knows how old it is. */
 let hasWorked = false
 /** Adds what was heard to what is known, and drops each limit once its window is over: the old number is wrong then. */
-async function hear($: EngineInterface, heard: readonly Limit[]): Promise<Limit[]> {
+async function hear($: EngineInterface, heard: readonly Limit[], add = joined): Promise<void> {
   const now = await $.clock.now()
   const known = await read($, limits)
   // Joined again as it is written: another reading may have come in between.
-  if (!isSame(joined(known, heard, now), known)) await update($, limits, before => joined(before, heard, now))
+  if (!isSame(add(known, heard, now), known)) await update($, limits, before => add(before, heard, now))
   const all = await read($, limits)
   atReset?.cancel()
   atReset = all.length === 0 ? undefined : $.clock.after(Math.min(...all.map(({ resetAt }) => resetAt)) - now + 1000, () => void hear($, []).catch(() => undefined))
-  return all
 }
 
 const EVERY_MS = 60_000
@@ -177,17 +182,33 @@ export const register: Register = on => {
     if (e.changed.includes('context')) weigh($)
     if (e.changed.includes('rateLimits')) {
       if (e.rateLimits.length === 0) await update($, limits, () => [])
+      else if (!hasWorked) await hear($, limitsFrom(e.rateLimits, 0))
       else {
         const now = await $.clock.now()
-        const all = await hear($, limitsFrom(e.rateLimits, hasWorked ? now : 0))
+        const fresh = limitsFrom(e.rateLimits, now)
+        await hear($, fresh, renewed)
         await $.store
           .get('limits')
-          .then(kept => $.store.set('limits', joined(shared(kept), all, now)))
+          .then(kept => $.store.set('limits', renewed(shared(kept), fresh, now)))
           .catch(() => undefined)
       }
     }
 
     return next(e)
+  })
+
+  // `/autocompact` and the rows of `/config` can move the point where Claude Code compacts.
+  on('command.run', { command: 'autocompact' }, async ($, e, next) => {
+    const done = await next(e)
+    isUnsure = true
+    weigh($)
+    return done
+  })
+  on('config.set', async ($, e, next) => {
+    const done = await next(e)
+    isUnsure = true
+    weigh($)
+    return done
   })
 
   on('command.run', { command: 'bars' }, async ($, e) => {

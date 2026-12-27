@@ -512,7 +512,7 @@ In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace*
 
 Then type `/bars demo` to see it move. `/bars still` stops the motion and `/bars off` hides the bars. It uses your `colour_theme` and works with or without the status bar. More in [its own notes](mods/moving-bars/README.md), with how to hide the same numbers in the status bar.
 
-Claude Code warns about every add-on of this kind that it "may approve or rewrite every tool call", as it can't look inside. This one does neither: it reads your usage and `statusline.conf`, draws the bars, and sends nothing.
+Claude Code warns about every add-on of this kind that it "may approve or rewrite every tool call", as it can't look inside. This one does neither: it reads your usage and `statusline.conf`, keeps your last limits in its own file on your computer, draws the bars, and sends nothing.
 
 ## Subagent status line
 

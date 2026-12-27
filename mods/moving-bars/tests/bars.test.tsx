@@ -6,7 +6,7 @@ import type { On } from 'claude-code'
 import { rowOf } from '../hooks/cells'
 import { demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
-import { joined } from '../hooks/known'
+import { joined, renewed } from '../hooks/known'
 import { begin, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
@@ -166,7 +166,7 @@ const windows = (now: number, five: number | undefined, week: number | undefined
   ].filter(one => one.percentUsed !== undefined)
 const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: { window: 0 }, rateLimits, changed } as never)
 
-function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true, clock: given }: { conf?: string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object | Promise<object>; clock?: ReturnType<typeof mock.clock>; hasLimits?: () => boolean } = {}) {
+function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true, model = () => 'opus', clock: given }: { conf?: string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object | Promise<object>; clock?: ReturnType<typeof mock.clock>; hasLimits?: () => boolean; model?: () => string } = {}) {
   const now = Date.now()
   const clock = given ?? mock.clock(on, { now })
   if (kept !== null) mock.store(on, kept)
@@ -178,6 +178,7 @@ function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env =
   on('fs.read', () => ({ value: conf }) as never)
   on('command.register', () => ({ value: { command: 'bars' } }) as never)
   on('session.usage', async (_, e) => ({ value: { startedAt: 0, context: await room((e as { breakdown?: string }).breakdown === 'summary'), rateLimits: hasLimits() ? rateLimits : [] } }) as never)
+  on('session.model', () => ({ value: model() }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.state', (_, e) => ({ status: e.status }))
@@ -436,6 +437,41 @@ test('the later reading wins, whatever its window; the reset only counts when no
   expect(used(one(85, 120, T - 3 * HOUR), one(80, 120, 0))).toEqual([85, 85])
 })
 
+test('what Claude said just now goes before all that was known', () => {
+  const one = (used: number, hours: number, at: number): Limit[] => [{ kind: 'seven_day', used, resetAt: T + hours * HOUR, at }]
+  // Of an unknown age, or from a clock that was ahead: with an old login's later reset, or with a higher number.
+  for (const at of [0, T + HOUR]) for (const hours of [120, 90]) expect(renewed(one(85, hours, at), one(0, 90, T), T)).toEqual(one(0, 90, T))
+  // The other limit stays.
+  expect(renewed([{ kind: 'five_hour', used: 60, resetAt: T + HOUR, at: 0 }], one(5, 20, T), T).map(({ used }) => used)).toEqual([60, 5])
+  // A note from a clock that was ahead does not beat every later one.
+  expect(joined(one(85, 20, T + HOUR), one(5, 90, T), T)[0]!.used).toBe(5)
+})
+
+test('after a login to another account the first answer counts, here and for the other sessions', async ($, on) => {
+  const written: unknown[] = []
+  const now = Date.now()
+  const clock = engine(on, { kept: null, five: 60 })
+  on('store.get', (_, e) => ({ value: (e as { key?: string }).key === 'limits' ? [{ kind: 'five_hour', used: 60, resetAt: now + 2 * HOUR, at: now + HOUR }] : undefined }) as never)
+  on('store.set', (_, e) => {
+    if ((e as { key?: string }).key === 'limits') written.push((e as { value?: unknown }).value)
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await measure($, windows(now, 60, 85))
+  // Nobody knows how old that one is, so nobody else is told.
+  expect(written).toEqual([])
+  await state($, 'busy')
+  await measure($, windows(now, 3, 5, -HOUR))
+  await state($, 'idle')
+  await clock.settle()
+  await (ui as never as Ui).advance(1100)
+  expect(/5h .* 3%.*wk .* 5%/.test(await said(ui))).toBe(true)
+  expect((written.at(-1) as Limit[]).map(({ used }) => used)).toEqual([3, 5])
+  await ui.unmount()
+})
+
 test('what a new session knows before its first turn does not count as new', async ($, on) => {
   const now = Date.now()
   const clock = engine(on, { kept: { limits: [{ kind: 'five_hour', used: 85, resetAt: now + 2 * HOUR, at: now - 60_000 }] } })
@@ -601,6 +637,38 @@ test('the slow question is asked seldom, but again for another window or once th
   await clock.advance(3100)
   expect(it.added).toBe(3)
   await state($, 'idle')
+})
+
+test('another model with the same window, or another setting, is asked about at once', async ($, on) => {
+  const it = talk(107_000, 1_000_000, 400_000)
+  let model = 'opus'
+  const clock = engine(on, { room: it.room, model: () => model })
+  on('command.run', () => ({ text: '' }))
+  on('config.set', (_, e) => ({ value: e.value }))
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  const says = async (what: RegExp): Promise<void> => {
+    await clock.settle()
+    await (ui as never as Ui).advance(1100)
+    expect(what.test(await said(ui))).toBe(true)
+  }
+  await says(/ctx .* 27% of 400k/)
+  model = 'sonnet'
+  it.set = 1_000_000
+  await clock.advance(61_000)
+  await says(/ctx .* 11% of 1M/)
+  it.set = 300_000
+  await $.command.run({ command: 'autocompact', args: '300k' } as never)
+  await says(/ctx .* 36% of 300k/)
+  it.set = 500_000
+  await $.config.set({ key: 'autoCompactWindow', value: 500_000 } as never)
+  await says(/ctx .* 21% of 500k/)
+  // Once each: the look round once a minute does not ask again.
+  const { added } = it
+  await clock.advance(3 * 60_000)
+  expect([added, it.added]).toEqual([4, 4])
+  await ui.unmount()
 })
 
 test('while Claude waits for a person nothing is asked but once a minute', async ($, on) => {

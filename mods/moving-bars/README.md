@@ -51,7 +51,7 @@ If less motion is asked for on your computer or in Claude Code, the bars hold st
 
 ## Where the numbers come from
 
-From Claude Code itself, so there is no extra login and nothing is sent anywhere. The context counts against your auto-compact window when you set a smaller one, as `/context` does. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`. An open session that has been idle picks up newer limits from your other sessions within a minute.
+From Claude Code itself, so there is no extra login and nothing is sent anywhere. The mod keeps your last limits and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`. An open session that has been idle picks up newer limits from your other sessions within a minute.
 
 ## What it doesn't do
 

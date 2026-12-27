@@ -32,10 +32,15 @@ function later(a: Limit, b: Limit): Limit {
 /** Both together, one of each kind, without what is over by now. */
 export const joined = (known: readonly Limit[], heard: readonly Limit[], now: number): Limit[] =>
   KINDS.flatMap(kind => {
-    const [a, b] = [known, heard].map(some => some.find(one => one.kind === kind && one.resetAt > now))
+    // A time still to come says nothing: the clock was set back since.
+    const [a, b] = [known, heard].map(some => some.find(one => one.kind === kind && one.resetAt > now)).map(one => (one && one.at > now ? { ...one, at: 0 } : one))
     const one = a && b ? later(a, b) : (a ?? b)
     return one ? [one] : []
   })
+
+/** What Claude said just now goes before all that was known, whatever that says of its age. */
+export const renewed = (known: readonly Limit[], fresh: readonly Limit[], now: number): Limit[] =>
+  joined(known.filter(({ kind }) => !fresh.some(one => one.kind === kind)), fresh, now)
 
 /** What another session wrote down, if it is what it should be. */
 export const shared = (kept: unknown): Limit[] =>
