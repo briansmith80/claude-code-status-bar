@@ -20,8 +20,8 @@ export function demoAt(ms: number, now: number): { limits: Limit[]; isWorking: b
   return {
     isWorking: step.isWorking,
     limits: [
-      { kind: 'five_hour', used: step.used, resetAt: now + 550 * WINDOW_SECS.five_hour },
-      { kind: 'seven_day', used: step.week, resetAt: now + 400 * WINDOW_SECS.seven_day },
+      { kind: 'five_hour', used: step.used, resetAt: now + 550 * WINDOW_SECS.five_hour, at: now },
+      { kind: 'seven_day', used: step.week, resetAt: now + 400 * WINDOW_SECS.seven_day, at: now },
     ],
   }
 }

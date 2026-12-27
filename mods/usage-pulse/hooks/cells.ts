@@ -18,7 +18,7 @@ function bar(view: View, width: number, pace: string, isPlain: boolean): Run[] {
 
   return Array.from({ length: width }, (_, i): Run => {
     const color = view.colorAt(i)
-    if (i === marker) return isPlain ? { text: '│' } : { text: '│', color: pace, back: i < full ? color : TRACK, bold: true }
+    if (i === marker) return isPlain ? { text: '┃' } : { text: '┃', color: pace, back: i < full ? color : TRACK, bold: true }
     if (i < full) return isPlain ? { text: '█' } : { text: '█', color }
     if (i > full || eighths % 8 === 0) return track
     return isPlain ? { text: '▌' } : { text: PARTS[eighths % 8]!, color, back: TRACK }

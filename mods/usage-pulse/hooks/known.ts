@@ -1,0 +1,40 @@
+// What is known of the limits. A session only hears of them with its own
+// answers from Claude, so one that sits idle would show an old number while
+// another uses the account. Every session writes down what it hears, with the
+// time, and takes over what another one heard later.
+
+import type { SessionRateLimit } from 'claude-code'
+
+import type { Limit } from '../types'
+
+const KINDS = ['five_hour', 'seven_day'] as const
+/** Two resets closer than this are the same window: the time given wobbles a little. */
+const SAME_MS = 10 * 60_000
+
+export const limitsFrom = (all: readonly SessionRateLimit[], at: number): Limit[] =>
+  KINDS.flatMap(kind => {
+    const found = all.find(one => one.kind === kind)
+    const resetAt = Date.parse(found?.resetsAt ?? '')
+    return found && Number.isFinite(found.percentUsed) && Number.isFinite(resetAt) ? [{ kind, used: Math.max(0, Math.min(100, found.percentUsed)), resetAt, at }] : []
+  })
+
+/** The later one of two readings. `at` is 0 where nobody knows how old it is: usage only goes up in a window, so then the higher one is later. */
+function later(a: Limit, b: Limit): Limit {
+  if (Math.abs(a.resetAt - b.resetAt) >= SAME_MS) return a.resetAt > b.resetAt ? a : b
+  if (a.at === 0 || b.at === 0) return b.used > a.used ? b : a
+  return b.at > a.at ? b : a
+}
+
+/** Both together, one of each kind, without what is over by now. */
+export const joined = (known: readonly Limit[], heard: readonly Limit[], now: number): Limit[] =>
+  KINDS.flatMap(kind => {
+    const [a, b] = [known, heard].map(some => some.find(one => one.kind === kind && one.resetAt > now))
+    const one = a && b ? later(a, b) : (a ?? b)
+    return one ? [one] : []
+  })
+
+/** What another session wrote down, if it is what it should be. */
+export const shared = (kept: unknown): Limit[] =>
+  Array.isArray(kept) ? kept.filter((one): one is Limit => KINDS.includes(one?.kind) && [one.used, one.resetAt, one.at].every(Number.isFinite) && one.used >= 0 && one.used <= 100) : []
+
+export const isSame = (a: readonly Limit[], b: readonly Limit[]): boolean => JSON.stringify(a) === JSON.stringify(b)

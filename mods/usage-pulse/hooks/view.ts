@@ -8,8 +8,11 @@ import { duration, forecast, pacingTarget, WINDOW_SECS } from './pacing'
 import type { Look } from './theme'
 import { fillFor } from './theme'
 
-/** `shown` is the moving value on screen, on its way to `limit.used`. */
-export type Bar = { limit: Limit; shown: number }
+/**
+ * `shown` is how far the fill is, on its way to `limit.used`: only the fill moves, the words are right at once. `beat` is how
+ * much of the pulse there is, from 0 to 1.
+ */
+export type Bar = { limit: Limit; shown: number; beat: number }
 /** `t` drives the motion, in milliseconds. `isStill` holds everything where it is. */
 export type Scene = { bars: readonly Bar[]; columns: number; now: number; t: number; isWorking: boolean; isStill: boolean; look: Look }
 export type View = {
@@ -52,17 +55,20 @@ function along(stops: readonly Rgb[], at: number): Rgb {
 }
 const breath = (t: number, ms: number): number => (1 - Math.cos((2 * Math.PI * t) / ms)) / 2
 
-export function viewOf({ limit, shown }: Bar, width: number, { now, t, isWorking, isStill, look }: Scene): View {
+/** Whether a limit is one to look out for: past an even pace, or nearly used up. */
+export function alarmOf({ kind, used, resetAt }: Limit, now: number): { runsOut: string | null; isHigh: boolean } {
+  return { runsOut: forecast(Math.floor(resetAt / 1000), WINDOW_SECS[kind], Math.floor(used), Math.floor(now / 1000)), isHigh: used >= HIGH }
+}
+
+export function viewOf({ limit, shown, beat }: Bar, width: number, { now, t, isWorking, isStill, look }: Scene): View {
   const used = Math.max(0, Math.min(100, shown))
-  const whole = Math.floor(used + 1e-6)
   const secs = Math.floor(now / 1000)
   const reset = Math.floor(limit.resetAt / 1000)
-  const runsOut = forecast(reset, WINDOW_SECS[limit.kind], whole, secs)
+  const { runsOut, isHigh } = alarmOf(limit, now)
   const filled = (used / 100) * width
   const marker = (pacingTarget(reset, WINDOW_SECS[limit.kind], secs) / 100) * width
   const isOver = runsOut !== null
-  const isHigh = used >= HIGH
-  const pulse = isStill ? 0 : breath(t, isHigh ? 800 : 1500)
+  const pulse = isStill ? 0 : beat * breath(t, isHigh ? 800 : 1500)
   // The shine runs along the fill, then rests a moment before the next one.
   const shine = isWorking && !isStill ? ((t % 2200) / 1500) * (filled + 12) - 6 : null
   const stops = fillFor(look, used).map(rgb)
@@ -77,7 +83,7 @@ export function viewOf({ limit, shown }: Bar, width: number, { now, t, isWorking
       const near = shine === null ? 0 : Math.exp(-(((cell - shine) / 2.4) ** 2))
       return hex(near > 0.02 ? mix(c, WHITE, 0.6 * near) : c)
     },
-    percent: `${whole}%`,
+    percent: `${Math.floor(limit.used)}%`,
     time: runsOut === null ? duration(reset - secs) : `▲ ${runsOut}`,
     isOver,
     isHigh,
