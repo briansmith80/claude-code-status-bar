@@ -47,7 +47,7 @@ Claude Code warns you about your rate limit and your full context window only on
 
 </div>
 
-Pure bash, no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash); every network call runs in the background, so the bar itself never blocks. Backed by 333 automated tests on all three platforms (plus ShellCheck) in CI.
+Pure bash, no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash); every network call runs in the background, so the bar itself never blocks. Backed by 341 automated tests on all three platforms (plus ShellCheck) in CI.
 
 ## Install
 
@@ -140,7 +140,7 @@ curl -fsSL https://raw.githubusercontent.com/briansmith80/claude-code-status-bar
 
 ## Highlights
 
-- **Auto-compact awareness**: the context bar marks the exact point where Claude Code will auto-compact and fires a `▲` warning within 20k tokens of it, on any window size.
+- **Auto-compact awareness**: the context bar marks the point where Claude Code will auto-compact and fires a `▲` warning within 20k tokens of it, on any window size, also when Claude Code uses a smaller auto-compact window than the model's own.
 - **Pacing markers**: a `│` on each usage bar shows where your usage *should* be for even consumption, so "37% used" becomes "37% used and comfortably under pace".
 - **Burn-rate forecast**: when you're on track to hit a limit *before* it resets, the countdown turns into a `▲time-to-limit` warning (e.g. `▲1h20m`). It stays quiet while you're under pace, so it only speaks up when it matters.
 - **Model-scoped weekly limits**: if your plan carries a per-model weekly cap (the "Fable"/"Opus" row on claude.ai) and it's running hotter than the all-models one, the weekly bar swaps to it — `wk:Fable (3d17h) ███░░ 36%` — because that's the limit that will actually throttle you.
@@ -162,7 +162,7 @@ There are a lot of Claude Code status lines now, and the big ones are good. This
 | Marks the auto-compact point and warns before it | ✅ | – | ⚠️ as a percentage | ⚠️ as a percentage |
 | Warning when Claude itself has problems | ✅ opt-in | – | ✅ | – |
 | Live tools, subagents and todos | ✅ | ✅ | – | – |
-| Automated tests on macOS, Linux and Windows | ✅ 333 | ✅ | ⚠️ Linux | ⚠️ Linux |
+| Automated tests on macOS, Linux and Windows | ✅ 341 | ✅ | ⚠️ Linux | ⚠️ Linux |
 
 <sub>From each project's public docs and test setup on 26 December 2026. "–" means we didn't find it there. They change quickly, so check their repos, and tell us if a cell is wrong.</sub>
 
@@ -310,12 +310,12 @@ The full list (every segment toggle, the activity-line options, grouping, and ti
 <br>
 
 - **Gradient bars** (`bar_gradient`, on by default): each filled cell is interpolated along the theme's gradient (the `default` theme uses a green→red heat ramp). `false` gives flat bars; `heat` forces green→red on any theme. No-op under `mono`/`NO_COLOR`. Preview with `--demo`.
-- **Context warnings are compaction-aware**: Claude Code auto-compacts at a fixed reserve below the window (~83% of a 200k window, ~97% of a 1M one). With `context_warn_threshold=auto` (default) the `│` marker sits at that point and `▲` fires within 20k tokens of it. Honours `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the `autoCompactWindow` setting, and `DISABLE_AUTO_COMPACT`; set a number to use a fixed percentage instead.
+- **Context warnings are compaction-aware**: Claude Code auto-compacts at a fixed reserve below the window (~83% of a 200k window, ~92% of a 400k one, ~97% of a 1M one). Many 1M models use an auto-compact window near 400k without any setting, and since 2.1.336 Claude Code counts the percentage against that one. The bar works the size out from the tokens and shows it, for example `27% of 400k`. Before Claude's first answer there is nothing to work it out from, so it can say `0% of 1M` until then, and in the first few percent the size is a best guess. With `context_warn_threshold=auto` (default) the `│` marker sits at that point and `▲` fires within 20k tokens of it. Honours `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the `autoCompactWindow` setting, and `DISABLE_AUTO_COMPACT`; set a number to use a fixed percentage instead.
 - **Animated effects** (opt-in `activity_pulse`, `activity_scanner`): need a low **odd** `refreshInterval` such as `3` to animate, otherwise they sit static. `/claude-code-status-bar:configure` can set it for you.
 - **Claude API status** (opt-in `show_claude_status`, off by default): a degraded-only early-warning badge fed by the public [`status.claude.com`](https://status.claude.com) page. It polls in the background (never on the render path, so it can't slow or block the bar) and appears **only when Claude is degraded** — `claude_status_min=major` (default) shows major/critical outages, `minor` also surfaces minor degradation and maintenance windows. It's an early warning, not ground truth: a status page is reactive and can lag a live incident.
 - **Usage promotions** (`show_usage_promo`, on by default): while Anthropic runs a promotion such as doubled usage for your account, the bar shows `2x usage (9d4h)` with the time left, and nothing the rest of the time. Anthropic sends the promotion (start, end and label, so `3x` works too) to Claude Code, which keeps it in `~/.claude.json`; the bar reads it from there in the background, so there is no request and nothing to update when a new one starts. It is an undocumented field: if Claude Code changes it, the badge stops showing until the bar is updated. It also needs Claude Code to fetch its feature flags, which some privacy settings turn off. If you set your own `line1`/`line2`/`line3`, add the `usage_promo` token where you want it.
 - **Git results are cached** (`git_cache_seconds=5`, default): each folder's branch, dirty count and ahead/behind are reused for 5 seconds by every session, then refreshed by a background job, so most renders run no git at all. A branch switch or new file can show up a few seconds late. `git_cache_seconds=0` runs git on every render (the old behaviour). For huge or network-mounted repos, `git_untracked=false` skips the untracked-file scan and `git_timeout=N` caps each git call.
-- **Session file for other tools** (opt-in `session_file`, off by default): Claude Code tells only the status line the real context window size (1M vs 200k); hooks never see it. With `session_file=true` the script keeps `~/.claude/.statusline-sessions/<session_id>.json` up to date so a local tool (a terminal panel, say) can show each session's context use. One line of JSON: `{"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"…","at":<epoch>}`. `total_input_tokens` is the tokens in context now (Claude Code 2.1.132+), `compact_at` the token count where auto-compact fires (same rules as the `│` marker; `null` when compaction is off), and any value Claude Code didn't send is `null`. The file is written through a temp file and a rename, only when a value changes (`at` is the time of that change), and swept after 7 days untouched. The bar's output is the same with it on or off.
+- **Session file for other tools** (opt-in `session_file`, off by default): Claude Code tells only the status line the real context window size (1M vs 200k); hooks never see it. With `session_file=true` the script keeps `~/.claude/.statusline-sessions/<session_id>.json` up to date so a local tool (a terminal panel, say) can show each session's context use. One line of JSON: `{"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"…","at":<epoch>}`. `total_input_tokens` is the tokens in context now (Claude Code 2.1.132+), `used_percentage` is Claude Code's own (since 2.1.336 it counts against the auto-compact window, not `context_window_size`), `compact_at` the token count where auto-compact fires (same rules as the `│` marker; `null` when compaction is off), and any value Claude Code didn't send is `null`. The file is written through a temp file and a rename, only when a value changes (`at` is the time of that change), and swept after 7 days untouched. The bar's output is the same with it on or off.
 - **Narrow terminals**: with `enable_truncation=true` (default) low-priority segments drop tier by tier (update notice first, directory and branch last), after `dir_style=auto` has already collapsed the path to its basename.
 - **Groups**: `use_groups=true` brackets related segments: `[model + context]` `[usage bars]` `[git stats]` `[duration + cost]`.
 - **Trust level**: the config is sourced as bash, so treat it like your `.bashrc` and only put your own settings in it. (`show_usage_weekly` still works as an alias for `show_usage_7d`.)
@@ -633,7 +633,7 @@ claude-code-status-bar/
 ├── .github/workflows/
 │   ├── shellcheck.yml            # lint (pushes to main, PRs)
 │   └── tests.yml                 # BATS suite on Linux, macOS, Windows (MSYS2)
-├── tests/                        # 333 BATS tests across 27 files
+├── tests/                        # 341 BATS tests across 27 files
 └── CLAUDE.md                     # project guide for working on this repo with Claude Code
 ```
 
@@ -664,6 +664,7 @@ See [`tests/README.md`](tests/README.md) for layout details.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md). Recent highlights:
 
+- **2.31.1**: the context bar counts right again. Since Claude Code 2.1.336 it could say `27% of 1M` where it was 27% of 400k, with the compact line in the wrong place and, for many, no warning before a compact.
 - **2.31.0**: while Claude runs a usage promotion, the bar shows it with the time left, for example `2x usage (9d4h)`, and hides it when it ends. With your own `line1`/`line2`/`line3`, add the `usage_promo` token (#81, thanks @ArtMin96).
 - **2.30.1**: the bar no longer keeps a processor core busy in a project with many changed files (worst on macOS), a slow git no longer piles up background jobs, and each render and activity update does less work (#77, thanks @ArtMin96).
 - **2.30.0**: security update. The git settings that come with a project can't start a program through the bar or have it read files outside the project, as far as we know (see [Security](#security) for what is left). Repos with their own `[filter]` or `[include]` section no longer show the dirty count. The Windows installer keeps accented letters in `settings.json`, and both installers make a backup before they change it.

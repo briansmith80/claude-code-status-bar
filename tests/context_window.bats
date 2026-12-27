@@ -167,3 +167,92 @@ SHIM
   run_statusline '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65,"context_window_size":200000}}'
   assert_plain_contains "▲"
 }
+
+# ── What the percentage counts against (Claude Code 2.1.336+) ──
+# used_percentage counts against the auto-compact window there, while
+# context_window_size stays the model's own. $1 version, $2 percent, $3 tokens.
+counted_json() {
+  echo '{"version":"'"$1"'","cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":'"$2"',"context_window_size":1000000,"total_input_tokens":'"$3"'}}'
+}
+
+@test "a smaller auto-compact window is worked out from the tokens, with no setting" {
+  local pct tok
+  while read -r pct tok; do
+    run_statusline "$(counted_json 2.1.358 "$pct" "$tok")"
+    assert_plain_contains " ${pct}% of 400k"
+  done <<'CASES'
+1 3000
+2 9000
+3 10300
+5 20000
+6 22000
+27 107000
+68 271000
+92 367000
+CASES
+  run_statusline "$(counted_json 2.1.358 29 100000)"
+  assert_plain_contains "29% of 350k"
+}
+
+@test "older Claude Code gets no worked-out size, whatever its token count says" {
+  local version
+  # Before 2.1.132 the token count was the whole session's: it fits no window.
+  for version in '"version":"2.1.120",' '"version":"2.1.335",' ''; do
+    run_statusline '{'"$version"'"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":50,"context_window_size":200000,"total_input_tokens":20000}}'
+    assert_plain_contains "50% of 200k"
+    assert_plain_not_contains "▲"
+  done
+}
+
+@test "with a smaller window the marker is ahead of the fill and the warning comes in time" {
+  write_conf "bar_width=20"
+  run_statusline "$(counted_json 2.1.358 68 271000)"
+  assert_plain_contains "█████████████░░░░░│░ 68%"
+  assert_plain_not_contains "▲"
+  run_statusline "$(counted_json 2.1.358 87 346900)"
+  assert_plain_not_contains "▲"
+  run_statusline "$(counted_json 2.1.358 87 347000)"
+  assert_plain_contains "▲"
+}
+
+@test "a percentage of the whole window still reads as the whole window" {
+  local version
+  for version in 2.1.300 2.1.358; do
+    run_statusline "$(counted_json "$version" 11 107000)"
+    assert_plain_contains "11% of 1M"
+    assert_plain_not_contains "▲"
+  done
+}
+
+@test "a window from the settings counts only when it fits the numbers" {
+  printf '{\n  "autoCompactWindow": 320000\n}\n' > "${TEST_HOME}/.claude/settings.json"
+  run_statusline "$(counted_json 2.1.358 8 25000)"
+  assert_plain_contains "8% of 320k"
+  # Another model's setting, found first.
+  run_statusline "$(counted_json 2.1.358 27 107000)"
+  assert_plain_contains "27% of 400k"
+  # This model has no smaller window: no warning at another model's point.
+  run_statusline "$(counted_json 2.1.358 30 300000)"
+  assert_plain_contains "30% of 1M"
+  assert_plain_not_contains "▲"
+  # Early on many sizes fit the numbers: the whole window goes first.
+  run_statusline "$(counted_json 2.1.358 2 17000)"
+  assert_plain_contains " 2% of 1M"
+  # Older Claude Code never counted that way, and compacts at the setting.
+  run_statusline "$(counted_json 2.1.335 30 300000)"
+  assert_plain_contains "▲"
+  assert_plain_contains "30% of 1M"
+}
+
+@test "past the compact window it stays at the size from the settings" {
+  printf '{\n  "autoCompactWindow": 320000\n}\n' > "${TEST_HOME}/.claude/settings.json"
+  run_statusline "$(counted_json 2.1.358 100 341000)"
+  assert_plain_contains "▲"
+  assert_plain_contains "100% of 320k"
+}
+
+@test "with compaction off a smaller window gets no marker" {
+  run_statusline_env "$(counted_json 2.1.358 27 107000)" "DISABLE_AUTO_COMPACT=1"
+  assert_plain_contains "27% of 400k"
+  assert_plain_not_contains "│"
+}
