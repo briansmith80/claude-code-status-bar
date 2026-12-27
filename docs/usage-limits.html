@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to see your Claude Code usage limits in the status line</title>
+<meta name="description" content="Three ways to see your 5-hour and weekly Claude Code limits: the /usage command, a ten-line status line script, or a ready-made status line that warns you early.">
+<link rel="canonical" href="https://briansmith80.github.io/claude-code-status-bar/usage-limits.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233fb950'/%3E%3Cstop offset='0.6' stop-color='%23f0883e'/%3E%3Cstop offset='1' stop-color='%23f85149'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='16' height='16' rx='4' fill='url(%23g)'/%3E%3C/svg%3E">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to see your Claude Code usage limits in the status line">
+<meta property="og:description" content="Three ways to see your 5-hour and weekly Claude Code limits: the /usage command, a ten-line status line script, or a ready-made status line that warns you early.">
+<meta property="og:url" content="https://briansmith80.github.io/claude-code-status-bar/usage-limits.html">
+<meta property="og:image" content="https://briansmith80.github.io/claude-code-status-bar/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/guide.css">
+</head>
+<body>
+<header class="top"><div>
+  <a class="brand" href="./"><i></i>claude-code-status-bar</a>
+  <a href="https://github.com/briansmith80/claude-code-status-bar">GitHub</a>
+</div></header>
+<main>
+<h1>How to see your Claude Code usage limits</h1>
+<p class="lead">For a quick look, type <code>/usage</code> in Claude Code. To keep your 5-hour and weekly limits on screen all the time, put them in the status line, the row under the prompt. You can write a small script for that or install a ready-made one.</p>
+
+<h2>Check once with /usage</h2>
+<p>Type this at the prompt. It works while Claude is still answering.</p>
+<pre>/usage</pre>
+<p>You get your plan limits and what has been counting against them. The catch is that you have to remember to look.</p>
+
+<h2>Keep them on screen with your own script</h2>
+<p>Claude Code runs a command of your choice and shows whatever it prints. Each time, it sends that command your session details, and on a Pro, Max or Ultra plan those include both limits.</p>
+<p>The quickest route is to ask for it:</p>
+<pre class="w">/statusline show my 5-hour and weekly usage limits as percentages</pre>
+<p>Claude Code writes the script and switches it on. If you would rather do it by hand, save this as <code>~/.claude/usage.sh</code>. It needs <code>jq</code>.</p>
+<pre>#!/bin/bash
+input=$(cat)
+pick() { jq -r "$1 // empty" &lt;&lt;&lt; "$input"; }
+
+five=$(pick '.rate_limits.five_hour.used_percentage')
+week=$(pick '.rate_limits.seven_day.used_percentage')
+
+out=""
+if [ -n "$five" ]; then out="5h ${five%.*}%"; fi
+if [ -n "$week" ]; then out="${out:+$out  }week ${week%.*}%"; fi
+echo "${out:-no limits yet}"</pre>
+<p>Make it runnable with <code>chmod +x ~/.claude/usage.sh</code>, then add this to <code>~/.claude/settings.json</code>:</p>
+<pre>{
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/usage.sh"
+  }
+}</pre>
+<p>After Claude's next reply you will see something like <code>5h 37%  week 72%</code>.</p>
+
+<h2>Use a ready-made status line</h2>
+<p>A percentage on its own doesn't tell you much. 60% used is fine with half an hour to go and a problem with four hours to go. <a href="./">claude-code-status-bar</a> adds the part that is missing:</p>
+<pre><span class="l">5hr (2h20m)</span> <span class="g">███</span><span class="e">░░</span><span class="m">│</span><span class="e">░░░░</span> <span class="l">37%</span>  <span class="l">wk (</span><span class="o">▲1d11h</span><span class="l">)</span> <span class="g">███</span><span class="o">██</span><span class="m">│</span><span class="o">█</span><span class="e">░░░</span> <span class="l">72%</span></pre>
+<ul>
+  <li>The pink <code>│</code> marks an even pace. The 5-hour bar stops short of it, so there is room to spare. The weekly bar has gone past it.</li>
+  <li>The time in brackets is normally how long until that limit resets, here 2 hours 20 minutes.</li>
+  <li>If you are on course to run out before the reset, it turns into a warning. <code>▲1d11h</code> means the weekly limit will be used up in about a day and a half at this rate.</li>
+</ul>
+<p>It also shows how full the context is, git state and cost. It is free, open source and written in bash, so there is no <code>jq</code> to install.</p>
+<p>macOS, Linux or Git Bash:</p>
+<pre class="w">curl -fsSL https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main/install.sh | bash</pre>
+<p>Windows PowerShell:</p>
+<pre class="w">irm https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main/install.ps1 | iex</pre>
+<p><a class="go" href="./#configure">Try it in the browser</a> <a href="https://github.com/briansmith80/claude-code-status-bar">Read the code on GitHub</a></p>
+
+<h2>If the limits don't show</h2>
+<ul>
+  <li><strong>You have just started the session.</strong> Claude Code sends the limits after the first reply, so ask it something first.</li>
+  <li><strong>You use an API key.</strong> Claude Code sends the 5-hour and weekly limits to the status line on Pro, Max and Ultra plans. With an API key there is nothing to show.</li>
+  <li><strong>Only one of them shows.</strong> Either limit can be missing on its own. A script should cope with that, as the one above does.</li>
+  <li><strong>The number looks old.</strong> It changes when Claude replies, so it can sit still while you are away or working in another session.</li>
+</ul>
+<p class="small">Checked against the <a href="https://code.claude.com/docs/en/statusline">official status line docs</a> on 27 December 2026.</p>
+</main>
+<footer class="foot"><div>
+  <a href="./">Home</a>
+  <a href="usage-limits.html">See your usage limits</a>
+  <a href="stuck-git-processes.html">416 stuck git programs</a>
+  <a href="https://github.com/briansmith80/claude-code-status-bar">GitHub</a>
+</div></footer>
+</body>
+</html>

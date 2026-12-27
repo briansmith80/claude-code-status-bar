@@ -273,3 +273,6 @@ Write-Host '  The agent panel rows (status, elapsed, tokens and tok/s for each s
 Write-Host '  are a Claude Code mod now. To add them, run in Claude Code 2.1.326 or later:'
 Write-Host '    /plugin marketplace add briansmith80/claude-code-status-bar'
 Write-Host '    /plugin install status-bar-agent-rows@claude-code-status-bar'
+Write-Host ''
+Write-Host '  If it helps you, a star on GitHub helps other people find it:'
+Write-Host '    https://github.com/briansmith80/claude-code-status-bar'

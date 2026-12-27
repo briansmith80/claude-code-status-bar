@@ -1,0 +1,41 @@
+/* Shared by the article pages (usage-limits.html, stuck-git-processes.html).
+   Same colours as index.html, set for reading. */
+:root {
+  --bg: #0d1117; --surface: #161b22; --code: #010409; --border: #30363d;
+  --text: #c9d1d9; --strong: #f0f6fc; --muted: #8b949e; --accent: #d97757; --accent2: #f0883e;
+  --link: #58a6ff; --green: #3fb950; --marker: #ff00af; --label: #d29922; --empty: #6e7681;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+a { color: var(--link); text-underline-offset: 3px; }
+.top { border-bottom: 1px solid var(--border); }
+.top div, main, .foot div { max-width: 740px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+.top div { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; justify-content: space-between; padding-top: 14px; padding-bottom: 14px; font-size: 15px; }
+.top a { color: var(--text); text-decoration: none; }
+.top a:hover { text-decoration: underline; }
+.brand { font-weight: 700; display: inline-flex; align-items: center; gap: 9px; }
+.brand i { width: 11px; height: 11px; border-radius: 3px; background: linear-gradient(135deg, #3fb950, #f0883e, #f85149); }
+main { padding-top: 52px; padding-bottom: 64px; }
+h1 { color: var(--strong); font-size: clamp(30px, 6vw, 42px); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 18px; text-wrap: balance; }
+h2 { color: var(--strong); font-size: 24px; line-height: 1.3; letter-spacing: -.01em; margin: 48px 0 10px; text-wrap: balance; }
+p, ul, ol { margin: 0 0 18px; }
+li { margin-bottom: 8px; }
+strong { color: var(--strong); }
+.lead { font-size: 20px; line-height: 1.6; }
+.small { color: var(--muted); font-size: 15px; }
+code, pre { font-family: var(--mono); }
+p code, li code, td code { font-size: .88em; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; }
+pre { margin: 0 0 18px; padding: 16px 18px; overflow-x: auto; background: var(--code); border: 1px solid var(--border); border-radius: 10px; font-size: 14px; line-height: 1.6; color: #e6edf3; }
+pre.w { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre .l { color: var(--label); } pre .g { color: var(--green); } pre .o { color: var(--accent2); } pre .e { color: var(--empty); } pre .m { color: var(--marker); }
+.scroll { overflow-x: auto; margin: 0 0 18px; }
+table { border-collapse: collapse; width: 100%; font-size: 16px; }
+th, td { text-align: left; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--strong); font-weight: 600; }
+.go { display: inline-block; background: var(--accent); color: #1b0f0a; font-weight: 600; text-decoration: none; padding: 11px 20px; border-radius: 10px; margin: 6px 14px 6px 0; }
+.go:hover { background: var(--accent2); }
+.foot { border-top: 1px solid var(--border); color: var(--muted); font-size: 15px; }
+.foot div { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 26px; padding-bottom: 36px; }
+.foot a { color: var(--muted); }

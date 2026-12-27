@@ -18,7 +18,7 @@
 
 ---
 
-Claude Code warns you about your rate limit and your full context window only once it's already too late to act gracefully. This status bar keeps those numbers, plus your git state, session cost, and what Claude is doing right now, under every response:
+Claude Code warns you about your rate limit and your full context window only once it's already too late to act gracefully. This Claude Code status line keeps those numbers, plus your git state, session cost, and what Claude is doing right now, under every response:
 
 <div align="center">
 
@@ -62,6 +62,8 @@ irm https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main/i
 ```
 
 **The status bar appears after the next Claude Code response** (not immediately). It needs only `bash` and `curl`, both already required by Claude Code on every OS; `git` and `Node.js` are optional and just light up extra segments. Re-running either installer is always safe, and it's also how you update.
+
+**If it helps you, please give it a ⭐.** Stars are how other people find it.
 
 **Pick a theme** (optional): set `colour_theme` in `~/.claude/statusline.conf` or run `/claude-code-status-bar:configure`, and preview all eight with `bash ~/.claude/statusline-command.sh --demo`.
 
@@ -225,6 +227,8 @@ The spinner advances each time the bar re-renders, so it animates faster with a 
 </details>
 
 ## Usage limits & pacing
+
+New to this? [How to see your Claude Code usage limits](https://briansmith80.github.io/claude-code-status-bar/usage-limits.html) covers the built-in ways too.
 
 The bar shows your Anthropic usage limits as colour-coded progress bars with reset labels:
 
@@ -627,7 +631,7 @@ claude-code-status-bar/
 ├── .github/workflows/
 │   ├── shellcheck.yml            # lint (pushes to main, PRs)
 │   └── tests.yml                 # BATS suite on Linux, macOS, Windows (MSYS2)
-├── tests/                        # 233 BATS tests across 20 files
+├── tests/                        # 333 BATS tests across 27 files
 └── CLAUDE.md                     # project guide for working on this repo with Claude Code
 ```
 

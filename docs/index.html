@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>claude-code-status-bar: a configurable status bar for Claude Code</title>
-<meta name="description" content="Quota burn, context fill, git state, live activity, and session cost under every Claude Code response. Pure bash, no jq, one-line install, eight colour themes.">
+<title>Claude Code status line with usage limits, context and cost | claude-code-status-bar</title>
+<meta name="description" content="A status line for Claude Code that keeps your 5-hour and weekly usage limits, context window, git state, live activity and session cost on screen. Pure bash, one-line install, eight themes.">
 <link rel="canonical" href="https://briansmith80.github.io/claude-code-status-bar/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233fb950'/%3E%3Cstop offset='0.6' stop-color='%23f0883e'/%3E%3Cstop offset='1' stop-color='%23f85149'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='16' height='16' rx='4' fill='url(%23g)'/%3E%3C/svg%3E">
 <meta property="og:type" content="website">
@@ -606,6 +606,7 @@
       <h2>Frequently asked</h2>
       <p class="sub">The short version: it is fast, it never blocks the bar, and it leaves your config alone.</p>
       <div class="faq">
+        <details><summary>How do I see my Claude Code usage limits?</summary><p>Type <code>/usage</code> for a quick look, or put them in the status line to keep them on screen. <a href="usage-limits.html">This guide</a> shows both, with or without this bar.</p></details>
         <details><summary>Does it slow Claude Code down?</summary><p>No. Around 285ms per render on Windows under MSYS bash and well under 100ms on macOS and Linux, and every network call runs in the background so the bar only reads caches.</p></details>
         <details><summary>Do I need jq or Node.js?</summary><p>No jq, ever. Node.js is needed only for the optional activity line and subagent panel; without it, everything else works.</p></details>
         <details><summary>Will an update overwrite my config?</summary><p>No. <code>statusline.conf</code> is never overwritten by updates.</p></details>
@@ -626,7 +627,8 @@
         <a class="btn primary" href="#install">Other install options</a>
         <a class="btn ghost" href="https://github.com/briansmith80/claude-code-status-bar">View on GitHub</a>
       </div>
-      <p class="note">Pure bash, eight truecolour themes, 233 tests across three platforms, and it never blocks the bar.</p>
+      <p class="note">Pure bash, eight truecolour themes, 333 tests across three platforms, and it never blocks the bar.</p>
+      <p class="note">Already using it? <a href="https://github.com/briansmith80/claude-code-status-bar">Give it a star on GitHub</a>. Stars are how other people find it.</p>
     </div>
   </section>
 </main>
@@ -635,6 +637,8 @@
   <div class="wrap">
     <span>MIT licensed &#183; built for <a href="https://code.claude.com">Claude Code</a></span>
     <span>
+      <a href="usage-limits.html">See your usage limits</a> &#183;
+      <a href="stuck-git-processes.html">416 stuck git programs</a> &#183;
       <a href="https://github.com/briansmith80/claude-code-status-bar">GitHub</a> &#183;
       <a href="https://github.com/briansmith80/claude-code-status-bar#readme">README</a> &#183;
       <a href="https://github.com/briansmith80/claude-code-status-bar/blob/main/CHANGELOG.md">Changelog</a> &#183;

@@ -354,3 +354,6 @@ echo "  The agent panel rows (status, elapsed, tokens and tok/s for each subagen
 echo "  are a Claude Code mod now. To add them, run in Claude Code 2.1.326 or later:"
 echo "    /plugin marketplace add briansmith80/claude-code-status-bar"
 echo "    /plugin install status-bar-agent-rows@claude-code-status-bar"
+echo ""
+echo "  If it helps you, a star on GitHub helps other people find it:"
+echo "    https://github.com/briansmith80/claude-code-status-bar"

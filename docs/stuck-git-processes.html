@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My status bar left 416 stuck git programs on my PC</title>
+<meta name="description" content="Why a Claude Code status line on Windows can leave git.exe, curl.exe and node.exe stuck in memory for good, how I tested it, and how to avoid it in your own script.">
+<link rel="canonical" href="https://briansmith80.github.io/claude-code-status-bar/stuck-git-processes.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233fb950'/%3E%3Cstop offset='0.6' stop-color='%23f0883e'/%3E%3Cstop offset='1' stop-color='%23f85149'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='16' height='16' rx='4' fill='url(%23g)'/%3E%3C/svg%3E">
+<meta property="og:type" content="article">
+<meta property="og:title" content="My status bar left 416 stuck git programs on my PC">
+<meta property="og:description" content="Why a Claude Code status line on Windows can leave git.exe, curl.exe and node.exe stuck in memory for good, how I tested it, and how to avoid it in your own script.">
+<meta property="og:url" content="https://briansmith80.github.io/claude-code-status-bar/stuck-git-processes.html">
+<meta property="og:image" content="https://briansmith80.github.io/claude-code-status-bar/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/guide.css">
+</head>
+<body>
+<header class="top"><div>
+  <a class="brand" href="./"><i></i>claude-code-status-bar</a>
+  <a href="https://github.com/briansmith80/claude-code-status-bar">GitHub</a>
+</div></header>
+<main>
+<h1>My status bar left 416 stuck git programs on my PC</h1>
+<p class="lead">In November 2026 my Windows PC had 416 copies of <code>git.exe</code> open, using about 2.5 GB of memory. None of them were doing anything. I traced it to my own Claude Code status line.</p>
+<p>If you run a status line on Windows that calls git, curl or node, yours may be able to do the same.</p>
+
+<h2>What they looked like</h2>
+<p>Each one had a single thread, had used no processor time at all, and was suspended. The program that started it was gone. They had never run and they were never going to finish.</p>
+<p>I cleared them out. Within hours there were 29 more, along with 18 stuck copies of <code>curl.exe</code> and 12 of <code>node.exe</code>, which held about 83 MB each.</p>
+
+<h2>Why it happens</h2>
+<p>It takes two ordinary things at the same moment.</p>
+<ol>
+  <li><strong>Claude Code cancels a status line that is still running when the next one is due.</strong> On Windows it does that with <code>taskkill /T /F</code>, which tries to end the script and everything the script started. I checked this in version 2.1.301.</li>
+  <li><strong>Git Bash starts a Windows program in two steps.</strong> It creates the program suspended, then wakes it a moment later.</li>
+</ol>
+<p>If the cancel lands between those two steps, the bash that was going to wake <code>git.exe</code> is dead, but the new <code>git.exe</code> can be left behind. It stays suspended for good.</p>
+<p>The gap is tiny. But I had about eight sessions open, each redrawing every three seconds, and each redraw ran git twice. A busy PC makes a redraw slower, a slow redraw is more likely to be cancelled, and every stuck program makes the PC busier.</p>
+
+<h2>Testing it</h2>
+<p>A test script ran the status line the way Claude Code does and cancelled it at a random moment, 400 times.</p>
+<div class="scroll"><table>
+  <tr><th>What was cancelled</th><th>Stuck programs left</th></tr>
+  <tr><td>Old version, whole tree ended, as Claude Code does</td><td>3</td></tr>
+  <tr><td>Old version, only bash ended</td><td>0</td></tr>
+  <tr><td>New version, whole tree ended</td><td>0</td></tr>
+</table></div>
+<p>Those are small numbers, so a clean run of 400 could still be luck. The better sign came from real use: an hour with 20 sessions open on the new version left nothing stuck.</p>
+<p>Three in 400 cancels also sounds harmless. But eight sessions redrawing every three seconds make about 9,600 redraws an hour, and on a busy PC most of mine were being cancelled.</p>
+
+<h2>The fix</h2>
+<p>Git no longer runs inside the redraw. The status line prints what it already knows from a small file. If that file is old, it starts a background job to refresh it, in a way the cancel can't reach:</p>
+<pre>( refresh_git &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp; )</pre>
+<p>The outer brackets matter. They start a second shell, which starts the job and leaves straight away. When Claude Code ends "the script and everything it started", the job no longer has a living link back to the script, so it isn't in the list.</p>
+<p>If you copy this, let only one refresh run at a time. Mine takes a lock first. Without one, a slow git means every redraw starts another copy. The first redraw in a new folder has no file to read yet, so that one waits up to two seconds for the background job.</p>
+<p>Two smaller changes helped as well. One git result is now shared by every session in the same folder, and a download that fails waits 30 seconds before it tries again. In the built-in benchmark, a redraw went from about 660 ms to 280 ms on the same PC.</p>
+
+<h2>Check your own PC</h2>
+<p>This PowerShell command counts the copies of git, curl and node that are completely suspended. It only looks, it doesn't close anything:</p>
+<pre>Get-Process git, curl, node -ErrorAction SilentlyContinue |
+  Where-Object {
+    $t = @($_.Threads)
+    $t.Count -gt 0 -and -not ($t | Where-Object {
+      $_.ThreadState -ne 'Wait' -or $_.WaitReason -ne 'Suspended' })
+  } | Group-Object Name | Select-Object Name, Count</pre>
+<p>If it prints nothing, you have none. A number that keeps climbing is the sign to look for. If you write your own status line, keep git out of the redraw, and never make the redraw wait for the network.</p>
+
+<h2>Where this came from</h2>
+<p>The status line is <a href="./">claude-code-status-bar</a>, a free one written in bash that shows your usage limits, context and git state. The fix went out in version 2.25.0, and 2.27.0 moved the last git call out of the redraw. The <a href="https://github.com/briansmith80/claude-code-status-bar/blob/main/docs/performance-audit-2026-11.md">full report</a> has every measurement.</p>
+<p class="small">I tracked this down with help from Claude, and wrote this page with it too.</p>
+</main>
+<footer class="foot"><div>
+  <a href="./">Home</a>
+  <a href="usage-limits.html">See your usage limits</a>
+  <a href="stuck-git-processes.html">416 stuck git programs</a>
+  <a href="https://github.com/briansmith80/claude-code-status-bar">GitHub</a>
+</div></footer>
+</body>
+</html>
