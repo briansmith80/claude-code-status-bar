@@ -14,6 +14,8 @@
 
 [![Live interactive demo](https://img.shields.io/badge/%F0%9F%8C%90%20Live%20interactive%20demo-d97757?style=for-the-badge)](https://briansmith80.github.io/claude-code-status-bar/)
 
+<sub>Independent open-source project. Not made, endorsed or supported by Anthropic. Claude and Claude Code are trademarks of Anthropic.</sub>
+
 </div>
 
 ---
