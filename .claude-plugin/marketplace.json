@@ -21,6 +21,14 @@
       "homepage": "https://github.com/briansmith80/claude-code-status-bar",
       "license": "MIT",
       "keywords": ["statusline", "subagent", "agents", "mod", "tokens"]
+    },
+    {
+      "name": "status-bar-moving-bars",
+      "source": "./mods/moving-bars",
+      "description": "Moving bars above the message box: your context window, 5-hour limit and weekly limit, filling smoothly, with a pulse when you are going too fast or the chat is about to be compacted. In the terminal and the desktop app, and as still bars in VS Code.",
+      "homepage": "https://github.com/briansmith80/claude-code-status-bar",
+      "license": "MIT",
+      "keywords": ["usage", "context-window", "rate-limit", "auto-compact", "pacing", "progress-bar", "animation", "mod"]
     }
   ]
 }

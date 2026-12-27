@@ -1,13 +1,9 @@
 import type { ClientModule } from 'claude-code'
 
-import { begin, step } from './motion'
+import { begin, keepUp, step } from './motion'
 import type { Drawn, Life, Props } from './motion'
 import { MARKER } from './smooth'
 
-/** About sixteen a second. Fewer, or fewer colours, made no difference to the load that could be measured. */
-const FRAME_MS = 60
-/** At rest only the countdown can change, so there is one look a second and no other timer. */
-const REST_MS = 1000
 /** Beside the surface, as the state in it is only what was drawn last. */
 const lives = new WeakMap<object, Life>()
 
@@ -18,23 +14,16 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
     const life = begin(props, Date.now())
     let last = ''
     lives.set(surface, life)
-    let stopFast: (() => void) | undefined
-    const look = (): void => {
+    const look = (): boolean => {
       // It only moves for someone who looks, and who didn't ask for less motion.
       const isStill = life.props.isStill || surface.isMotionReduced || !surface.isWindowFocused
       const { drawn, isMoving } = step(life, surface.columns || life.props.columns, isStill, Date.now())
-      if (isMoving) stopFast ??= surface.every(FRAME_MS, look)
-      else {
-        stopFast?.()
-        stopFast = undefined
-      }
       const key = JSON.stringify(drawn)
-      if (key === last) return
+      if (key !== last) surface.setState(drawn)
       last = key
-      surface.setState(drawn)
+      return isMoving
     }
-    surface.every(REST_MS, look)
-    stopFast = surface.every(FRAME_MS, look)
+    keepUp((ms, fn) => surface.every(ms, fn), look)
   } else known.props = props
 
   const { runs, boxes } = surface.state ?? { runs: [], boxes: [] }

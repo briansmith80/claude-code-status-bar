@@ -18,11 +18,15 @@ export const limitsFrom = (all: readonly SessionRateLimit[], at: number): Limit[
     return found && Number.isFinite(found.percentUsed) && Number.isFinite(resetAt) ? [{ kind, used: Math.max(0, Math.min(100, found.percentUsed)), resetAt, at }] : []
   })
 
-/** The later one of two readings. `at` is 0 where nobody knows how old it is: usage only goes up in a window, so then the higher one is later. */
+/**
+ * The later one of two readings. `at` is 0 where nobody knows how old it is. Then the window that ends later is the later one,
+ * and in the same window the higher number, as usage only goes up. A login to another account can move a reset back, so
+ * nothing but the time counts when it is known.
+ */
 function later(a: Limit, b: Limit): Limit {
+  if (a.at > 0 && b.at > 0) return b.at > a.at ? b : a
   if (Math.abs(a.resetAt - b.resetAt) >= SAME_MS) return a.resetAt > b.resetAt ? a : b
-  if (a.at === 0 || b.at === 0) return b.used > a.used ? b : a
-  return b.at > a.at ? b : a
+  return b.used > a.used ? b : a
 }
 
 /** Both together, one of each kind, without what is over by now. */

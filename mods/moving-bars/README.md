@@ -36,7 +36,7 @@ show_usage_7d=false
 | VS Code panel | Still bars, kept up to date |
 | Desktop Chat and Cowork tabs, claude.ai, phones | Nothing: mods can't draw there |
 
-All three fit from 76 columns. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
+All three fit in a terminal of 80 columns. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
 
 ## Commands
 

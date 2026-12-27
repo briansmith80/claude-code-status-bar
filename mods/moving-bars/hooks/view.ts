@@ -33,7 +33,8 @@ export type View = {
 
 /** What stands beside a bar next to its name: a blank, then ` 100%` and ` ▲ 14h20m`. */
 const WORDS = 15
-export const GAP = 3
+/** Two, so that all three fit in a terminal of 80 columns, where Claude Code leaves 75. */
+export const GAP = 2
 const LEAST = 6
 /** What stays when there is no room for all. */
 const FIRST: readonly Gauge['kind'][] = ['five_hour', 'context', 'seven_day']

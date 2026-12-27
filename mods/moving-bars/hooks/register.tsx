@@ -51,36 +51,60 @@ async function readDress($: EngineInterface): Promise<Dress> {
 const WATCH_MS = 3000
 let watching: ReturnType<EngineInterface['clock']['every']> | undefined
 /**
- * Where Claude Code compacts by itself. It knows best, with every setting and variable that counts, but adds up the whole
- * context to tell. So it is asked now and then, and when the window is another one.
+ * Where Claude Code compacts by itself, and the window it counts against. It knows best, with every setting and variable that
+ * counts, but adds up the whole context to tell. So it is asked for another model, or now and then when the context grew.
  */
 const COMPACT_MS = 5 * 60_000
-let compacts: { model: number; until: number; window: number; at: number | null } | undefined
+/** When it couldn't say. */
+const RETRY_MS = 30_000
+let compacts: { model: number; tokens: number | null; window: number; at: number | null } | undefined
+let askFrom = 0
 
-async function weigh($: EngineInterface): Promise<void> {
+async function weighOnce($: EngineInterface): Promise<void> {
   if ((await modeNow($)) === 'off') return
   const now = await $.clock.now()
-  let seen = compacts !== undefined && now < compacts.until ? (await $.session.usage()).context : undefined
-  if (seen === undefined || seen.window !== compacts?.model) {
-    seen = (await $.session.usage({ breakdown: 'summary' })).context
-    compacts = { model: seen.window, until: now + COMPACT_MS, window: seen.breakdown?.rawMaxTokens || seen.window, at: seen.breakdown?.autoCompactThreshold ?? null }
+  const { tokens = null, window: model } = (await $.session.usage()).context
+  if ((compacts !== undefined && compacts.model !== model) || (now >= askFrom && compacts?.tokens !== tokens)) {
+    askFrom = now + RETRY_MS
+    const all = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
+    if (all !== undefined) {
+      compacts = { model, tokens, window: all.rawMaxTokens, at: all.autoCompactThreshold ?? null }
+      askFrom = now + COMPACT_MS
+    } else if (compacts?.model !== model) compacts = undefined
   }
-  const { window, at } = compacts!
+  const { window, at } = compacts ?? { window: model, at: null }
   if (!(window > 0)) return
-  const heard: Context = { kind: 'context', tokens: seen.tokens ?? null, window, compactAt: at }
+  const heard: Context = { kind: 'context', tokens, window, compactAt: at }
   if (JSON.stringify(heard) !== JSON.stringify(await read($, context))) await update($, context, () => heard)
+}
+
+let weighing: Promise<void> | undefined
+let isAskedAgain = false
+/** One at a time. Asked again meanwhile, it looks once more, as the number may be older than that. */
+function weigh($: EngineInterface): void {
+  isAskedAgain = weighing !== undefined
+  weighing ??= (async () => {
+    do {
+      isAskedAgain = false
+      await weighOnce($).catch(() => undefined)
+    } while (isAskedAgain)
+    weighing = undefined
+  })()
 }
 
 // ---- The limits ----
 
 type Timer = ReturnType<EngineInterface['clock']['after']>
 let atReset: Timer | undefined
+/** What is measured before the first turn may be what the last session knew, so nobody knows how old it is. */
+let hasWorked = false
 /** Adds what was heard to what is known, and drops each limit once its window is over: the old number is wrong then. */
 async function hear($: EngineInterface, heard: readonly Limit[]): Promise<Limit[]> {
   const now = await $.clock.now()
   const known = await read($, limits)
-  const all = joined(known, heard, now)
-  if (!isSame(all, known)) await update($, limits, () => all)
+  // Joined again as it is written: another reading may have come in between.
+  if (!isSame(joined(known, heard, now), known)) await update($, limits, before => joined(before, heard, now))
+  const all = await read($, limits)
   atReset?.cancel()
   atReset = all.length === 0 ? undefined : $.clock.after(Math.min(...all.map(({ resetAt }) => resetAt)) - now + 1000, () => void hear($, []).catch(() => undefined))
   return all
@@ -92,13 +116,15 @@ let hasStill = false
 /** Once a minute: what other sessions heard since, a still bar's countdown, and a context that was cleared or compacted. */
 async function lookRound($: EngineInterface): Promise<void> {
   if (hasStill) await update($, minute, n => n + 1)
-  await weigh($).catch(() => undefined)
+  weigh($)
   // With an API key there are no limits, and another session's are not this one's.
   if ((await read($, limits)).length > 0) await hear($, shared(await $.store.get('limits')))
 }
 
 /** All there is to know, when nothing is known yet. */
 async function takeStock($: EngineInterface): Promise<void> {
+  const kept = await modeNow($)
+  await update($, mode, picked => picked ?? kept)
   const { rateLimits } = await $.session.usage()
   // How old these are is not said: they may be from before a reload.
   await hear($, limitsFrom(rateLimits, 0))
@@ -136,20 +162,21 @@ export const register: Register = on => {
   // Raised again after a reload in the middle of a turn.
   on('session.state', ($, e, next) => {
     watching?.cancel()
-    watching = e.status === 'idle' ? undefined : $.clock.every(WATCH_MS, () => void weigh($).catch(() => undefined))
-    void weigh($).catch(() => undefined)
+    watching = e.status === 'busy' ? $.clock.every(WATCH_MS, () => weigh($)) : undefined
+    if (e.status === 'busy') hasWorked = true
+    weigh($)
 
     return next(e)
   })
 
   // Pushed after each turn, and when a window moves a whole point.
   on('session.measure', async ($, e, next) => {
-    if (e.changed.includes('context')) void weigh($).catch(() => undefined)
+    if (e.changed.includes('context')) weigh($)
     if (e.changed.includes('rateLimits')) {
       if (e.rateLimits.length === 0) await update($, limits, () => [])
       else {
         const now = await $.clock.now()
-        const all = await hear($, limitsFrom(e.rateLimits, now))
+        const all = await hear($, limitsFrom(e.rateLimits, hasWorked ? now : 0))
         await $.store
           .get('limits')
           .then(kept => $.store.set('limits', joined(shared(kept), all, now)))
@@ -167,7 +194,7 @@ export const register: Register = on => {
       const [picked, text] = said
       await update($, mode, () => picked)
       await $.store.set('mode', picked).catch(() => undefined)
-      void weigh($).catch(() => undefined)
+      weigh($)
       return { text, isTextDisplayOnly: true }
     }
     if (word !== 'demo') return { text: `Moving bars: ${await modeNow($)}. Type /bars on, still, off or demo.`, isTextDisplayOnly: true }
