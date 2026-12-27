@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Moving bars** (`status-bar-moving-bars`), an optional add-on for Claude Code. Context, 5-hour limit and weekly limit as bars above the message box, which fill smoothly while Claude works and pulse when you go too fast or a compact is close. In the terminal and in the desktop app's Code tab, and as still bars in VS Code. It is a separate install, so nothing changes if you don't want it:
+
+  ```
+  /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+  ```
+
+  Then type `/bars demo`.
+
+### Good to know
+
+- The moving bars hold still in the terminal's classic layout, and nothing shows in the desktop app's Chat and Cowork tabs, where add-ons can't draw.
+- They were tested on Claude Code 2.1.358. We don't know the oldest version they work on.
+
 ## [2.31.1] - 2026-12-27
 
 The context bar counts right again with current Claude Code.

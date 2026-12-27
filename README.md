@@ -39,6 +39,7 @@ Claude Code warns you about your rate limit and your full context window only on
 - **Context**: a colour-coded bar that warns *before* auto-compact, not after.
 - **Live activity**: a second line of running tools, subagents, and todo progress.
 - **Cost**: session cost and burn rate, colour-coded.
+- **[Moving bars](#moving-bars)**: an optional add-on that shows context and usage as smoothly moving bars above the message box, in the desktop app too.
 - **Usage promotions**: when Claude runs one, such as 2x usage, a badge shows it with the time left, then goes away by itself:
 
 <div align="center">
@@ -487,6 +488,32 @@ The script normally runs with no arguments, fed JSON on stdin by Claude Code. Th
 
 </details>
 
+## Moving bars
+
+An optional add-on: your context, 5-hour and weekly limits as bars that move, right above the message box. In the terminal and in the desktop app's Code tab, and as still bars in VS Code.
+
+<div align="center">
+
+<img src="docs/assets/moving-bars-demo.svg" alt="Three bars above the message box: context, 5-hour limit and weekly limit. They fill while Claude works. The context turns red close to the point where Claude Code compacts, then drains; the 5-hour bar turns red when it runs ahead." width="880">
+
+</div>
+
+- **They fill smoothly while Claude works**, and rest when nothing happens.
+- **The upright line** is an even pace on the two limits, and the point where Claude Code compacts on the context.
+- **They pulse when it is time to look**: over an even pace, or within 20k tokens of a compact. The words change to `▲` and what is left.
+
+Install it in Claude Code:
+
+```
+/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+```
+
+In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
+
+Then type `/bars demo` to see it move. `/bars still` stops the motion and `/bars off` hides the bars. It uses your `colour_theme` and works with or without the status bar. More in [its own notes](mods/moving-bars/README.md), with how to hide the same numbers in the status bar.
+
+Claude Code warns about every add-on of this kind that it "may approve or rewrite every tool call", as it can't look inside. This one does neither: it reads your usage and `statusline.conf`, draws the bars, and sends nothing.
+
 ## Subagent status line
 
 While subagents run, Claude Code shows an agent panel below the prompt. The `status-bar-agent-rows` mod restyles those rows to match the status bar and adds live numbers:
@@ -621,6 +648,7 @@ claude-code-status-bar/
 ├── statusline-helper.js          # optional Node.js transcript parser (live activity line)
 ├── statusline-subagent.js        # subagent panel renderer for Claude Code before 2.1.326
 ├── mods/agent-rows/              # the subagent panel rows as a Claude Code mod (status-bar-agent-rows)
+├── mods/moving-bars/             # the moving context and usage bars as a Claude Code mod (status-bar-moving-bars)
 ├── docs/
 │   ├── assets/                   # README images + generators (hero, animated demo, per-theme previews under themes/)
 │   └── enhancement-backlog.md    # backlog, parked ideas, competitive landscape, principles

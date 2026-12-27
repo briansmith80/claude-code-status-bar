@@ -404,6 +404,22 @@
     </div>
   </section>
 
+  <!-- ── Moving bars (optional mod) ── -->
+  <section id="moving-bars" class="reveal">
+    <div class="wrap">
+      <p class="kicker">Optional add-on &#183; Moving bars</p>
+      <h2>Bars that move while Claude works</h2>
+      <p class="sub">Context, 5-hour limit and weekly limit right above the message box. In the terminal and in the desktop app's Code tab, and as still bars in VS Code.</p>
+      <img class="deep-vis" src="assets/moving-bars-demo.svg" loading="lazy" style="aspect-ratio:968/176" alt="Three bars above the message box: context, 5-hour limit and weekly limit. They fill while Claude works. The context turns red close to the point where Claude Code compacts, then drains; the 5-hour bar turns red when it runs ahead.">
+      <ul class="points">
+        <li><b>They fill smoothly</b> while Claude works, and rest when nothing happens.</li>
+        <li><b>The upright line</b> is an even pace on the two limits, and the point where Claude Code compacts on the context.</li>
+        <li><b>They pulse when it is time to look:</b> over an even pace, or within 20k tokens of a compact. The words then say what is left.</li>
+        <li>Install it with <code>/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</code>, then type <code>/bars demo</code>. It works with or without the status bar.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- ── Subagent panel deep dive ── -->
   <section id="subagent" class="reveal">
     <div class="wrap">
