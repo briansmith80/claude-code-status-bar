@@ -105,7 +105,7 @@ async function changes(ui: unknown, frames: number): Promise<number> {
   let last = ''
   let n = 0
   for (let i = 0; i < frames; i += 1) {
-    await (ui as Ui).advance(40)
+    await (ui as Ui).advance(120)
     const now = JSON.stringify(await (ui as { drawn: (o: object) => Promise<unknown> }).drawn({ in: 'pulse' }))
     if (now !== last) n += 1
     last = now
@@ -143,7 +143,7 @@ test('the terminal gets a row of text that goes up to the real number', async ($
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
   const words = async (): Promise<string> => ((await ui.findAll({ type: 'Text', in: 'pulse' } as never)) as { text: string }[]).map(one => one.text).join('')
-  await (ui as never as { advance: (ms: number) => Promise<void> }).advance(80)
+  await (ui as never as { advance: (ms: number) => Promise<void> }).advance(120)
   const first = await words()
   expect(/5h .*%.*wk .*%/.test(first)).toBe(true)
   await ui.unmount()
@@ -154,7 +154,7 @@ test('the desktop app gets boxes, not letters, for the bar', async ($, on) => {
   await $.session.start({ ...start, surface: 'desktop' })
   await clock.settle()
   const ui = await $.ui.mount(band('desktop'))
-  await (ui as never as { advance: (ms: number) => Promise<void> }).advance(80)
+  await (ui as never as { advance: (ms: number) => Promise<void> }).advance(120)
   const tree = JSON.stringify(await ui.drawn({ in: 'pulse' } as never))
   expect(tree.includes('█')).toBe(false)
   // Dracula's own pace marker.
@@ -224,7 +224,7 @@ test('new numbers from a turn show, and are written down for the other sessions'
   const ui = await $.ui.mount(band('terminal'))
   await measure($, windows(Date.now(), 71, 33))
   await clock.settle()
-  await (ui as never as Ui).advance(40)
+  await (ui as never as Ui).advance(120)
   expect(/71% ▲.*33%/.test(await said(ui))).toBe(true)
   await ui.unmount()
 })
@@ -344,7 +344,7 @@ test('the words are right at once, while only the fill moves', async ($, on) => 
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
-  await (ui as never as Ui).advance(40)
+  await (ui as never as Ui).advance(120)
   expect(/ 94% ▲ /.test(await said(ui))).toBe(true)
   await ui.unmount()
 })

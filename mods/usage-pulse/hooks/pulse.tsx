@@ -4,7 +4,8 @@ import { begin, step } from './motion'
 import type { Drawn, Life, Props } from './motion'
 import { MARKER } from './smooth'
 
-const FRAME_MS = 40
+/** About sixteen a second. Fewer, or fewer colours, made no difference to the load that could be measured. */
+const FRAME_MS = 60
 /** At rest only the countdown can change, so there is one look a second and no other timer. */
 const REST_MS = 1000
 /** Beside the surface, as the state in it is only what was drawn last. */
