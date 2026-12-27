@@ -1,0 +1,67 @@
+# status-bar-moving-bars
+
+Three moving bars just above Claude Code's message box: how full the conversation is (`ctx`), your 5-hour limit (`5h`) and your weekly limit (`wk`). They move when there is something to see.
+
+- **They fill smoothly** instead of jumping to a new number. The context goes up while Claude works, not only when it is done.
+- **A shine runs along them** while Claude works.
+- **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
+- **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
+- **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
+
+## Install
+
+In Claude Code:
+
+```
+/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+```
+
+In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
+
+It works with or without the status bar. If you have both, you can hide the same numbers there, in `~/.claude/statusline.conf`:
+
+```
+show_context_bar=false
+show_usage_5h=false
+show_usage_7d=false
+```
+
+## Where it shows
+
+| Where | What you get |
+|---|---|
+| Terminal, fullscreen layout | The moving bars |
+| Terminal, classic layout | The same bars, held still |
+| Desktop app, Code tab | The moving bars, drawn finer |
+| VS Code panel | Still bars, kept up to date |
+| Desktop Chat and Cowork tabs, claude.ai, phones | Nothing: mods can't draw there |
+
+All three fit from 76 columns. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
+
+## Commands
+
+| Type | What happens |
+|---|---|
+| `/bars on` | Shows the bars |
+| `/bars still` | Shows them without the shine and the pulse |
+| `/bars off` | Hides them, also in your next sessions |
+| `/bars demo` | Plays 24 seconds of made-up numbers, in the terminal and the desktop app |
+
+If less motion is asked for on your computer or in Claude Code, the bars hold still by themselves. They also rest while their window is not in front, if your terminal says so.
+
+## Where the numbers come from
+
+From Claude Code itself, so there is no extra login and nothing is sent anywhere. The context counts against your auto-compact window when you set a smaller one, as `/context` does. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`. An open session that has been idle picks up newer limits from your other sessions within a minute.
+
+## What it doesn't do
+
+- Some plans have a weekly limit for one model. The status bar shows that one when it runs out first. This one only knows the weekly limit for all models, so there the two can differ.
+- `usage_label`, `usage_forecast` and `context_warn_threshold` in `statusline.conf` have no effect here.
+
+## Try a copy from disk
+
+```
+claude plugin validate mods/moving-bars
+claude plugin test mods/moving-bars
+claude --plugin-dir mods/moving-bars
+```

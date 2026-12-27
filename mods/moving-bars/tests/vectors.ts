@@ -1,5 +1,5 @@
-// Shared pacing vectors, run against the TypeScript maths here (pacing.test.tsx)
-// and against the bash functions in statusline-command.sh (tests/pacing_mod.bats
+// Shared pacing vectors, run against the TypeScript maths here (bars.test.tsx)
+// and against the bash functions in statusline-command.sh (tests/moving_bars.bats
 // at the repo root parses this file, one case per line). Keep one case per
 // line in exactly this shape.
 //
@@ -15,4 +15,14 @@ export const VECTORS: [number, number, number, number, string | null][] = [
   [90000, 604800, 70, 85, null],
   [200000, 604800, 70, 67, '2d0h'],
   [7200, 18000, 0, 60, null],
+]
+
+// [window, tokens, what the status bar writes after the percent, whether it warns]
+// The compact point is where the status bar puts it: 33000 before the window's end.
+export const CONTEXTS: [number, number, string, boolean][] = [
+  [200000, 146999, 'of 200k', false],
+  [200000, 147000, 'of 200k', true],
+  [1000000, 400000, 'of 1M', false],
+  [1000000, 950000, 'of 1M', true],
+  [1500000, 90000, 'of 1.5M', false],
 ]

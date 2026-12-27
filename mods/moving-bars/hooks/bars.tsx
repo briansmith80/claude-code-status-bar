@@ -11,7 +11,7 @@ const REST_MS = 1000
 /** Beside the surface, as the state in it is only what was drawn last. */
 const lives = new WeakMap<object, Life>()
 
-const Pulse: ClientModule<Props, Drawn> = (props, surface) => {
+const Bars: ClientModule<Props, Drawn> = (props, surface) => {
   const { Box, Text } = surface.elements
   const known = lives.get(surface)
   if (known === undefined) {
@@ -52,22 +52,22 @@ const Pulse: ClientModule<Props, Drawn> = (props, surface) => {
 
   return (
     <Box height={1} width="100%">
-      {boxes.flatMap(({ left, width, slices, marker, name, percent, time, isOver, isHigh }) => [
+      {boxes.flatMap(({ left, track, width, slices, marker, name, percent, note, isOver, isHigh }) => [
         <Box position="absolute" left={left}>
           <Text dimColor>{name}</Text>
         </Box>,
-        <Box position="absolute" left={left + 3} top={0.25} width={width} height={0.5} backgroundColor="promptBorder" />,
-        ...slices.map(slice => <Box position="absolute" left={left + 3 + slice.left} top={0.25} width={slice.width} height={0.5} backgroundColor={slice.color} />),
-        <Box position="absolute" left={left + 3 + marker} top={0.05} width={MARKER} height={0.9} backgroundColor={props.look.theme.pace} />,
-        <Box position="absolute" left={left + 4 + width}>
+        <Box position="absolute" left={track} top={0.25} width={width} height={0.5} backgroundColor="promptBorder" />,
+        ...slices.map(slice => <Box position="absolute" left={track + slice.left} top={0.25} width={slice.width} height={0.5} backgroundColor={slice.color} />),
+        ...(marker === null ? [] : [<Box position="absolute" left={track + marker} top={0.05} width={MARKER} height={0.9} backgroundColor={props.look.theme.pace} />]),
+        <Box position="absolute" left={track + width + 1}>
           <Text tabular {...(isHigh && { color: 'error', bold: true })}>
             {percent.padStart(4)}
           </Text>
-          <Text tabular {...(isOver ? { color: 'error', bold: true } : { dimColor: true })}>{` ${time}`}</Text>
+          <Text tabular {...(isOver ? { color: 'error', bold: true } : { dimColor: true })}>{` ${note}`}</Text>
         </Box>,
       ])}
     </Box>
   )
 }
 
-export default Pulse
+export default Bars

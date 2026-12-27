@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 #
-# Parity between the usage-pulse mod (mods/usage-pulse, TypeScript) and the bar
+# Parity between the moving bars mod (mods/moving-bars, TypeScript) and the bar
 # (statusline-command.sh): the same pacing/forecast vectors must give the same
 # answers, and the mod's copy of the theme palettes must match apply_palette.
-# The mod's own suite (`claude plugin test mods/usage-pulse`) runs the same
+# The mod's own suite (`claude plugin test mods/moving-bars`) runs the same
 # vectors through the TypeScript side.
 
 load test_helper
 
-MOD="${REPO_ROOT}/mods/usage-pulse"
+MOD="${REPO_ROOT}/mods/moving-bars"
 
 # Pull the three pure functions out of the script without running it.
 load_pacing_fns() {
@@ -48,4 +48,18 @@ load_pacing_fns() {
   bash_hex="$(sed -n 's/^ *RAMP_HEX="\([0-9a-f][0-9a-f ]*\)".*/\1/p' "$STATUSLINE_SCRIPT" | head -1)"
   mod_hex="$(sed -n "s/^const HEAT = \[\(.*\)\].*/\1/p" "$MOD/hooks/theme.ts" | sed "s/[',#]//g; s/  */ /g")"
   [ -n "$bash_hex" ] && [ "$bash_hex" = "$mod_hex" ] || { echo "bash [$bash_hex] mod [$mod_hex]"; return 1; }
+}
+
+@test "context vectors: the bar's window size and warning are the mod's" {
+  local n=0 win tokens of near out
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW DISABLE_AUTO_COMPACT DISABLE_COMPACT
+  while IFS='|' read -r win tokens of near; do
+    n=$((n + 1))
+    out="$(printf '{"cwd":"/tmp","display_name":"Opus","context_window":{"used_percentage":%s,"context_window_size":%s,"total_input_tokens":%s}}' \
+      $((tokens * 100 / win)) "$win" "$tokens" | HOME="$TEST_HOME" NO_COLOR=1 bash "$STATUSLINE_SCRIPT")"
+    case "$out" in *"% $of "*|*"% $of") ;; *) echo "vector $n: no [$of] in [$out]"; return 1 ;; esac
+    case "$out" in *▲*) got=true ;; *) got=false ;; esac
+    [ "$got" = "$near" ] || { echo "vector $n ($win $tokens): warns $got, mod expects $near: $out"; return 1; }
+  done < <(sed -n "s/^ *\[\([0-9]*\), *\([0-9]*\), *'\([^']*\)', *\([a-z]*\)\].*/\1|\2|\3|\4/p" "$MOD/tests/vectors.ts")
+  [ "$n" -ge 5 ]
 }

@@ -1,6 +1,6 @@
 // The status bar's themes, mirrored from apply_theme / apply_palette in
 // statusline-command.sh (roles: bar_ok bar_med bar_high pace ramp0..3).
-// tests/pacing_mod.bats in the repo fails when the two drift apart.
+// tests/moving_bars.bats in the repo fails when the two drift apart.
 
 export type Theme = {
   ok: string
@@ -30,9 +30,6 @@ export const THEMES: Record<string, Theme> = {
 
 export const THEME_NAMES = Object.keys(THEMES)
 
-// The pane's theme picker: follow the status bar's conf, or pin one.
-export const FOLLOW_BAR = 'status-bar'
-
 export type Look = { theme: Theme; gradient: 'true' | 'false' | 'heat' }
 
 export const DEFAULT_LOOK: Look = { theme: THEMES.default!, gradient: 'true' }
@@ -50,13 +47,6 @@ export function parseConf(text: string): Look {
   }
   // Own names only: `constructor` and the like are on every object.
   return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient }
-}
-
-// The conf's look, with the plugin's own theme option pinned over it when set.
-export function resolveLook(confText: string | null, override: string): Look {
-  const base = confText === null ? DEFAULT_LOOK : parseConf(confText)
-  const pinned = THEME_NAMES.includes(override) ? THEMES[override] : null
-  return pinned ? { ...base, theme: pinned } : base
 }
 
 // What the fill is painted with: a gradient's stops, or one flat colour.

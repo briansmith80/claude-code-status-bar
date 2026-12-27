@@ -13,7 +13,7 @@ const PARTS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
 function bar(view: View, width: number, pace: string, isPlain: boolean): Run[] {
   const eighths = Math.round(view.filled * 8)
   const full = Math.floor(eighths / 8)
-  const marker = Math.min(width - 1, Math.floor(view.marker))
+  const marker = view.marker === null ? null : Math.min(width - 1, Math.floor(view.marker))
   const track: Run = isPlain ? { text: '░' } : { text: ' ', back: TRACK }
 
   return Array.from({ length: width }, (_, i): Run => {
@@ -31,7 +31,7 @@ function withWords(view: View, runs: readonly Run[], isPlain: boolean): Run[] {
     { text: `${view.name} `, dim: true },
     ...runs,
     { ...(view.isHigh ? alarm : {}), text: ` ${view.percent.padStart(4)}` },
-    { ...(view.isOver ? alarm : { dim: true }), text: ` ${view.time.padEnd(8)}` },
+    { ...(view.isOver ? alarm : { dim: true }), text: ` ${view.note.padEnd(8)}` },
   ]
 }
 
@@ -47,10 +47,10 @@ function joined(runs: readonly Run[]): Run[] {
 }
 
 export function rowOf(scene: Scene, isPlain = false): Run[] {
-  const { count, width } = fitting(scene.bars.length, scene.columns)
+  const { bars, width } = fitting(scene.bars, scene.columns)
   return joined(
-    scene.bars.slice(0, count).flatMap((one, i) => {
-      const view = viewOf(one, width, scene)
+    bars.flatMap((one, i) => {
+      const view = viewOf(one.bar, width, scene)
       return [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...withWords(view, bar(view, width, scene.look.theme.pace, isPlain), isPlain)]
     }),
   )

@@ -1,0 +1,95 @@
+// What one bar looks like at one moment, before it is drawn: where its fill
+// ends, where the upright line stands and which colour each cell has. No clock
+// and no drawing in here, so the same input gives the same picture. `cells.ts`
+// makes a row of text of it, `smooth.ts` boxes with parts of a cell.
+
+import type { Gauge } from '../types'
+import { NAMES } from './reading'
+import type { Reading } from './reading'
+import type { Look } from './theme'
+import { fillFor } from './theme'
+
+/**
+ * `shown` is how far the fill is, on its way to `reading.used`: only the fill moves, the words are right at once. `beat` is
+ * how much of the pulse there is, from 0 to 1.
+ */
+export type Bar = { kind: Gauge['kind']; reading: Reading; shown: number; beat: number }
+/** `t` drives the motion, in milliseconds. `isStill` holds everything where it is. */
+export type Scene = { bars: readonly Bar[]; columns: number; t: number; isWorking: boolean; isStill: boolean; look: Look }
+export type View = {
+  name: string
+  /** How many cells are filled, with the part of the last one. */
+  filled: number
+  /** Where the upright line stands, in cells. */
+  marker: number | null
+  colorAt: (cell: number) => string
+  percent: string
+  note: string
+  isOver: boolean
+  isHigh: boolean
+  /** The colour of a warning in words, which breathes with the bar. */
+  alarm: string
+}
+
+/** What stands beside a bar next to its name: a blank, then ` 100%` and ` ▲ 14h20m`. */
+const WORDS = 15
+export const GAP = 3
+const LEAST = 6
+/** What stays when there is no room for all. */
+const FIRST: readonly Gauge['kind'][] = ['five_hour', 'context', 'seven_day']
+
+type Rgb = [number, number, number]
+const rgb = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+const mix = ([r, g, b]: Rgb, [x, y, z]: Rgb, by: number): Rgb => [r + (x - r) * by, g + (y - g) * by, b + (z - b) * by]
+const hex = (c: Rgb): string => `#${c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`
+const WHITE: Rgb = [255, 255, 255]
+
+/** A colour some way along the stops, 0 to 1. One stop is flat. */
+function along(stops: readonly Rgb[], at: number): Rgb {
+  const last = stops.length - 1
+  if (last < 1) return stops[0] ?? WHITE
+  const x = Math.max(0, Math.min(1, at)) * last
+  const i = Math.min(last - 1, Math.floor(x))
+  return mix(stops[i]!, stops[i + 1]!, x - i)
+}
+const breath = (t: number, ms: number): number => (1 - Math.cos((2 * Math.PI * t) / ms)) / 2
+
+export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, isWorking, isStill, look }: Scene): View {
+  const { percent, note, isOver, isHigh } = reading
+  const filled = (shown / 100) * width
+  const marker = reading.marker === null ? null : (reading.marker / 100) * width
+  // A full limit stops the work, a full context only gets compacted: that one stays calm.
+  const pulse = isStill ? 0 : beat * breath(t, isHigh && kind !== 'context' ? 800 : 1500)
+  // The shine runs along the fill, then rests a moment before the next one.
+  const shine = isWorking && !isStill ? ((t % 2200) / 1500) * (filled + 12) - 6 : null
+  const stops = fillFor(look, shown).map(rgb)
+
+  return {
+    name: NAMES[kind],
+    filled,
+    marker,
+    colorAt: cell => {
+      let c = along(stops, cell / Math.max(1, width - 1))
+      if (isHigh || (isOver && marker !== null && cell + 1 > marker)) c = mix(c, WHITE, 0.5 * pulse)
+      const near = shine === null ? 0 : Math.exp(-(((cell - shine) / 2.4) ** 2))
+      return hex(near > 0.02 ? mix(c, WHITE, 0.6 * near) : c)
+    },
+    percent,
+    note,
+    isOver,
+    isHigh,
+    alarm: hex(mix(rgb(look.theme.high), WHITE, 0.35 * pulse)),
+  }
+}
+
+/** The bars that fit side by side in so many columns, how wide each is, and where each starts. */
+export function fitting(bars: readonly Bar[], columns: number): { bars: { bar: Bar; left: number }[]; width: number } {
+  const kinds = FIRST.filter(kind => bars.some(bar => bar.kind === kind))
+  for (let n = kinds.length; n > 0; n -= 1) {
+    const some = bars.filter(({ kind }) => kinds.indexOf(kind) < n)
+    const words = some.map(({ kind }) => NAMES[kind].length + WORDS)
+    const width = Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n)
+    if (width >= LEAST) return { bars: some.map((bar, i) => ({ bar, left: words.slice(0, i).reduce((a, b) => a + b + width + GAP, 0) })), width }
+  }
+  return { bars: [], width: 0 }
+}

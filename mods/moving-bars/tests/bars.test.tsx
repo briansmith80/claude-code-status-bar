@@ -8,21 +8,23 @@ import { demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { begin, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
+import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
 import type { Scene } from '../hooks/view'
-import type { Limit } from '../types'
-import { VECTORS } from './vectors'
+import type { Context, Gauge } from '../types'
+import { CONTEXTS, VECTORS } from './vectors'
 
 const HOUR = 3600e3
 const T = 1_793_700_000_000
-const scene = (five: number, week: number, columns: number, more: Partial<Scene> = {}): Scene => ({
-  bars: [
-    { limit: { kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }, shown: five, beat: 1 },
-    { limit: { kind: 'seven_day', used: week, resetAt: T + 90 * HOUR, at: T }, shown: week, beat: 1 },
-  ],
+const room = (tokens: number | null, window = 200_000, compactAt: number | null = window - 33_000): Context => ({ kind: 'context', tokens, window, compactAt })
+const bar = (gauge: Gauge) => {
+  const reading = readingOf(gauge, T)
+  return { kind: gauge.kind, reading, shown: reading.used ?? 0, beat: 1 }
+}
+const scene = (five: number, week: number, columns: number, more: Partial<Scene> = {}, tokens: number | null = five * 2000): Scene => ({
+  bars: [bar(room(tokens)), bar({ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }), bar({ kind: 'seven_day', used: week, resetAt: T + 90 * HOUR, at: T })],
   columns,
-  now: T,
   t: T,
   isWorking: false,
   isStill: false,
@@ -40,13 +42,43 @@ test('the maths gives what the status bar gives', () => {
 })
 
 test('the row never changes its width while it moves', () => {
-  for (const columns of [24, 40, 57, 80, 111, 200]) {
+  for (const columns of [24, 40, 57, 76, 80, 111, 200]) {
     const widths = new Set<number>()
     for (let used = 0; used <= 100; used += 0.7) for (const isPlain of [false, true]) widths.add([...text(scene(used, 100 - used, columns, { isWorking: true, t: T + used * 91 }), isPlain)].length)
     expect(widths.size).toBe(1)
     expect([...widths][0]! <= columns).toBe(true)
   }
   expect(text(scene(50, 50, 20))).toBe('')
+})
+
+test('all three fit from 76 columns, and in less room the 5 hours stay longest', () => {
+  const names = (columns: number): string => (text(scene(50, 50, columns)).match(/ctx|5h|wk/g) ?? []).join(' ')
+  // `2h0m` is no name.
+  expect(names(76)).toBe('ctx 5h wk')
+  expect(names(75)).toBe('ctx 5h')
+  expect(names(47)).toBe('5h')
+  expect(boxesOf(scene(50, 50, 60)).map(({ name }) => name)).toEqual(['ctx', '5h'])
+})
+
+test('the context warns where the status bar warns', () => {
+  for (const [window, tokens, of, isNear] of CONTEXTS) {
+    const { note, isHigh } = readingOf(room(tokens, window), T)
+    expect(isHigh).toBe(isNear)
+    expect(note).toBe(isNear ? `▲ ${size(window - 33_000 - tokens)}` : of)
+  }
+})
+
+test('the context says what it knows, and no more', () => {
+  expect(readingOf(room(166_500), T).note).toBe('▲ now')
+  expect(readingOf(room(190_000), T).note).toBe('▲ now')
+  // Compacting is off: no line, and the last fifth warns.
+  const off = readingOf(room(170_000, 200_000, null), T)
+  expect([off.marker, off.note, off.isHigh, off.isOver]).toEqual([null, 'of 200k', true, false])
+  // Cleared or just compacted.
+  const empty = readingOf(room(null), T)
+  expect([empty.used, empty.percent, empty.note, empty.isHigh]).toEqual([null, '–', 'of 200k', false])
+  // Rounded: 1999 of 200000 is 1%.
+  expect(readingOf(room(1999), T).percent).toBe('1%')
 })
 
 test('over an even pace it says when the limit runs out', () => {
@@ -64,7 +96,7 @@ test('every theme draws in the terminal and in the app', () => {
     const look = { theme: THEMES[name]!, gradient: 'true' as const }
     const s = scene(63, 97, 100, { look, isWorking: true })
     expect(rowOf(s).every(({ color }) => color === undefined || /^#[0-9a-f]{6}$/.test(color))).toBe(true)
-    expect(boxesOf(s).length).toBe(2)
+    expect(boxesOf(s).length).toBe(3)
   }
 })
 
@@ -73,23 +105,37 @@ test('the app\'s boxes stay inside their track and fill it as far as was used', 
     for (const one of boxesOf(scene(used, 50, 120, { isWorking: true, t: T + used * 37 }))) {
       const end = Math.max(0, ...one.slices.map(({ left, width }) => left + width))
       expect(end <= one.width + 0.001).toBe(true)
-      expect(one.marker >= 0 && one.marker < one.width).toBe(true)
-      if (one.name === '5h') expect(Math.abs(end - (used / 100) * one.width) < 0.01).toBe(true)
+      expect(one.marker !== null && one.marker >= 0 && one.marker < one.width).toBe(true)
+      if (one.name !== 'wk') expect(Math.abs(end - (used / 100) * one.width) < 0.01).toBe(true)
     }
+  }
+})
+
+test('the app\'s bars do not overlap', () => {
+  for (const columns of [60, 76, 120, 300]) {
+    const all = boxesOf(scene(99, 99, columns))
+    all.forEach(({ left, track, width, name }, i) => {
+      expect(track).toBe(left + name.length + 1)
+      if (i > 0) expect(left >= all[i - 1]!.track + all[i - 1]!.width + 14).toBe(true)
+      expect(track + width + 14 <= columns).toBe(true)
+    })
   }
 })
 
 test('the demo is over by itself', () => {
   expect(demoAt(-1, T)).toBe(null)
   expect(demoAt(DEMO_MS, T)).toBe(null)
-  expect(demoAt(10_000, T)?.limits[0]?.used).toBe(63)
+  // It goes up to the compact point, warns, and drops.
+  const tokens = [0, 8000, 13_000].map(ms => (demoAt(ms, T)!.gauges[0] as Context).tokens!)
+  expect(tokens[1]! > tokens[0]! && tokens[2]! < tokens[0]!).toBe(true)
+  expect(readingOf(demoAt(8000, T)!.gauges[0]!, T).note).toBe('▲ 15k')
 })
 
 // ---- In the engine ----
 
 const band = (surface: string, more: Record<string, unknown> = {}): never =>
   ({
-    plugin: 'usage-pulse',
+    plugin: 'status-bar-moving-bars',
     component: 'AbovePrompt',
     requestId: 'band',
     surface,
@@ -99,14 +145,14 @@ const band = (surface: string, more: Record<string, unknown> = {}): never =>
 
 type Ui = { advance: (ms: number) => Promise<void>; setWindowFocused: (is: boolean) => Promise<void>; setMotionReduced: (is: boolean) => Promise<void>; findAll: (q: object) => Promise<{ text: string }[]> }
 /** What the terminal's bar says, letters and all. */
-const said = async (ui: unknown): Promise<string> => (await (ui as Ui).findAll({ type: 'Text', in: 'pulse' })).map(one => one.text).join('')
+const said = async (ui: unknown): Promise<string> => (await (ui as Ui).findAll({ type: 'Text', in: 'bars' })).map(one => one.text).join('')
 /** How often it looks different, over so many of its frames. */
 async function changes(ui: unknown, frames: number): Promise<number> {
   let last = ''
   let n = 0
   for (let i = 0; i < frames; i += 1) {
     await (ui as Ui).advance(120)
-    const now = JSON.stringify(await (ui as { drawn: (o: object) => Promise<unknown> }).drawn({ in: 'pulse' }))
+    const now = JSON.stringify(await (ui as { drawn: (o: object) => Promise<unknown> }).drawn({ in: 'bars' }))
     if (now !== last) n += 1
     last = now
   }
@@ -117,9 +163,9 @@ const windows = (now: number, five: number | undefined, week: number | undefined
     { kind: 'five_hour', percentUsed: five, resetsAt: new Date(now + 2 * HOUR + late).toISOString() },
     { kind: 'seven_day', percentUsed: week, resetsAt: new Date(now + 90 * HOUR + late).toISOString() },
   ].filter(one => one.percentUsed !== undefined)
-const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: {}, rateLimits, changed } as never)
+const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: { window: 0 }, rateLimits, changed } as never)
 
-function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env = {} }: { conf?: string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string> } = {}) {
+function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true }: { conf?: string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object; hasLimits?: () => boolean } = {}) {
   const now = Date.now()
   const clock = mock.clock(on, { now })
   if (kept !== null) mock.store(on, kept)
@@ -129,10 +175,11 @@ function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env =
   ]
   on('env.get', (_, e) => ({ value: ({ HOME: '/home/me', ...env } as Record<string, string>)[(e as unknown as { name: string }).name] }) as never)
   on('fs.read', () => ({ value: conf }) as never)
-  on('command.register', () => ({ value: { command: 'pulse' } }) as never)
-  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits } }) as never)
+  on('command.register', () => ({ value: { command: 'bars' } }) as never)
+  on('session.usage', (_, e) => ({ value: { startedAt: 0, context: room((e as { breakdown?: string }).breakdown === 'summary'), rateLimits: hasLimits() ? rateLimits : [] } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('session.state', (_, e) => ({ status: e.status }))
   return clock
 }
 const start = { cwd: '/', surface: 'terminal', isInteractive: true } as const
@@ -142,7 +189,7 @@ test('the terminal gets a row of text that goes up to the real number', async ($
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
-  const words = async (): Promise<string> => ((await ui.findAll({ type: 'Text', in: 'pulse' } as never)) as { text: string }[]).map(one => one.text).join('')
+  const words = async (): Promise<string> => ((await ui.findAll({ type: 'Text', in: 'bars' } as never)) as { text: string }[]).map(one => one.text).join('')
   await (ui as never as { advance: (ms: number) => Promise<void> }).advance(120)
   const first = await words()
   expect(/5h .*%.*wk .*%/.test(first)).toBe(true)
@@ -155,7 +202,7 @@ test('the desktop app gets boxes, not letters, for the bar', async ($, on) => {
   await clock.settle()
   const ui = await $.ui.mount(band('desktop'))
   await (ui as never as { advance: (ms: number) => Promise<void> }).advance(120)
-  const tree = JSON.stringify(await ui.drawn({ in: 'pulse' } as never))
+  const tree = JSON.stringify(await ui.drawn({ in: 'bars' } as never))
   expect(tree.includes('█')).toBe(false)
   // Dracula's own pace marker.
   expect(tree.includes('#ff79c6')).toBe(true)
@@ -179,9 +226,9 @@ test('it goes away when it is off, and stays off in the next session', async ($,
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
   expect((await ui.find({ type: 'Client' })) === undefined).toBe(true)
-  await $.command.run({ command: 'pulse', args: 'on' } as never)
+  await $.command.run({ command: 'bars', args: 'on' } as never)
   expect((await ui.find({ type: 'Client' })) !== undefined).toBe(true)
-  await $.command.run({ command: 'pulse', args: 'off' } as never)
+  await $.command.run({ command: 'bars', args: 'off' } as never)
   expect((await ui.find({ type: 'Client' })) === undefined).toBe(true)
   await ui.unmount()
 })
@@ -191,7 +238,7 @@ test('a limit whose window is over is dropped without anyone asking', async ($, 
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
-  const kinds = async (): Promise<string[] | undefined> => ((await ui.find({ type: 'Client' })) as { props: { props: { limits: Limit[] } } } | undefined)?.props.props.limits.map(({ kind }) => kind)
+  const kinds = async (): Promise<string[] | undefined> => ((await ui.find({ type: 'Client' })) as { props: { props: { gauges: Gauge[] } } } | undefined)?.props.props.gauges.map(({ kind }) => kind)
   expect(await kinds()).toEqual(['five_hour', 'seven_day'])
   await clock.advance(2 * HOUR + 2000)
   expect(await kinds()).toEqual(['seven_day'])
@@ -283,7 +330,7 @@ function run(life: Life, ms: number, from: number, isStill = false): { changes: 
   return { changes: n, isMoving, now }
 }
 const props = (five: number, more: Partial<Props> = {}): Props => ({
-  limits: [{ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }],
+  gauges: [{ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }],
   demoFrom: 0,
   isWorking: false,
   columns: 100,
@@ -363,6 +410,139 @@ test('the demo says so where nothing can move', async ($, on) => {
   const clock = engine(on)
   await $.session.start({ ...start, surface: 'vscode' })
   await clock.settle()
-  const done = (await $.command.run({ command: 'pulse', args: 'demo' } as never)) as { text?: string }
+  const done = (await $.command.run({ command: 'bars', args: 'demo' } as never)) as { text?: string }
   expect(/no demo here/.test(done.text ?? '')).toBe(true)
+})
+
+// ---- The context ----
+
+/** A made-up conversation: what Claude Code would say, and how often it was asked. */
+function talk(tokens: number | undefined, window = 200_000, set = window) {
+  const it = {
+    tokens,
+    window,
+    set,
+    asked: 0,
+    added: 0,
+    room: (isAsked: boolean): object => {
+      it.asked += 1
+      if (isAsked) it.added += 1
+      return { window: it.window, ...(it.tokens !== undefined && { tokens: it.tokens, percent: Math.round((it.tokens / it.window) * 100) }), ...(isAsked && { breakdown: { rawMaxTokens: Math.min(it.window, it.set), autoCompactThreshold: Math.min(it.window, it.set) - 33_000 } }) }
+    },
+  }
+  return it
+}
+const state = ($: Engine, status: 'busy' | 'idle'): Promise<unknown> => $.session.state({ status } as never)
+
+test('the context goes up while Claude works, and nobody asks once it is done', async ($, on) => {
+  const it = talk(50_000)
+  const clock = engine(on, { room: it.room })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  const says = async (what: RegExp): Promise<void> => {
+    await (ui as never as Ui).advance(1100)
+    expect(what.test(await said(ui))).toBe(true)
+  }
+  await says(/ctx .*25% of 200k .*5h .*42%/)
+  await state($, 'busy')
+  it.tokens = 150_000
+  await clock.advance(3100)
+  await says(/ctx .*75% ▲ 17k/)
+  // Compacted: unknown until the next answer.
+  it.tokens = undefined
+  await clock.advance(3100)
+  await says(/ctx .* – of 200k/)
+  await state($, 'idle')
+  await clock.settle()
+  const { asked } = it
+  await clock.advance(50_000)
+  // The look round once a minute may fall in here.
+  expect(it.asked - asked <= 1).toBe(true)
+  await ui.unmount()
+})
+
+test('the slow question is asked seldom, but again for another window', async ($, on) => {
+  const it = talk(50_000)
+  const clock = engine(on, { room: it.room })
+  await $.session.start(start)
+  await clock.settle()
+  await state($, 'busy')
+  await clock.advance(60_000)
+  expect(it.asked > 15 && it.added <= 2).toBe(true)
+  const { added } = it
+  it.window = it.set = 1_000_000
+  await clock.advance(3100)
+  expect(it.added).toBe(added + 1)
+  await state($, 'idle')
+})
+
+test('with an API key there is the context alone, once it is known', async ($, on) => {
+  const it = talk(undefined)
+  const clock = engine(on, { room: it.room, hasLimits: () => false })
+  await $.session.start({ ...start, surface: 'vscode' })
+  await clock.settle()
+  const ui = await $.ui.mount(band('vscode'))
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(0)
+  it.tokens = 90_000
+  await measure($, [], ['context'])
+  await clock.settle()
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(1)
+  expect((await ui.find({ type: 'Text', text: /^45%$/ })) !== undefined).toBe(true)
+  await ui.unmount()
+})
+
+test('switched off, it asks for nothing', async ($, on) => {
+  const it = talk(50_000)
+  const clock = engine(on, { room: it.room, kept: { mode: 'off' } })
+  await $.session.start(start)
+  await clock.settle()
+  const { asked } = it
+  await state($, 'busy')
+  await clock.advance(120_000)
+  expect(it.asked).toBe(asked)
+  await $.command.run({ command: 'bars', args: 'on' } as never)
+  await clock.settle()
+  expect(it.asked > asked).toBe(true)
+  await state($, 'idle')
+})
+
+test('a context near its end pulses, and drains when it is compacted', () => {
+  const life = begin({ ...props(30), gauges: [room(160_000)] }, T)
+  const first = run(life, 5000, T)
+  expect(first.isMoving && first.changes > 60).toBe(true)
+  life.props = { ...props(30), gauges: [room(null)] }
+  expect(run(life, 200, first.now).isMoving).toBe(true)
+  expect(run(life, 5000, first.now + 200).isMoving).toBe(false)
+  expect(life.kept.get('context')?.shown).toBe(0)
+})
+
+test('with a smaller window set for compacting it counts against that one, as Claude Code does', async ($, on) => {
+  const it = talk(103_343, 1_000_000, 400_000)
+  const clock = engine(on, { room: it.room })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await (ui as never as Ui).advance(1100)
+  expect(/ctx .* 26% of 400k/.test(await said(ui))).toBe(true)
+  await ui.unmount()
+})
+
+test('after a clear the row is back at once', async ($, on) => {
+  // The engine forgets the mod's numbers then. Here it never knew them, which comes to the same.
+  let isCleared = false
+  const it = talk(undefined)
+  const clock = engine(on, { room: it.room, hasLimits: () => isCleared })
+  // Only the engine can answer with a new conversation. The mod looks again either way.
+  on('session.load', () => ({ skip: 'no engine here' }))
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  expect((await ui.find({ type: 'Client' })) === undefined).toBe(true)
+  isCleared = true
+  await $.session.load({ messages: [] } as never)
+  await clock.settle()
+  await (ui as never as Ui).advance(1100)
+  expect(/ctx .* – of 200k .*5h .* 42%.*wk .* 31%/.test(await said(ui))).toBe(true)
+  await ui.unmount()
 })

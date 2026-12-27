@@ -1,7 +1,7 @@
 // Pacing maths. Mirrors calc_pacing_target / calc_forecast / format_reset_label
 // in statusline-command.sh (integer maths, same floors), so this bar and the
 // status bar never disagree. tests/vectors.ts holds the shared cases;
-// tests/usage_pulse.bats in the repo runs them through the bash functions.
+// tests/moving_bars.bats in the repo runs them through the bash functions.
 
 import type { Limit } from '../types'
 
