@@ -491,6 +491,18 @@ test('it holds still in the classic layout and in a collapsed row', async ($, on
   }
 })
 
+test('in the terminal a blank row keeps it off the chat, unless rows are short', async ($, on) => {
+  const clock = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+  for (const [input, gap] of [[band('terminal'), 1], [band('terminal', { maxRows: 3 }), undefined], [band('desktop'), undefined]] as const) {
+    const ui = await $.ui.mount(input)
+    const boxes = (await ui.findAll({ type: 'Box' })) as unknown as { props: { marginTop?: number } }[]
+    expect(boxes[0]!.props.marginTop).toBe(gap)
+    await ui.unmount()
+  }
+})
+
 test('a still bar counts down by itself', async ($, on) => {
   const clock = engine(on)
   await $.session.start({ ...start, surface: 'vscode' })

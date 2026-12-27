@@ -138,6 +138,9 @@ async function modeNow($: EngineInterface): Promise<Mode> {
   return kept === 'still' || kept === 'off' ? kept : 'moving'
 }
 
+/** So many rows for the band leave one for a gap. */
+const ROOMY = 5
+
 /** Where the session runs: nothing moves in VS Code's panel. */
 let isInPanel = false
 
@@ -246,9 +249,11 @@ export const register: Register = on => {
     // The classic layout writes over its last lines, so there they hold still.
     const isStill = e.props.isCollapsed || (!isDemo && (picked === 'still' || (e.surface === 'terminal' && e.viewport?.isFullscreen === false)))
     const { Box, Client } = $.ui.resolve(e)
+    // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
+    const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
 
     return (
-      <Box mono width="100%" height={1}>
+      <Box mono width="100%" height={1} {...(isApart && { marginTop: 1 })}>
         <Client
           key="bars"
           module="./bars.tsx"
