@@ -24,11 +24,14 @@ All notable changes to this project will be documented in this file.
 
   While Claude gives you extra usage, a green frame stands around the two limits, and two lights run round it once, in the terminal's fullscreen layout.
 
+### Fixed
+
+- **The activity line showed tools that had long finished as still running**, with a timer that kept counting (`Bash … 46m57s`), and counted too few finished ones. Claude Code now also writes copies of earlier messages into the transcript, and the activity helper took those for new work. It reads only the conversation itself now, and forgets what it had wrongly remembered.
+
 ### Good to know
 
 - The moving bars hold still in the terminal's classic layout, and nothing shows in the desktop app's Chat and Cowork tabs, where add-ons can't draw.
 - They were tested on Claude Code 2.1.358. We don't know the oldest version they work on.
-
 ## [2.31.1] - 2026-12-27
 
 The context bar counts right again with current Claude Code.

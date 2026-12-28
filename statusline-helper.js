@@ -71,6 +71,9 @@ if (!fs.existsSync(transcriptPath)) {
 }
 
 // ── Transcript cache (parse state + byte offset per transcript) ─
+// Raised when older parse states must not be used again. 2: they can hold tools
+// that never ran (see the entry types in parseChunk), and nothing ends those.
+const PARSED_CACHE_VERSION = 2;
 const PARSED_CACHE_DIR = path.join(path.dirname(cachePath), '.statusline-transcript-cache');
 
 function getCacheKey(filePath) {
@@ -81,7 +84,8 @@ function readParsedCache(transcriptPath) {
   try {
     const cacheFile = path.join(PARSED_CACHE_DIR, getCacheKey(transcriptPath) + '.json');
     if (!fs.existsSync(cacheFile)) return null;
-    return JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    return cached && cached.version === PARSED_CACHE_VERSION ? cached : null;
   } catch { /* cache miss */ }
   return null;
 }
@@ -112,6 +116,7 @@ function writeParsedCache(transcriptPath, stat, offset, state) {
     const cacheFile = path.join(PARSED_CACHE_DIR, key + '.json');
     const tmpFile = path.join(PARSED_CACHE_DIR, key + '.' + process.pid + '.tmp.json');
     writeAtomic(cacheFile, tmpFile, JSON.stringify({
+      version: PARSED_CACHE_VERSION,
       mtimeMs: stat.mtimeMs,
       size: stat.size,
       offset,
@@ -249,6 +254,11 @@ function parseChunk(state, rawText) {
     } else if (entry.slug && !state.sessionName) {
       state.sessionName = entry.slug;
     }
+
+    // Only the conversation itself counts. Claude Code also writes copies of
+    // earlier messages (`api-request-blob`, with no time on them), and those
+    // made finished tools look as if they were running, for ever.
+    if (entry.type && entry.type !== 'assistant' && entry.type !== 'user') continue;
 
     // Process message content blocks
     const blocks = entry.message?.content;

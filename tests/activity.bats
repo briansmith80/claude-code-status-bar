@@ -477,3 +477,42 @@ node_path_json() {
     node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
   [[ "$(cat "$record")" == *"/opt/node/bin/node" ]]             # and it is not replaced
 }
+
+# Claude Code also keeps copies of earlier messages in the transcript.
+copy_line() { # copy_line <id> <file>
+  printf '{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"assistant","content":[{"type":"tool_use","id":"%s","name":"Read","input":{"file_path":"%s"}}]}}\n' "$1" "$2"
+}
+
+@test "a copy of an earlier message is not a tool that runs" {
+  require_node
+  now_iso="$(iso_at "$(date +%s)")"
+  tr_file="${TEST_HOME}/t.jsonl"
+  {
+    printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/src/a.ts"}}]}}\n' "$now_iso"
+    printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\n' "$now_iso"
+    copy_line t1 /src/a.ts; copy_line t0 /src/long-gone.ts
+  } > "$tr_file"
+  run_helper "$tr_file"
+  [[ "$activity" == *"→ Read a.ts  [Read 1]"* ]] || { echo "$activity"; return 1; }
+  [[ "$activity" != *"▶"* && "$activity" != *"long-gone"* ]]
+  # The same when the copy is written later.
+  copy_line t1 /src/a.ts >> "$tr_file"
+  run_helper "$tr_file"
+  [[ "$activity" == *"→ Read a.ts  [Read 1]"* && "$activity" != *"▶"* ]] || { echo "$activity"; return 1; }
+}
+
+@test "what an older helper remembered of such copies is forgotten" {
+  require_node
+  now_iso="$(iso_at "$(date +%s)")"
+  tr_file="${TEST_HOME}/t.jsonl"
+  printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/src/a.ts"}}]}}\n{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\n' "$now_iso" "$now_iso" > "$tr_file"
+  run_helper "$tr_file"
+  cache_file="$(ls "${TEST_HOME}/.claude/.statusline-transcript-cache/"*.json)"
+  node -e '
+    const fs = require("fs"), f = process.argv[1], c = JSON.parse(fs.readFileSync(f));
+    delete c.version;
+    c.state.tools.push(["t0", { name: "Bash", target: "ghost", status: "running", startTime: c.state.sessionStart }]);
+    fs.writeFileSync(f, JSON.stringify(c));' "$cache_file"
+  run_helper "$tr_file"
+  [[ "$activity" == *"→ Edit a.ts  [Edit 1]"* && "$activity" != *"ghost"* ]] || { echo "$activity"; return 1; }
+}
