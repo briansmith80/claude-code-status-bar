@@ -932,3 +932,165 @@ test('with the bars switched off no card stays behind', async ($, on) => {
   expect(await cardIn($, beside('terminal'))).toBe(null)
   await ui.unmount()
 })
+
+// ---- The panel ----
+
+const PARTS = [
+  { id: 'system_tools', name: 'System tools', tokens: 18_400, color: 'inactive', kind: 'used' },
+  { id: 'messages', name: 'Messages', tokens: 61_000, color: 'permission', kind: 'used' },
+  { id: 'custom_agents', name: 'Custom agents', tokens: 300, color: 'permission', kind: 'used' },
+  { id: 'mcp_tools_deferred', name: 'MCP tools (deferred)', tokens: 90_000, color: 'inactive', kind: 'deferred' },
+  { id: 'free_space', name: 'Free space', tokens: 290_000, color: 'promptBorder', kind: 'free' },
+]
+const pane = (surface: string, more: Record<string, unknown> = {}): never =>
+  ({ plugin: 'status-bar-moving-bars', component: 'Pane', requestId: 'usage', surface, viewport: { columns: 180, rows: 46, isFullscreen: true }, props: { title: 'Usage', isFocused: false, bodyColumns: 46, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {}, ...more } }) as never
+/** An engine that seats panes, unless the window is too narrow, and counts how often it is asked for the parts. */
+function paned(on: On, { isWide = () => true, compact = async () => ({ messages: [{ role: 'user', text: 'summary' }] }) }: { isWide?: () => boolean; compact?: () => Promise<object> } = {}) {
+  const was = { open: false, asked: 0, toasts: [] as string[], tokens: 108_000 }
+  on('ui.panes', () => ({ value: was.open ? [{ id: 'usage', title: 'Usage', isPlaced: isWide() }] : [] }) as never)
+  on('ui.open', () => ((was.open = true), { value: isWide() ? { isPlaced: true } : { isPlaced: false, reason: 'narrow' } }) as never)
+  on('ui.close', () => ((was.open = false), { value: undefined }) as never)
+  on('ui.toast', (_, e) => (was.toasts.push(JSON.stringify(e)), { value: undefined }) as never)
+  on('session.compact', compact as never)
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const room = (isAsked: boolean): object => {
+    if (isAsked) was.asked += 1
+    return { tokens: was.tokens, window: 1_000_000, ...(isAsked && { breakdown: { rawMaxTokens: 400_000, autoCompactThreshold: 367_000, categories: PARTS } }) }
+  }
+  return { was, clock: engine(on, { room }) }
+}
+type Panel = { find: (q: object) => Promise<{ text: string } | null>; findAll: (q: object) => Promise<{ text: string }[]>; press: (q: object) => Promise<void>; unmount: () => Promise<void> }
+const wordsIn = async (ui: Panel): Promise<string> => (await ui.findAll({ type: 'Text' })).map(one => one.text).join('|')
+
+test('a click on a bar opens the panel, the next one closes it, and the card stays away meanwhile', async ($, on) => {
+  const { was, clock } = paned(on)
+  await $.session.start(start)
+  await clock.settle()
+  const ui = (await $.ui.mount(band('terminal'))) as never as Ui & Point & { unmount: () => Promise<void> }
+  const click = async (x: number, button = 'left'): Promise<void> => {
+    await ui.pointer({ type: 'move', x, y: 0 })
+    await ui.pointer({ type: 'down', x, y: 0, button })
+    await ui.pointer({ type: 'up', x, y: 0, button })
+  }
+  await click(3, 'right')
+  expect(was.open).toBe(false)
+  expect((await cardIn($, beside('terminal'))) === null).toBe(false)
+  await click(3)
+  expect(was.open).toBe(true)
+  expect(await cardIn($, beside('terminal'))).toBe(null)
+  await ui.pointer({ type: 'move', x: 80, y: 0 })
+  expect(await cardIn($, beside('terminal'))).toBe(null)
+  await click(80)
+  expect(was.open).toBe(false)
+  expect((await cardIn($, beside('terminal'))) === null).toBe(false)
+  expect(was.toasts.length).toBe(0)
+  // Opened with the keys, while the pointer rests on a bar.
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  expect(await cardIn($, beside('terminal'))).toBe(null)
+  await ui.unmount()
+})
+
+test('where a click may not open it, it says how to', async ($, on) => {
+  const { was, clock } = paned(on, { isWide: () => false })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = (await $.ui.mount(band('terminal'))) as never as Point & { unmount: () => Promise<void> }
+  await ui.pointer({ type: 'down', x: 3, y: 0, button: 'left' })
+  expect([was.open, was.toasts.length, /\/bars panel/.test(was.toasts[0]!)]).toEqual([false, 1, true])
+  await ui.unmount()
+})
+
+test('the panel tells what fills the context, on every surface', async ($, on) => {
+  const { was, clock } = paned(on)
+  await $.session.start(start)
+  await clock.settle()
+  const done = (await $.command.run({ command: 'bars', args: 'panel' } as never)) as { text?: string }
+  expect([was.open, /opened/.test(done.text ?? '')]).toEqual([true, true])
+  await clock.settle()
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile']) {
+    const ui = (await $.ui.mount(pane(surface))) as never as Panel
+    const words = await wordsIn(ui)
+    expect(/Context\|27%.*108k of 400k tokens used.*5-hour limit\|42%.*Weekly limit\|31%/.test(words)).toBe(true)
+    // The biggest first, and nothing that takes no room.
+    expect(/Messages\|━{10}\|61k\|System tools\|━{3}\|18k\|Custom agents\|━\|<1k\|5-hour/.test(words)).toBe(true)
+    await ui.unmount()
+  }
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  expect(was.open).toBe(false)
+})
+
+test('no line of the panel is wider than the panel', async ($, on) => {
+  const { clock } = paned(on)
+  await $.session.start(start)
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  await clock.settle()
+  for (const bodyColumns of [24, 40, 46, 120]) {
+    const ui = (await $.ui.mount(pane('terminal', { bodyColumns }))) as never as { findAll: (q: object) => Promise<{ props: { width?: unknown } }[]>; unmount: () => Promise<void> }
+    for (const { props } of await ui.findAll({ type: 'Box' })) if (typeof props.width === 'number') expect(props.width <= Math.min(60, bodyColumns - 2) || props.width <= 24).toBe(true)
+    await ui.unmount()
+  }
+})
+
+test('the button asks first, and only yes compacts', async ($, on) => {
+  let times = 0
+  let end = (_: object): void => undefined
+  const { clock } = paned(on, { compact: () => ((times += 1), new Promise(resolve => (end = resolve))) })
+  await $.session.start(start)
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  await clock.settle()
+  const ui = (await $.ui.mount(pane('terminal'))) as never as Panel
+  await ui.press({ key: 'compact' })
+  expect(/can't undo that/.test(await wordsIn(ui))).toBe(true)
+  await ui.press({ key: 'compact-no' })
+  expect([times, /can't undo that/.test(await wordsIn(ui))]).toEqual([0, false])
+  await ui.press({ key: 'compact' })
+  await ui.press({ key: 'compact-yes' })
+  await clock.settle()
+  expect([times, /Compacting\./.test(await wordsIn(ui)), (await ui.findAll({ type: 'Button' })).length]).toEqual([1, true, 0])
+  end({ messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }], tokensBefore: 99_000, tokensAfter: 28_000 })
+  await clock.settle()
+  const words = await wordsIn(ui)
+  // 28k is the chat alone, without the tools and the memory files.
+  expect([/Done\./.test(words), /28k/.test(words)]).toEqual([true, false])
+  await ui.unmount()
+})
+
+test('when it cannot compact it says why, and it does not ask while Claude works', async ($, on) => {
+  let times = 0
+  const { clock } = paned(on, { compact: () => ((times += 1), Promise.resolve({ skip: 'a hook said no' })) })
+  await $.session.start(start)
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  await clock.settle()
+  const ui = (await $.ui.mount(pane('terminal'))) as never as Panel
+  await ui.press({ key: 'compact' })
+  await ui.press({ key: 'compact-yes' })
+  await clock.settle()
+  expect(/Not compacted: a hook said no/.test(await wordsIn(ui))).toBe(true)
+  await $.session.state({ status: 'busy' } as never)
+  await ui.press({ key: 'compact' })
+  expect([times, /still working/.test(await wordsIn(ui)), /can't undo/.test(await wordsIn(ui))]).toEqual([1, true, false])
+  await $.session.state({ status: 'idle' } as never)
+  await ui.press({ key: 'compact' })
+  expect(/can't undo/.test(await wordsIn(ui))).toBe(true)
+  // Opened again it starts at rest.
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  expect(/can't undo/.test(await wordsIn(ui))).toBe(false)
+  await ui.unmount()
+})
+
+test('closed, the panel costs nothing: the slow question is not asked for it', async ($, on) => {
+  const { was, clock } = paned(on)
+  await $.session.start(start)
+  await clock.settle()
+  const before = was.asked
+  // The chat grows all the while.
+  for (let i = 0; i < 4; i += 1) {
+    was.tokens += 5000
+    await clock.advance(60_000)
+  }
+  expect(was.asked).toBe(before)
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  await clock.settle()
+  expect(was.asked).toBe(before + 1)
+})

@@ -15,12 +15,13 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
     let last = ''
     let said = 'null'
     lives.set(surface, life)
-    // A card has no room in this row, so the hooks module draws it: it hears the words, and only when they change.
-    const point = (): void => {
+    // A card has no room in this row, so the hooks module draws it: it hears the words when they change, and a click.
+    const point = (isDown = false): void => {
       if (life.pointer === null && said === 'null') return
       const card = cardAt(life, surface.columns || life.props.columns, Date.now())
       const key = JSON.stringify(card)
-      if (key !== said) surface.post(card)
+      const isClick = isDown && card !== null
+      if (key !== said || isClick) surface.post({ card, isClick })
       said = key
     }
     const look = (): boolean => {
@@ -34,8 +35,9 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
       return isMoving
     }
     keepUp((ms, fn) => surface.every(ms, fn), look)
-    surface.onPointer(({ type, x, y }) => {
+    surface.onPointer(({ type, x, y, button }) => {
       life.pointer = type === 'leave' || y !== 0 ? null : { x, at: Date.now() }
+      if (type === 'down' && button === 'left') point(true)
       look()
     })
   } else known.props = props

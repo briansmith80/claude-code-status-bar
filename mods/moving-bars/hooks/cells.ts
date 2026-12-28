@@ -10,7 +10,7 @@ export const TRACK = 'userMessageBackground'
 const PARTS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
 
 /** `isPlain` is for a terminal without colours, where a background shows nothing. */
-function bar(view: View, width: number, pace: string, isPlain: boolean): Run[] {
+export function barOf(view: View, width: number, pace: string, isPlain: boolean): Run[] {
   const eighths = Math.round(view.filled * 8)
   const full = Math.floor(eighths / 8)
   const marker = view.marker === null ? null : Math.min(width - 1, Math.floor(view.marker))
@@ -51,7 +51,7 @@ export function rowOf(scene: Scene, isPlain = false): Run[] {
   return joined(
     bars.flatMap((one, i) => {
       const view = viewOf(one.bar, width, scene)
-      return [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...withWords(view, bar(view, width, scene.look.theme.pace, isPlain), isPlain)]
+      return [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...withWords(view, barOf(view, width, scene.look.theme.pace, isPlain), isPlain)]
     }),
   )
 }

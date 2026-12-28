@@ -7,6 +7,7 @@ Three moving bars just above Claude Code's message box: how full the conversatio
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
+- **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
 
 ## Install
@@ -31,10 +32,10 @@ show_usage_7d=false
 
 | Where | What you get |
 |---|---|
-| Terminal, fullscreen layout | The moving bars, and the card when you point at one |
+| Terminal, fullscreen layout | The moving bars, the card when you point at one, and the panel |
 | Terminal, classic layout | The same bars, held still |
-| Desktop app, Code tab | The moving bars, drawn finer, and the card |
-| VS Code panel | Still bars, kept up to date |
+| Desktop app, Code tab | The moving bars, drawn finer, the card and the panel |
+| VS Code panel | Still bars, kept up to date, and the panel with `/bars panel` |
 | Desktop Chat and Cowork tabs, claude.ai, phones | Nothing: mods can't draw there |
 
 All three fit in a terminal of 80 columns. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
@@ -46,6 +47,7 @@ All three fit in a terminal of 80 columns. In less room the weekly bar goes firs
 | `/bars on` | Shows the bars |
 | `/bars still` | Shows them without the shine and the pulse |
 | `/bars off` | Hides them, also in your next sessions |
+| `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
 | `/bars demo` | Plays 24 seconds of made-up numbers, in the terminal and the desktop app |
 
 If less motion is asked for on your computer or in Claude Code, the bars hold still by themselves. They also rest while their window is not in front, if your terminal says so.

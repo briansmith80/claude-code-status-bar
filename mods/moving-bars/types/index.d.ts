@@ -8,11 +8,16 @@ export type Context = { kind: 'context'; tokens: number | null; window: number; 
 export type Gauge = Context | Limit
 /** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. */
 export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; left: number; columns: number }
+/** What the panel tells beside the bars: what the context is filled with, by Claude Code's own estimate, and what the chat cost. */
+export type Part = { name: string; tokens: number; color: string }
+export type Filling = { parts: Part[]; usd: number | null }
+/** Where the panel's button stands: at rest, asking if you are sure, at work, or with something to say about the last time. */
+export type Compacting = null | 'sure' | 'runs' | { text: string; isAlarm: boolean }
 /** `still` keeps the bars and stops the shine and the pulse. */
 export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null> }
+    'status-bar-moving-bars': { limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting> }
   }
 }

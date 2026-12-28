@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Card, Context, Gauge, Limit, Mode } from '../types'
+import type { Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part } from '../types'
 import { WORDS_WIDE } from './card'
 import { DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
+import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
 import { NAMES, readingOf } from './reading'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
@@ -23,6 +24,9 @@ const minute = atom({ plugin: 'status-bar-moving-bars', key: 'minute' } as const
 
 /** The bar under the pointer, as `bars.tsx` tells it. */
 const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as const, null, { shape: 'card-1' })
+/** For the panel, and kept up only while it is open. */
+const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as const, null, { shape: 'filling-1' })
+const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -62,30 +66,47 @@ let watching: ReturnType<EngineInterface['clock']['every']> | undefined
 const COMPACT_MS = 5 * 60_000
 /** When it couldn't say. */
 const RETRY_MS = 30_000
-let compacts: { model: string; tokens: number | null; window: number; at: number | null } | undefined
+/** With the panel open it is asked more often, as the panel tells what the context is filled with. */
+const OPEN_MS = 15_000
+let compacts: { model: string; tokens: number | null; window: number; at: number | null; parts: Part[] } | undefined
+let askedAt = 0
 let askFrom = 0
 /** A setting changed, and it may be this one. */
 let isUnsure = false
 
 async function weighOnce($: EngineInterface): Promise<void> {
-  if ((await modeNow($)) === 'off') return
+  const isOpen = await isPanelOpen($)
+  if (!isOpen && (await modeNow($)) === 'off') return
   const now = await $.clock.now()
-  const { tokens = null, window: full } = (await $.session.usage()).context
+  const { context: { tokens = null, window: full }, cost } = await $.session.usage()
   // Two models with the same window can compact at different points.
   const model = `${await $.session.model().catch(() => '')} ${full}`
-  if (isUnsure || (compacts !== undefined && compacts.model !== model) || (now >= askFrom && compacts?.tokens !== tokens)) {
+  if (isUnsure || (compacts !== undefined && compacts.model !== model) || ((now >= askFrom || (isOpen && now >= askedAt + OPEN_MS)) && compacts?.tokens !== tokens)) {
     isUnsure = false
+    askedAt = now
     askFrom = now + RETRY_MS
     const all = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
     if (all !== undefined) {
-      compacts = { model, tokens, window: all.rawMaxTokens, at: all.autoCompactThreshold ?? null }
+      compacts = { model, tokens, window: all.rawMaxTokens, at: all.autoCompactThreshold ?? null, parts: partsOf(all.categories) }
       askFrom = now + COMPACT_MS
     } else if (compacts?.model !== model) compacts = undefined
+  }
+  if (isOpen) {
+    const heard: Filling = { parts: compacts?.parts ?? [], usd: cost?.usd ?? null }
+    if (JSON.stringify(heard) !== JSON.stringify(await read($, filling))) await update($, filling, () => heard)
   }
   const { window, at } = compacts ?? { window: full, at: null }
   if (!(window > 0)) return
   const heard: Context = { kind: 'context', tokens, window, compactAt: at }
   if (JSON.stringify(heard) !== JSON.stringify(await read($, context))) await update($, context, () => heard)
+}
+
+/** What takes room now, the biggest first. */
+function partsOf(categories: readonly ContextCategory[] | undefined): Part[] {
+  return (categories ?? [])
+    .filter(({ kind, tokens }) => kind === 'used' && tokens > 0)
+    .map(({ name, tokens, color }) => ({ name, tokens, color }))
+    .sort((a, b) => b.tokens - a.tokens)
 }
 
 let weighing: Promise<void> | undefined
@@ -124,7 +145,7 @@ let everyMinute: ReturnType<EngineInterface['clock']['every']> | undefined
 let hasStill = false
 /** Once a minute: what other sessions heard since, a still bar's countdown, and a context that was cleared or compacted. */
 async function lookRound($: EngineInterface): Promise<void> {
-  if (hasStill) await update($, minute, n => n + 1)
+  if (hasStill || (await isPanelOpen($))) await update($, minute, n => n + 1)
   weigh($)
   // With an API key there are no limits, and another session's are not this one's.
   if ((await read($, limits)).length > 0) await hear($, shared(await $.store.get('limits')))
@@ -160,6 +181,46 @@ async function showing($: EngineInterface, now: number, canMove: boolean): Promi
   return { gauges, from, isDemo, picked, isOn: isDemo || (picked !== 'off' && gauges.length > 0) }
 }
 
+// ---- The panel ----
+
+const PANEL = 'usage'
+/** Whether it can be seen. The engine's word for it, which a reload of this module doesn't forget. */
+const isPanelOpen = async ($: EngineInterface): Promise<boolean> => (await $.ui.panes().catch(() => [])).some(({ id, isPlaced }) => id === PANEL && isPlaced)
+
+/** Opens it, or closes it when it is open. Says what became of it. */
+async function togglePanel($: EngineInterface): Promise<'open' | 'closed' | 'narrow'> {
+  if (await isPanelOpen($)) {
+    await $.ui.close({ id: PANEL })
+    return 'closed'
+  }
+  // A question from last time is not asked again.
+  await update($, compacting, (was): Compacting => (was === 'runs' ? was : null))
+  const { isPlaced } = await $.ui.open({ id: PANEL, title: 'Usage', columns: PANEL_WIDE, rows: PANEL_ROWS })
+  if (!isPlaced) {
+    await $.ui.close({ id: PANEL })
+    return 'narrow'
+  }
+  // The panel says all that a card says.
+  await update($, pointed, () => null)
+  isUnsure = true
+  weigh($)
+  return 'open'
+}
+
+const cut = (text: string): string => (text.length > 160 ? `${text.slice(0, 159)}…` : text)
+async function compactNow($: EngineInterface): Promise<void> {
+  if ((await read($, compacting)) === 'runs') return
+  await update($, compacting, (): Compacting => 'runs')
+  const said = await $.session.compact().then(
+    // It says how many tokens there are afterwards, but leaves out the tools and the memory files, so that is not the context's size.
+    ({ skip }): Compacting => (skip === undefined ? { text: "Done. The new size shows after Claude's next answer.", isAlarm: false } : { text: cut(`Not compacted: ${skip}`), isAlarm: true }),
+    (error: unknown): Compacting => ({ text: cut(`Not compacted: ${error instanceof Error ? error.message : String(error)}`), isAlarm: true }),
+  )
+  await update($, compacting, () => said)
+  isUnsure = true
+  weigh($)
+}
+
 /** The card with its border and a blank on each side. */
 const CARD_WIDE = WORDS_WIDE + 4
 
@@ -171,7 +232,7 @@ let isInPanel = false
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off or demo', immediate: true }).catch(() => undefined)
+    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, panel or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
     // After a reload nobody would take the old one away.
@@ -243,7 +304,11 @@ export const register: Register = on => {
       weigh($)
       return { text, isTextDisplayOnly: true }
     }
-    if (word !== 'demo') return { text: `Moving bars: ${await modeNow($)}. Type /bars on, still, off or demo.`, isTextDisplayOnly: true }
+    if (word === 'panel') {
+      const became = await togglePanel($)
+      return { text: became === 'open' ? 'Panel opened. /bars panel closes it.' : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
+    }
+    if (word !== 'demo') return { text: `Moving bars: ${await modeNow($)}. Type /bars on, still, off, panel or demo.`, isTextDisplayOnly: true }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
     await update($, demoFrom, () => now)
@@ -305,8 +370,11 @@ export const register: Register = on => {
 
   on('ui.message', async ($, e, next) => {
     if (e.element === 'bars') {
-      const card = e.data as Card | null
-      await update($, pointed, () => (card === null ? null : { ...card, surface: e.surface }))
+      const { card, isClick } = e.data as { card: Card | null; isClick: boolean }
+      const became = isClick ? await togglePanel($) : (await isPanelOpen($)) ? 'open' : 'closed'
+      await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, surface: e.surface }))
+      // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.
+      if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
     }
     return next(e)
   })
@@ -337,5 +405,28 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
+    const now = await $.clock.now()
+    const [{ gauges }, known, stands, { look, isPlain }] = await Promise.all([showing($, now, false), read($, filling), read($, compacting), dressNow($, now), read($, minute)])
+    const put = (to: Compacting) => (): void => void update($, compacting, was => (was === 'runs' ? was : to)).catch(() => undefined)
+
+    return panelOf($.ui.resolve(e), {
+      gauges,
+      filling: known,
+      compacting: stands,
+      look,
+      isPlain,
+      now,
+      columns: e.props.bodyColumns,
+      isTerminal: e.surface === 'terminal',
+      presses: {
+        // Claude Code refuses it while Claude works, so there is no use in asking.
+        ask: () => put(watching === undefined ? 'sure' : { text: 'Claude is still working. Try again when it is done.', isAlarm: true })(),
+        go: () => void compactNow($).catch(() => undefined),
+        leave: put(null),
+      },
+    })
   })
 }
