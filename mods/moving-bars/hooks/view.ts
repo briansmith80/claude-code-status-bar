@@ -107,9 +107,9 @@ export function fitting<T extends Fit>(bars: readonly T[], columns: number, most
     for (let notes = n; notes >= 0; notes -= 1) {
       const all = noted.filter(kind => kinds.indexOf(kind) < n)
       const withNote = all.slice(0, notes)
-      // The limit of one model costs the others nothing but length.
+      // The limit of one model costs the others nothing but length, and does without its own note.
       const isExtra = kinds[n - 1] === 'model_week'
-      if (isExtra && withNote.length < all.length) break
+      if (isExtra && withNote.length < all.filter(kind => kind !== 'model_week').length) break
       const words = some.map(({ kind, reading }) => reading.name.length + WORDS + (withNote.includes(kind) ? Math.max(NOTE, reading.note.length) + 1 : 0))
       const width = Math.min(most, Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n))
       if (width < (notes > 0 || isExtra ? GOOD : LEAST)) continue

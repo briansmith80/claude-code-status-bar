@@ -3155,7 +3155,8 @@ if [ "$show_usage_7d" = "true" ] && [ -n "$usage_7d" ]; then
   build_progress_bar "$u7_int" "$u7_target"; u7_bar_output="$REPLY_COLOUR"$'\n'"$REPLY"
   u7_bar_clr="${u7_bar_output%%$'\n'*}"
   u7_bar="${u7_bar_output#*$'\n'}"
-  if [ "$u7_prefix" = "wk" ]; then mark_above "usage_7d"; fi
+  # The limit of one model has a bar of its own there.
+  if [ "$u7_prefix" = "wk" ]; then mark_above "usage_7d"; else mark_above "usage_model"; fi
   add_seg "${u7_prefix}${u7_label:+ ${u7_label}} ${u7_bar} ${u7_bar_clr}${u7_int}%${CLR_RESET}${u7_suffix}" 3 "usage" "usage_7d"
 fi
 

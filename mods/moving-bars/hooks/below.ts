@@ -11,7 +11,7 @@ const WRITTEN: Record<Gauge['kind'], RegExp> = {
   context: /^(▲ )?(█|░|│)+ [0-9]+% of [0-9.]+[kM]$/,
   five_hour: /^5hr( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
   seven_day: /^wk( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
-  model_week: /^wk:[^()█░│]+( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
+  model_week: /^wk:[^\s█░│][^█░│]* (█|░|│)+ [0-9]+%~?$/,
 }
 
 /** `2x usage (6d12h)`. Known by its own label, as another status line may have a `Monthly usage (3d)`. */

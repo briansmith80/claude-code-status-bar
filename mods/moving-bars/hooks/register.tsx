@@ -258,8 +258,8 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 /** Whether the person has put the bars away with Claude Code's own `[-]`. */
 let isHidden = false
 
-/** What the status bar calls them. */
-const PARTS: Partial<Record<Above, string>> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d', promo: 'usage_promo' }
+/** What the status bar calls them. It drops the promotion early where room is short, and the words above may be all that tells it. */
+const PARTS: Partial<Record<Above, string>> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d', model_week: 'usage_model', promo: 'usage_promo', words: 'usage_promo' }
 /** Undefined until the terminal drew its row. */
 let barsAbove: Gauge['kind'][] | undefined
 /** Whether the terminal has room for a limit's card with the promotion in it, and a mouse to point with. */
@@ -296,7 +296,7 @@ function standAbove($: EngineInterface, now: number): void {
 async function tellBelow($: EngineInterface): Promise<void> {
   // A Claude Code started from this one gets the word too, so it says whose it is.
   const id = await $.session.id()
-  const parts = standing.flatMap(kind => PARTS[kind] ?? [])
+  const parts = [...new Set(standing.flatMap(kind => PARTS[kind] ?? []))]
   await $.env.set('STATUSLINE_ABOVE', parts.length === 0 ? undefined : [id, ...parts].join(' '))
 }
 

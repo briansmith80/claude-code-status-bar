@@ -93,7 +93,7 @@ const numberOnly: Shorter = part => {
   const words = plain(part.runs)
   const percent = / \d+%/.exec(words)?.[0]
   if (percent === undefined) return part
-  const name = /^(5hr|wk(:\S+)?) /.exec(words)?.[1] ?? 'ctx'
+  const name = /^(5hr|wk(?::.*?)?)(?= \(\S+\) [█░│]| [█░│])/.exec(words)?.[1] ?? 'ctx'
   return { ...part, runs: [{ text: name, dim: true }, { ...part.runs.findLast(({ text }) => /\d%/.test(text))!, text: percent }] }
 }
 
@@ -107,7 +107,7 @@ function calmed(part: Part): Part {
 }
 
 /** What happens when room is short, one after the other: a part gets shorter, or goes. The first of these is missed the least. */
-const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['limit', numberOnly], ['promo'], ['fast'], ['effort'], ['repo'], ['lines'], ['place', cutName], ['other'], ['model'], ['place'], ['limit']]
+const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['limit', numberOnly], ['fast'], ['effort'], ['repo'], ['lines'], ['place', cutName], ['other'], ['promo'], ['model'], ['place'], ['limit']]
 
 /** One row of so many columns, the right part at its end. */
 export function wordsRow(left: readonly Part[], right: readonly Part[], columns: number): Styled[] {

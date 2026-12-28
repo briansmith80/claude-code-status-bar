@@ -22,8 +22,6 @@ All notable changes to this project will be documented in this file.
 
   If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice, and their room goes to the other parts. The `2x usage` badge moves to the card of the two limits where there is room for it.
 
-  While Claude gives you extra usage, a green frame stands around the two limits, and two lights run round it once, in the terminal's fullscreen layout.
-
 ### Fixed
 
 - **The activity line showed tools that had long finished as still running**, with a timer that kept counting (`Bash … 46m57s`), and counted too few finished ones. Claude Code now also writes copies of earlier messages into the transcript, and the activity helper took those for new work. It reads only the conversation itself now, and forgets what it had wrongly remembered.

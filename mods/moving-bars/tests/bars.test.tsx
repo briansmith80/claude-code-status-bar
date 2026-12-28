@@ -1731,24 +1731,59 @@ test('the limit of one model is what the status bar wrote down, while that can b
 })
 
 test('its bar costs the others nothing but length, and says no more than it must', () => {
-  const four = readAll([...three, fable()], T)
-  let [fewest, most] = [Infinity, 0]
-  for (let columns = 1; columns < 260; columns += 1) {
-    const [without, all] = [fitting(readAll(three, T), columns), fitting(four, columns)]
-    const has = all.bars.some(({ bar }) => bar.kind === 'model_week')
-    const notes = (some: typeof all.bars | typeof without.bars): string => some.filter(({ bar }) => bar.kind !== 'model_week').map(({ bar, hasNote }) => `${bar.kind} ${hasNote}`).join()
-    expect([columns, notes(all.bars)]).toEqual([columns, notes(without.bars)])
-    expect([columns, (all.bars.at(-1)?.end ?? 0) <= columns, !has || all.width >= 10]).toEqual([columns, true, true])
-    if (has) fewest = Math.min(fewest, columns)
-    else most = Math.max(most, columns)
+  // Also when it warns: it needs no room for the time beside it.
+  for (const used of [11, 60, 80, 95]) {
+    const four = readAll([...three, fable(used)], T)
+    let [fewest, most] = [Infinity, 0]
+    for (let columns = 1; columns < 260; columns += 1) {
+      const [without, all] = [fitting(readAll(three, T), columns), fitting(four, columns)]
+      const has = all.bars.some(({ bar }) => bar.kind === 'model_week')
+      const notes = (some: typeof all.bars | typeof without.bars): string => some.filter(({ bar }) => bar.kind !== 'model_week').map(({ bar, hasNote }) => `${bar.kind} ${hasNote}`).join()
+      expect([columns, notes(all.bars)]).toEqual([columns, notes(without.bars)])
+      expect([columns, (all.bars.at(-1)?.end ?? 0) <= columns, !has || all.width >= 10]).toEqual([columns, true, true])
+      if (has) fewest = Math.min(fewest, columns)
+      else most = Math.max(most, columns)
+    }
+    expect([used, fewest, most]).toEqual([used, 102, 101])
   }
-  expect([fewest, most]).toEqual([102, 101])
   const row = (gauge: Gauge): string => text({ ...scene(0, 0, 40), bars: [bar(gauge)] }).trimEnd()
   expect([/^fable .* 11%$/.test(row(fable())), /^fable .* 80% ▲ \S+$/.test(row(fable(80)))]).toEqual([true, true])
   expect(wordsOf(fable(), T, PROMO)).toEqual({ title: 'Weekly Fable limit', percent: '11%', isHigh: false, lines: wordsOf({ ...fable(), kind: 'seven_day' }, T, null).lines, bonus: null })
   expect(/^Weekly Fable limit at 92%\./.test(warningOf(fable(92), T))).toBe(true)
   expect(toldFrom({ model_week: 5, five_hour: 'x' })).toEqual({ model_week: 5 })
 })
+
+test('it is told everywhere the other limits are, and never without them', async ($, on) => {
+  const usage = (): string => usageFile(Date.now(), [weekly(93, 'Fable', Date.now() + 80 * HOUR)])
+  const { said, clock, ui } = await warned($, on, { five: 42, usage })
+  await clock.advance(61_000)
+  expect(said.map(({ text }) => /^Weekly Fable limit at 93%/.test(text))).toEqual([true])
+  await ui.unmount()
+  const panel = await $.ui.mount(pane('terminal'))
+  expect(JSON.stringify(await panel.findAll({ type: 'Text' })).includes('Weekly Fable limit')).toBe(true)
+  await panel.unmount()
+  const still = await $.ui.mount(band('vscode'))
+  expect(JSON.stringify(await still.findAll({ type: 'Text' })).includes('fable')).toBe(true)
+  await still.unmount()
+})
+
+for (const [why, hasLimits, hours] of [['without the other limits', false, 80], ['once it was reset', true, 0.01]] as const) {
+  test(`${why} the limit of one model has no bar`, async ($, on) => {
+    const at = Date.now()
+    const kept = usageFile(at, [weekly(50, 'Fable', at + hours * HOUR)])
+    const clock = engine(on, { usage: () => kept, hasLimits: () => hasLimits, room: () => ({ window: 200_000, tokens: 90_000 }) })
+    await $.session.start(start)
+    await clock.settle()
+    const ui = await $.ui.mount(band('terminal'))
+    await (ui as never as Ui).advance(120)
+    if (hasLimits) expect(/fable/.test(await said(ui))).toBe(true)
+    await clock.advance(61_000)
+    await clock.settle()
+    await (ui as never as Ui).advance(1200)
+    expect(/fable/.test(await said(ui))).toBe(false)
+    await ui.unmount()
+  })
+}
 
 test('it stands above in place of the status bar\'s own, and goes with its file', async ($, on) => {
   let kept = usageFile(Date.now(), [weekly(81, 'Opus', Date.now() + 80 * HOUR)])
@@ -1880,6 +1915,9 @@ test('when room gets short the folder does first, then the least needed goes', (
     'project on ↱ main|+99 -2',
     'project on ↱ main',
   ])
+  // A promotion that no card tells stays longer than most: here is all there is of it.
+  const badge = sorted('2x usage (6d12h)').right
+  for (let columns = 100; columns > 34; columns -= 1) expect([columns, plain(wordsRow(left, badge, columns)).endsWith('2x usage (6d12h)')]).toEqual([columns, true])
   // The right side ends where the row ends.
   expect([...plain(wordsRow(left, sorted(OPUS).right, 120))].length).toBe(120)
   // With colours the branch is a run of its own, without them it is not.
@@ -1955,7 +1993,8 @@ async function wordsAbove(ui: unknown): Promise<string[]> {
 
 test('all the words stand above where there is room, and are in one place only', async ($, on) => {
   const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''))
-  expect([await left(), word.now]).toEqual(['', 'me-1 usage_5h usage_7d'])
+  // The badge too: here it is told by the words above, or by nothing.
+  expect([await left(), word.now]).toEqual(['', 'me-1 usage_5h usage_7d usage_promo'])
   const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s|│|[Bash 2]']
   expect(await wordsAbove(ui)).toEqual([lead, under, doing])
   await ui.unmount()

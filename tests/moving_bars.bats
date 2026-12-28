@@ -173,6 +173,10 @@ seed_promo() {
   [[ "$(strip_ansi "$before")" == *"wk:Opus"* ]] || { echo "no wk:Opus in: $before"; return 1; }
   run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=me-1 usage_7d"
   [ "$output" = "$before" ]
+  # But not where it has a bar of its own above.
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=me-1 usage_model"
+  local after; after="$(strip_ansi "$output")"
+  [[ "$after" == *"wk:Opus"* ]] && [ "${#after}" -gt "$(strip_ansi "$before" | wc -m)" ] || { echo "$after"; return 1; }
 }
 
 @test "parts that show above are not dropped, and don't shorten the folder" {
