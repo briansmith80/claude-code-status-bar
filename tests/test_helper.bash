@@ -21,6 +21,8 @@ setup() {
   # The script prefers CLAUDE_CONFIG_DIR over $HOME/.claude; a value in the
   # developer's shell would point every test at their real config.
   unset CLAUDE_CONFIG_DIR
+  # The moving bars mod sets it in the session these tests may be run from.
+  unset STATUSLINE_ABOVE
 
   # The script adopts a UTF-8 locale internally, so width assertions must
   # count characters too. A shell with no locale (Git Bash with LANG unset)

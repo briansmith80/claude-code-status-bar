@@ -102,8 +102,8 @@ export function refused(busy: Busy, id: string, at: number): Busy {
 }
 /** Unless Claude says or does something after it. */
 export const wentOn = (busy: Busy): Busy => (busy.turn?.until === null && busy.turn.isCut ? { ...busy, turn: { ...busy.turn, isCut: false } } : busy)
-/** The parts of the status bar's own line about it. Its counts are the end of one: `[Bash 22 · Edit 9]`, or `→ Read main.ts  [Bash 22 · Edit 9]`. */
-const COUNTS = /(^|^→ .*  )\[([^[\]]+ \d+)\]$/
+/** The parts of the status bar's own line about it. Its counts are the end of one: `[Bash 22 · Edit 9]`, or `→ Read main.ts  [Bash 22 · Edit 9]`. Where room was short ` …` comes after it. */
+const COUNTS = /(^|^→ .*  )\[([^[\]]+ \d+)\](?: …)?$/
 const partsOf = (line: string): { part: string; plain: string }[] => line.split('  │  ').map(part => ({ part, plain: part.replace(/\x1b\[[0-9;]*m/g, '') }))
 /** What the status bar counted, also before anything was heard here. */
 export function countsIn(line: string): Record<string, number> {
@@ -119,7 +119,7 @@ export function recounted(busy: Busy, counts: Record<string, number>): Busy {
   return more.length === 0 ? busy : { ...busy, counts: { ...busy.counts, ...Object.fromEntries(more) } }
 }
 /** That line without its counts. */
-export const uncounted = (line: string): string => partsOf(line).flatMap(({ part, plain }) => (!COUNTS.test(plain) ? [part] : COUNTS.exec(plain)![1] === '' ? [] : [part.replace(/  (?:\x1b\[[0-9;]*m)*\[[^[\]]+ \d+\](?=(?:\x1b\[[0-9;]*m)*$)/, '')])).join('  │  ')
+export const uncounted = (line: string): string => partsOf(line).flatMap(({ part, plain }) => (!COUNTS.test(plain) ? [part] : COUNTS.exec(plain)![1] === '' ? [] : [part.replace(/  (?:\x1b\[[0-9;]*m)*\[[^[\]]+ \d+\](?=(?:\x1b\[[0-9;]*m| …)*$)/, '')])).join('  │  ')
 
 /** `4s`, `2m5s`, `1h3m`. */
 export function lasted(ms: number): string {

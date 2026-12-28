@@ -3,7 +3,7 @@
 
 import type { ElementTable, RenderElement } from 'claude-code'
 
-import type { Limit, Saved } from '../types'
+import type { Gauge, Saved } from '../types'
 import { isOn, lookOf, picksOf, SETTINGS, themeOf } from './conf'
 import type { Picks, Setting } from './conf'
 import { THEME_NAMES } from './theme'
@@ -14,7 +14,7 @@ const SWITCH_WIDE = 28
 
 export type Turns = { pick: (picks: Picks) => void; theme: (name: string) => void; undo: () => void; back: () => void }
 /** `conf` is the file's text. `hasWords` says that the status bar is there, and drawn here. `kinds` are the limits the account has, or null where nobody knows yet. */
-type Shown = { conf: string; hasBlock: boolean; hasWords: boolean; isTerminal: boolean; isPlain: boolean; kinds: readonly Limit['kind'][] | null; modelName: string | null; saved: Saved; columns: number; turns: Turns }
+type Shown = { conf: string; hasBlock: boolean; hasWords: boolean; isTerminal: boolean; isPlain: boolean; kinds: readonly Gauge['kind'][] | null; modelName: string | null; saved: Saved; columns: number; turns: Turns }
 
 const HEADS = [
   ['bar', 'Bars'],

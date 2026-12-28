@@ -54,7 +54,7 @@ const isPlain = (value: string): boolean => new RegExp(`^(?:${PLAIN})$`).test(va
 /** Every line that names the key only sets it, and does nothing else. */
 const isListed = (text: string, key: string): boolean => (text.match(new RegExp(`^[^#\\n]*\\b${key}\\b.*$`, 'gm')) ?? []).every(line => new RegExp(`^${key}=(?:${PLAIN})(?:[ \\t]+#.*|[ \\t]*)$`).test(line))
 /** Whether what is read here is sure to be what bash makes of it: a person may have written an `if`, or text that only looks like a setting. */
-const isSure = (text: string, key: string): boolean => !/^[^#\n]*(?:\b(?:if|case|for|while|until)\b|<<|\(\)|\\\r?$)/m.test(text) && isListed(text, key)
+const isSure = (text: string, key: string): boolean => !/^[^#\n]*(?:\b(?:if|case|for|while|until|source)\b|(?:^|[;&|])[ \t]*\.[ \t]|<<|\(\)|\\\r?$)/m.test(text) && isListed(text, key)
 
 /** `__ALL__` is every part but the line of what Claude is doing. */
 const PRESETS: Record<string, readonly [string, string, string]> = {
@@ -113,7 +113,7 @@ export const themeOf = (text: string): string => {
 
 const FROM = '# >>> Picked in the settings tab of the moving bars. It wins over the lines above.'
 const TO = '# <<< Without these lines everything is as it was.'
-const BLOCK = new RegExp(`(?:^|\\n)${FROM.replaceAll('.', '\\.')}\\r?\\n((?:\\w+=[^\\n]*\\n)*)${TO.replaceAll('.', '\\.')}(?:\\r?\\n|$)`)
+const BLOCK = new RegExp(`(?:^|\\n)${FROM.replaceAll('.', '\\.')}\\r?\\n((?:\\w+=(?:${PLAIN})\\r?\\n)*)${TO.replaceAll('.', '\\.')}(?:\\r?\\n|$)`)
 /** What stands in it, or nothing. Anything else in there is a person's, and then it is none of ours. */
 export const blockIn = (text: string): string => BLOCK.exec(text)?.[1] ?? ''
 /** The file with other lines in it, or without it. */
@@ -125,6 +125,15 @@ export function withBlock(text: string, lines: string): string {
   return `${own}${own === '' || own.endsWith('\n') ? '' : '\n'}${/\\\r?\n?$/.test(own) ? '\n' : ''}${FROM}\n${lines}${TO}\n`
 }
 
+/** The entries of the block that count: what a person wrote below it has the last word. */
+function standingIn(text: string): Map<string, string> {
+  const block = blockIn(text)
+  return new Map([...block.matchAll(/^(\w+)=/gm)].map(([, key]) => [key!, last(block, key!) ?? ''] as const).filter(([key, value]) => valueIn(text, key) === bare(value)))
+}
+const said = (entries: ReadonlyMap<string, string>): string => [...entries].map(([key, value]) => `${key}=${value}\n`).join('')
+/** The same as lines, to go back to. */
+export const countingIn = (text: string): string => said(standingIn(text))
+
 /** A part that stands in no line can't show, so it gets a place in the one where it usually is. */
 function placed(text: string, token: string): [key: string, line: string] | null {
   const lines = linesIn(text)
@@ -133,8 +142,10 @@ function placed(text: string, token: string): [key: string, line: string] | null
   const usual = isWork ? presetIn(text).indexOf('activity') : PRESETS['three-line']!.findIndex(line => has(line, token))
   const isFit = (line: string | undefined): boolean => line !== undefined && wordsIn(line).some(word => word !== 'activity')
   const at = isWork ? (isAll(lines[usual]!) ? lines.findIndex(line => !isAll(line)) : usual) : isFit(lines[usual]) ? usual : Math.max(0, lines.findIndex(isFit))
-  const line = lines[at]!
-  if (!isPlain(line) || !isListed(text, `line${at + 1}`)) throw new Error(`line${at + 1} in statusline.conf is written in a way that this tab can't change.`)
+  const line = lines[at]
+  // Without a line of its own it has the layout's, so that has to be sure.
+  const key = last(text, `line${at + 1}`) === undefined ? 'layout' : `line${at + 1}`
+  if (line === undefined || !isPlain(line) || !isListed(text, key)) throw new Error(`${key} in statusline.conf is written in a way that this tab can't change.`)
   const words = wordsIn(line)
   // The line of what Claude is doing is the last on its line.
   const end = words.at(-1) === 'activity' ? words.length - 1 : words.length
@@ -144,9 +155,14 @@ function placed(text: string, token: string): [key: string, line: string] | null
 /** The file with these switched on or off, or with another theme. */
 export function changed(text: string, picks: Picks, theme?: string): string {
   const own = withBlock(text, '')
-  // What a person wrote below the block has the last word already.
-  const kept = new Map([...blockIn(text).matchAll(/^(\w+)=/gm)].map(([, key]) => [key!, last(blockIn(text), key!) ?? ''] as const).filter(([key, value]) => valueIn(text, key) === bare(value)))
-  const now = (): string => withBlock(own, [...kept].map(([key, value]) => `${key}=${value}\n`).join(''))
+  const kept = standingIn(text)
+  // The older name is only for a person who still has it.
+  const [older, weekly] = ['show_usage_weekly', kept.get('show_usage_weekly')]
+  if (weekly !== undefined && keyIn(own, 'show_usage_7d') !== older) {
+    kept.delete(older)
+    kept.set('show_usage_7d', weekly)
+  }
+  const now = (): string => withBlock(own, said(kept))
   for (const [name, is] of Object.entries(picks)) {
     const [key, one] = [keyIn(own, name), settingOf(name)]
     const { token } = one

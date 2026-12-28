@@ -124,3 +124,25 @@ stdin_json() {
   assert_plain_contains "28%"
   assert_plain_not_contains "wk:"
 }
+
+# ── The moving bars mod ──────────────────────────────────────
+# It draws that limit as a bar of its own, from the cache this script writes.
+
+@test "without the wk bar the scoped limit is only fetched for a mod that draws it" {
+  mkdir -p "${TEST_HOME}/trap"
+  printf '#!/bin/bash\necho "$*" >> "%s/curl-calls.log"\nexit 7\n' "${TEST_HOME}" > "${TEST_HOME}/trap/curl"
+  chmod +x "${TEST_HOME}/trap/curl"
+  printf '%s' '{"claudeAiOauth":{"accessToken":"test-only"}}' > "${TEST_HOME}/.claude/.credentials.json"
+  write_conf "show_usage_7d=false"
+  run_statusline_env "$(stdin_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  sleep 1
+  run grep -c "oauth/usage" "${TEST_HOME}/curl-calls.log"
+  [ "$status" -ne 0 ]
+  run_statusline_env "$(stdin_json)" "PATH=${TEST_HOME}/trap:${PATH}" "STATUSLINE_ABOVE=me-1 context"
+  assert_plain_not_contains "wk:"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    grep -q "oauth/usage" "${TEST_HOME}/curl-calls.log" 2>/dev/null && break
+    sleep 0.5
+  done
+  grep -q "oauth/usage" "${TEST_HOME}/curl-calls.log"
+}

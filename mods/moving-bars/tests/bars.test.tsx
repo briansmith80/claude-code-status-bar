@@ -2707,7 +2707,9 @@ test('a block that is not whole takes nothing of the person\'s with it', () => {
   const half = `# mine\n${block.split('\n').slice(0, 2).join('\n')}\n\n# my notes\nif [ "$HOSTNAME" = work ]; then\n  show_branch=false\nfi\n`
   const odd = `# mine\n${block.replace('show_cost=false\n', 'show_cost=false\n# a note\n')}`
   const long = `# mine\n${block.replace('show_cost=false\n', 'line1="model effort \\\n  dir branch"\n')}`
-  for (const conf of [half, odd, long]) {
+  // Written into it by hand: cut in the middle, bash would stop there and the whole status bar with it.
+  const byHand = ['bar_width=$([ "$COLUMNS" -gt 100 ] && echo 20 || echo 10)', 'x=(a b)', 'note="say \\"hi\\" now"', 'show_stash=false; git_timeout=3', 'show_stash=false # not here', 'x=`date`'].map(line => `# mine\n${block.replace('show_cost=false\n', `show_cost=false\n${line}\n`)}`)
+  for (const conf of [half, odd, long, ...byHand]) {
     let is = conf
     for (const [key, to] of [['show_context_bar', false], ['show_usage_5h', false], ['show_context_bar', true]] as const) {
       is = changed(is, { [key]: to })
@@ -2751,6 +2753,42 @@ test('what bash may read otherwise is said in so many words', () => {
   expect(isSet('line1="__ALL__ activity"\n', 'show_cost')).toBe(false)
 })
 
+test('where it is not sure what counts, a part gets no place, and it says why', () => {
+  const why = (conf: string, picks: Record<string, boolean>): string => {
+    try {
+      changed(conf, picks)
+      return ''
+    } catch (error) {
+      return String(error)
+    }
+  }
+  // The line comes from the layout here, which only counts sometimes.
+  expect(/layout in statusline\.conf is written in a way/.test(why('if a; then\n  layout=stacked\nfi\n', { show_cost_rate: true }))).toBe(true)
+  // There is no line for it at all.
+  expect(/statusline\.conf is written in a way/.test(why('line1="__ALL__"\nline2="__ALL__"\nline3="__ALL__"\n', { show_activity: true }))).toBe(true)
+  // Another file may say something else, so the pick is always written down.
+  for (const other of ['. ~/other.conf', 'source ~/other.conf', '[ -f x ] && . x']) expect([other, blockIn(changed(`${other}\n`, { show_cost: true }))]).toEqual([other, 'show_cost=true\n'])
+  // Not every dot is one.
+  expect(blockIn(changed('# see . here\ncolour_theme=nord\n', { show_cost: true }))).toBe('')
+})
+
+test('the older name of the weekly bar goes from the block with the person\'s own line', () => {
+  const block = changed('show_usage_weekly=true\n', { show_usage_7d: false })
+  expect(blockIn(block)).toBe('show_usage_weekly=false\n')
+  const without = changed(block.replace('show_usage_weekly=true\n', ''), { show_cost: false })
+  expect([blockIn(without), isSet(without, 'show_usage_7d')]).toEqual(['show_usage_7d=false\nshow_cost=false\n', false])
+  expect(isSet(changed(without, { show_usage_7d: true }), 'show_usage_7d')).toBe(true)
+})
+
+test('undo leaves alone what a person wrote below the block', async ($, on) => {
+  const { ui, press, now } = await tabbed($, on, `${changed(MINE, { show_stash: true }, 'dracula')}colour_theme=matrix\n`)
+  await press('show_cost')
+  expect([themeOf(now()!), isSet(now()!, 'show_cost')]).toEqual(['matrix', false])
+  await press('undo')
+  expect([themeOf(now()!), isSet(now()!, 'show_cost'), isSet(now()!, 'show_stash')]).toEqual(['matrix', true, true])
+  await ui.unmount()
+})
+
 test('undo leaves alone what another chat picked after it', async ($, on) => {
   const { ui, files, press, now, at } = await tabbed($, on, MINE)
   await press('show_cost')
@@ -2773,15 +2811,22 @@ test('two chats at the same moment both get what they picked, and the copy is th
 })
 
 test('counts are only what stands at the end of a part, under the names that are used here', () => {
-  const lines: [string, Record<string, number>, string][] = [
+  const lines: [string, Record<string, number>, string | null][] = [
     ['[mcp__playwright__browser_click 2 · Bash 1 · mcp__other__browser_click 3]', { browser_click: 5, Bash: 1 }, ''],
     ['→ Read main.ts  [Bash 22 · Edit 9]  │  ⚒ research 12s', { Bash: 22, Edit: 9 }, '→ Read main.ts  │  ⚒ research 12s'],
     ['⠸ Bash test[case 1]  │  [Bash 2]', { Bash: 2 }, '⠸ Bash test[case 1]'],
     ['⚒ [PR 82] review the diff 12s', {}, '⚒ [PR 82] review the diff 12s'],
     ['⚒ look at [PR 82]', {}, '⚒ look at [PR 82]'],
     [`${E}[36m→${E}[2m Read main.ts  [Bash 22]${E}[0m`, { Bash: 22 }, `${E}[36m→${E}[2m Read main.ts${E}[0m`],
+    // Where room was short.
+    ['[Bash 22 · Edit 9] …', { Bash: 22, Edit: 9 }, ''],
+    ['→ Read main.ts  [Bash 22] …', { Bash: 22 }, '→ Read main.ts …'],
+    [`${E}[2m→ Read main.ts  [Bash 22]${E}[0m${E}[2m …${E}[0m`, { Bash: 22 }, null],
   ]
-  for (const [line, counts, rest] of lines) expect([line, countsIn(line), uncounted(line)]).toEqual([line, counts, rest])
+  for (const [line, counts, rest] of lines) {
+    const left = uncounted(line)
+    expect([line, countsIn(line), rest === null ? /\[Bash/.test(left) : left]).toEqual([line, counts, rest ?? false])
+  }
 })
 
 for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Bash 22 · Edit 9]', ['→ Read main.ts']]] as const) {
@@ -2794,29 +2839,40 @@ for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Ba
   })
 }
 
+const answered = async ($: Engine): Promise<void> => void (await $.turn.complete({ turnId: 't', reason: 'answer', text: '' } as never))
+
 test('there is a switch for the limits that the account has, and for no others', async ($, on) => {
+  on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, press, words, now } = await tabbed($, on, 'show_usage_7d=false\n', { hasLimits: () => false })
   const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Settings\||\|● Model\|.*/g, '')
   const inAnHour = new Date(Date.now() + HOUR).toISOString()
   // Before Claude's first answer nobody knows.
   expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
   await measure($, [], ['context'])
+  await state($, 'busy')
+  await measure($, [], ['context'])
+  // Nor after Esc.
+  await $.turn.complete({ turnId: 't', reason: 'aborted', text: '' } as never)
   await clock.settle()
   expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
   for (const [has, are] of [
     [['seven_day'], '● Context|○ Weekly limit'],
-    [['five_hour'], '● Context|● 5-hour limit'],
+    // The answer named one only, but the other one is still known.
+    [['five_hour'], '● Context|● 5-hour limit|○ Weekly limit'],
     // As with an API key.
     [[], '● Context'],
+    [['five_hour'], '● Context|● 5-hour limit'],
     [['five_hour', 'seven_day', 'spend_limit'], '● Context|● 5-hour limit|○ Weekly limit'],
   ] as const) {
     await state($, 'busy')
     await measure($, has.map(kind => ({ kind, percentUsed: 12, resetsAt: inAnHour })))
+    if (has.length === 0) await answered($)
     await clock.settle()
     expect([has, await bars()]).toEqual([has, are])
   }
   // Another look or an undo doesn't trip over one that isn't there.
   await measure($, [])
+  await answered($)
   await clock.settle()
   await ui.select({ key: 'look', value: 'full' })
   await clock.settle()
@@ -2827,12 +2883,24 @@ test('there is a switch for the limits that the account has, and for no others',
 })
 
 test('an account without limits has no switch for one model\'s either', async ($, on) => {
+  on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, words } = await tabbed($, on, 'usage_scoped=false\n', { hasLimits: () => false })
   expect(/Model weekly/.test(await words())).toBe(true)
   await state($, 'busy')
-  await measure($, [])
+  await answered($)
   await clock.settle()
   expect(/weekly/i.test(await words())).toBe(false)
+  await ui.unmount()
+})
+
+test('the switch of one model\'s limit stays where it is when it is switched on again', async ($, on) => {
+  const { ui, clock, press, words, files, at } = await tabbed($, on, 'usage_scoped=false\n', { usage: usageFile(Date.now(), [weekly(11, 'Fable', Date.now() + 90 * HOUR)]) })
+  await state($, 'busy')
+  await measure($, [{ kind: 'seven_day', percentUsed: 12, resetsAt: new Date(Date.now() + HOUR).toISOString() }])
+  await clock.settle()
+  expect(/○ Model weekly/.test(await words())).toBe(true)
+  await press('usage_scoped')
+  expect([/● Fable weekly/.test(await words()), files.all.has(`${at}/.statusline-usage-cache`)]).toEqual([true, true])
   await ui.unmount()
 })
 

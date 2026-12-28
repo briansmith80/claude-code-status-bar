@@ -5,7 +5,7 @@ import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Li
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
-import { blockIn, changed, goneIn, hiddenIn, isSet, SETTINGS, withBlock } from './conf'
+import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
@@ -107,6 +107,7 @@ function save($: EngineInterface, by: (conf: string) => string, text: string): v
   saving = saving.then(async () => {
     const done = await saveNow($, by, text).catch((error: unknown): Saved => ({ text: cut(`Not saved: ${error instanceof Error ? error.message : String(error)}`), isAlarm: true, undo: null, made: '' }))
     dress = undefined
+    await lookAtModel($, await $.clock.now()).catch(() => undefined)
     await update($, saved, () => done)
   }).catch(() => undefined)
 }
@@ -122,7 +123,7 @@ async function saveNow($: EngineInterface, by: (conf: string) => string, text: s
       const was = is ?? ''
       if (was.includes('\ufffd')) throw new Error('statusline.conf has signs in it that would get lost.')
       const to = by(was)
-      const done = { text, isAlarm: false, undo: blockIn(was), made: blockIn(to) }
+      const done = { text, isAlarm: false, undo: countingIn(was), made: blockIn(to) }
       if (to === was) return done
       await $.fs.write(next, to)
       if (was !== '' && blockIn(was) === '') await $.fs.write(`${path}${COPY}`, was)
@@ -234,11 +235,15 @@ async function hear($: EngineInterface, heard: readonly Limit[], add = joined): 
   atReset = all.length === 0 ? undefined : $.clock.after(Math.min(...all.map(({ resetAt }) => resetAt)) - now + 1000, () => void hear($, []).catch(() => undefined))
 }
 
-/** None at all counts too, once Claude has answered: so it is with an API key. */
-async function learn($: EngineInterface, heard: readonly Limit[]): Promise<void> {
-  if (heard.length === 0 && !hasWorked) return
+/** None at all only counts right after an answer of Claude's: so it is with an API key. */
+async function learn($: EngineInterface, heard: readonly Limit[], isAnswered = false): Promise<void> {
+  if (heard.length === 0 && !isAnswered) return
   const all = heard.map(({ kind }) => kind)
   if ((await read($, limitKinds))?.join() !== all.join()) await update($, limitKinds, () => all)
+}
+
+async function learnFromAnswer($: EngineInterface): Promise<void> {
+  await learn($, limitsFrom((await $.session.usage()).rateLimits, 0), true)
 }
 
 /** Long enough to read it on coming back to the window. */
@@ -554,6 +559,7 @@ export const register: Register = on => {
     // By Esc, or by an error.
     const isCut = e.reason !== 'answer'
     if (e.agentId === undefined) change($, (is, now) => stopped(is, now, isCut), false)
+    if (e.agentId === undefined && !isCut) void learnFromAnswer($).catch(() => undefined)
     return next(e)
   })
   on('agent.spawn', async ($, e, next) => {
@@ -866,7 +872,8 @@ export const register: Register = on => {
               hasWords: hasBar,
               isTerminal,
               isPlain,
-              kinds: has,
+              // One that has a bar has a switch, whatever the last answer named.
+              kinds: has && [...has, ...gauges.flatMap(({ kind }) => (kind === 'context' ? [] : [kind]))],
               modelName: ofModel?.model ?? null,
               saved: said,
               columns: e.props.bodyColumns,
