@@ -9,7 +9,8 @@ import { NEAR, readingOf, size } from './reading'
 export type Line = { text: string; isAlarm: boolean }
 export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[]; bonus: string | null }
 
-export const TITLES: Record<Gauge['kind'], string> = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
+const TITLES = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
+export const titleOf = (gauge: Gauge): string => (gauge.kind === 'model_week' ? `Weekly ${gauge.model} limit` : TITLES[gauge.kind])
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** So many columns hold every line there is. */
 export const WORDS_WIDE = 36
@@ -50,8 +51,8 @@ function linesOf(gauge: Gauge, now: number): Line[] {
   return [line(`Resets in ${duration(reset - secs)}, ${momentOf(gauge.resetAt, now)}`), line(`Even pace now: ${pacingTarget(reset, span, secs)}% (upright line)`), speed]
 }
 
-/** A promotion counts for both limits, and says nothing of the context. */
+/** A promotion counts for both limits, and says nothing of the context. Nobody says if it does for one model's. */
 export function wordsOf(gauge: Gauge, now: number, promo: Promo | null): Words {
   const { percent, isHigh } = readingOf(gauge, now)
-  return { title: TITLES[gauge.kind], percent, isHigh, lines: linesOf(gauge, now), bonus: gauge.kind === 'context' ? null : bonusOf(promo, now) }
+  return { title: titleOf(gauge), percent, isHigh, lines: linesOf(gauge, now), bonus: gauge.kind === 'context' || gauge.kind === 'model_week' ? null : bonusOf(promo, now) }
 }

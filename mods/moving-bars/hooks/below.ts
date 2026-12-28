@@ -6,11 +6,12 @@
 import type { Above, Gauge, Raised } from '../types'
 
 const STYLES = /\x1b\[[0-9;]*m/g
-/** How the status bar writes each. A weekly limit for one model has its name in front (`wk:Opus`) and stays: this mod doesn't know that one. A context without its size stays too, as many a status line has a bar with a percentage. tests/moving_bars.bats in the repo holds these against the script. */
+/** How the status bar writes each. A weekly limit for one model has its name in front (`wk:Opus`). A context without its size stays too, as many a status line has a bar with a percentage. tests/moving_bars.bats in the repo holds these against the script. */
 const WRITTEN: Record<Gauge['kind'], RegExp> = {
   context: /^(▲ )?(█|░|│)+ [0-9]+% of [0-9.]+[kM]$/,
   five_hour: /^5hr( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
   seven_day: /^wk( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
+  model_week: /^wk:[^()█░│]+( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
 }
 
 /** `2x usage (6d12h)`. Known by its own label, as another status line may have a `Monthly usage (3d)`. */

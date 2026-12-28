@@ -5,7 +5,9 @@ export type Limit = { kind: 'five_hour' | 'seven_day'; used: number; resetAt: nu
  * Code counts against: the model's window, or a smaller one set for compacting.
  */
 export type Context = { kind: 'context'; tokens: number | null; window: number; compactAt: number | null }
-export type Gauge = Context | Limit
+/** The weekly limit of one model, which some accounts have as well. */
+export type ModelLimit = { kind: 'model_week'; model: string; used: number; resetAt: number; at: number }
+export type Gauge = Context | Limit | ModelLimit
 /** A usage promotion: what the status bar calls it (`2x`), and from when to when it runs, in milliseconds. */
 export type Promo = { label: string; from: number; to: number }
 /** What can stand above the message box in place of the status bar. The promotion does so in the card of a limit, all the other `words` beside and under the bars, and what Claude is doing (`busy`) under those. */
@@ -36,6 +38,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { hasBorder: boolean; limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]> }
+    'status-bar-moving-bars': { hasBorder: boolean; limits: Shaped<Limit[]>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]> }
   }
 }

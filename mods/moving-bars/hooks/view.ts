@@ -4,7 +4,7 @@
 // makes a row of text of it, `smooth.ts` boxes with parts of a cell.
 
 import type { Gauge } from '../types'
-import { NAMES, readingOf } from './reading'
+import { readingOf } from './reading'
 import type { Reading } from './reading'
 import type { Look } from './theme'
 import { fillFor } from './theme'
@@ -43,9 +43,9 @@ export const GOOD = 10
 /** With nothing left to go but a whole bar. */
 const LEAST = 6
 /** What stays when there is no room for all. */
-const FIRST: readonly Gauge['kind'][] = ['five_hour', 'context', 'seven_day']
+const FIRST: readonly Gauge['kind'][] = ['five_hour', 'context', 'seven_day', 'model_week']
 /** Whose note stays the longest, when the bars need the room. The card has them all. */
-const NOTED: readonly Gauge['kind'][] = ['five_hour', 'seven_day', 'context']
+const NOTED: readonly Gauge['kind'][] = ['five_hour', 'seven_day', 'context', 'model_week']
 
 export type Rgb = [number, number, number]
 export const rgb = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
@@ -64,7 +64,7 @@ function along(stops: readonly Rgb[], at: number): Rgb {
 const breath = (t: number, ms: number): number => (1 - Math.cos((2 * Math.PI * t) / ms)) / 2
 
 export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNote: boolean, { t, isWorking, isStill, look, pointed }: Scene): View {
-  const { percent, note, isOver, isHigh } = reading
+  const { name, percent, note, isOver, isHigh } = reading
   const filled = (shown / 100) * width
   const marker = reading.marker === null ? null : (reading.marker / 100) * width
   // A full limit stops the work, a full context only gets compacted: that one stays calm.
@@ -74,7 +74,7 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNo
   const stops = fillFor(look, shown).map(rgb)
 
   return {
-    name: NAMES[kind],
+    name,
     isPointed: kind === pointed,
     filled,
     marker,
@@ -94,20 +94,25 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNo
 }
 
 /** How long its note is decides where a bar goes. */
-export type Fit = { kind: Gauge['kind']; reading: { note: string } }
+export type Fit = { kind: Gauge['kind']; reading: { name: string; note: string } }
 export const readAll = <T extends Gauge>(gauges: readonly T[], now: number): (T & { reading: Reading })[] => gauges.map(gauge => ({ ...gauge, reading: readingOf(gauge, now) }))
 /** Where a bar goes with its words, and if its note is one of them. */
 export type Place<T> = { bar: T; left: number; end: number; hasNote: boolean }
 /** The bars that fit side by side in so many columns, and how wide each is, `most` at most. First they all get shorter, then the notes go, and a bar goes last. */
 export function fitting<T extends Fit>(bars: readonly T[], columns: number, most = Infinity): { bars: Place<T>[]; width: number } {
-  const [kinds, noted] = [FIRST, NOTED].map(all => all.filter(kind => bars.some(bar => bar.kind === kind))) as [Gauge['kind'][], Gauge['kind'][]]
+  const kinds = FIRST.filter(kind => bars.some(bar => bar.kind === kind))
+  const noted = NOTED.filter(kind => bars.some(bar => bar.kind === kind && bar.reading.note !== ''))
   for (let n = kinds.length; n > 0; n -= 1) {
     const some = bars.filter(({ kind }) => kinds.indexOf(kind) < n)
     for (let notes = n; notes >= 0; notes -= 1) {
-      const withNote = noted.filter(kind => kinds.indexOf(kind) < n).slice(0, notes)
-      const words = some.map(({ kind, reading }) => NAMES[kind].length + WORDS + (withNote.includes(kind) ? Math.max(NOTE, reading.note.length) + 1 : 0))
+      const all = noted.filter(kind => kinds.indexOf(kind) < n)
+      const withNote = all.slice(0, notes)
+      // The limit of one model costs the others nothing but length.
+      const isExtra = kinds[n - 1] === 'model_week'
+      if (isExtra && withNote.length < all.length) break
+      const words = some.map(({ kind, reading }) => reading.name.length + WORDS + (withNote.includes(kind) ? Math.max(NOTE, reading.note.length) + 1 : 0))
       const width = Math.min(most, Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n))
-      if (width < (notes > 0 ? GOOD : LEAST)) continue
+      if (width < (notes > 0 || isExtra ? GOOD : LEAST)) continue
       let next = 0
       // The cells that are left over go after the first one, so that the last one ends where the row does.
       const rest = most === Infinity ? columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP - n * width : 0

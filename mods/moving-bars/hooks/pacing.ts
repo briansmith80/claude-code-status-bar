@@ -3,9 +3,9 @@
 // status bar never disagree. tests/vectors.ts holds the shared cases;
 // tests/moving_bars.bats in the repo runs them through the bash functions.
 
-import type { Limit } from '../types'
+import type { Limit, ModelLimit } from '../types'
 
-export const WINDOW_SECS: Record<Limit['kind'], number> = { five_hour: 5 * 3600, seven_day: 7 * 86400 }
+export const WINDOW_SECS: Record<(Limit | ModelLimit)['kind'], number> = { five_hour: 5 * 3600, seven_day: 7 * 86400, model_week: 7 * 86400 }
 
 /** Percent of the window gone by, rounded: where an even spend would be. */
 export function pacingTarget(resetEpoch: number, windowSecs: number, now: number): number {

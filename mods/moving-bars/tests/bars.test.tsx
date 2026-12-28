@@ -15,6 +15,7 @@ import { bonusOf, promoFrom } from '../hooks/promo'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
+import { modelLimitFrom } from '../hooks/scoped'
 import { boxesOf } from '../hooks/smooth'
 import { styled, wideOf } from '../hooks/styled'
 import type { Styled } from '../hooks/styled'
@@ -23,7 +24,7 @@ import { fitting, readAll } from '../hooks/view'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
 import { chatIn, sideBySide, sorted, wordsRow } from '../hooks/words'
-import type { Busy, Context, Gauge, Helper, Limit, Promo } from '../types'
+import type { Busy, Context, Gauge, Helper, Limit, ModelLimit, Promo } from '../types'
 import { CONTEXTS, VECTORS } from './vectors'
 
 const HOUR = 3600e3
@@ -67,7 +68,7 @@ test('the bars get shorter first, then their notes go, and a bar goes last', () 
   const seen: [string, number, number][] = []
   for (let columns = 110; columns > 0; columns -= 1) {
     const { bars, width } = fitting(readAll(three, T), columns)
-    const is = bars.map(({ bar, hasNote }) => ({ context: 'ctx', five_hour: '5h', seven_day: 'wk' })[bar.kind] + (hasNote ? '+' : '')).join(' ')
+    const is = bars.map(({ bar, hasNote }) => ({ context: 'ctx', five_hour: '5h', seven_day: 'wk', model_week: 'fable' })[bar.kind] + (hasNote ? '+' : '')).join(' ')
     const last = seen.at(-1)
     if (last?.[0] !== is) seen.push([is, width, width])
     else [last[1], last[2]] = [Math.min(last[1], width), Math.max(last[2], width)]
@@ -198,7 +199,7 @@ const windows = (now: number, five: number | undefined, week: number | undefined
   ].filter(one => one.percentUsed !== undefined)
 const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: { window: 0 }, rateLimits, changed } as never)
 
-function engine(on: On, { conf = '', promo = () => '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true, model = () => 'opus', clock: given }: { conf?: string; promo?: () => string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object | Promise<object>; clock?: ReturnType<typeof mock.clock>; hasLimits?: () => boolean; model?: () => string } = {}) {
+function engine(on: On, { conf = '', promo = () => '', usage = () => '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true, model = () => 'opus', clock: given }: { conf?: string; promo?: () => string; usage?: () => string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object | Promise<object>; clock?: ReturnType<typeof mock.clock>; hasLimits?: () => boolean; model?: () => string } = {}) {
   const now = Date.now()
   const clock = given ?? mock.clock(on, { now })
   if (kept !== null) mock.store(on, kept)
@@ -207,7 +208,7 @@ function engine(on: On, { conf = '', promo = () => '', kept = {}, five = 42, wee
     { kind: 'seven_day', percentUsed: 31.9, resetsAt: new Date(now + weekHours * HOUR).toISOString() },
   ]
   on('env.get', (_, e) => ({ value: ({ HOME: '/home/me', ...env } as Record<string, string>)[(e as unknown as { name: string }).name] }) as never)
-  on('fs.read', (_, e) => ({ value: /promo-cache$/.test((e as unknown as { path: string }).path) ? promo() : conf }) as never)
+  on('fs.read', (_, e) => ({ value: /promo-cache$/.test((e as unknown as { path: string }).path) ? promo() : /usage-cache$/.test((e as unknown as { path: string }).path) ? usage() : conf }) as never)
   on('command.register', () => ({ value: { command: 'bars' } }) as never)
   on('session.usage', async (_, e) => ({ value: { startedAt: 0, context: await room((e as { breakdown?: string }).breakdown === 'summary'), rateLimits: hasLimits() ? rateLimits : [] } }) as never)
   on('session.model', () => ({ value: model() }) as never)
@@ -1225,7 +1226,7 @@ test('the message says how full, when it runs out and when it resets', () => {
 })
 
 /** One session at 93% of the 5 hours, unless told otherwise, and what it told. */
-async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, env, conf, view }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
+async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, usage, env, conf, view }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; usage?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
   const said: { text: string; timeoutMs?: number }[] = []
   // `isFirst` says no where another session wrote between the read and the write.
   on('store.get', (_, e) => {
@@ -1241,7 +1242,7 @@ async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst =
   on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: focus(), version: 1 } }) as never)
   on('ui.toast', (_, e) => (said.push(e as never), { value: undefined }) as never)
   on('ui.panes', () => ({ value: [] }) as never)
-  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(env && { env }), ...(conf && { conf }) })
+  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(usage && { usage }), ...(env && { env }), ...(conf && { conf }) })
   await $.session.start({ ...start, surface })
   await clock.settle()
   const ui = (await $.ui.mount(band(surface, view))) as never as Ui & Point & { unmount: () => Promise<void> }
@@ -1478,7 +1479,7 @@ type Mounted = { unmount: () => Promise<void> }
 /** So low that only the bars fit above, and the status bar keeps all its other words. */
 const LOW = { maxRows: 1 }
 /** A terminal with the status bar below, one session of `warned`, and what is left of the status bar's text. */
-async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
+async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; usage?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
   const drawn: (string | null)[] = []
   const word: { now?: string } = {}
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
@@ -1489,7 +1490,7 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
     if (name === 'STATUSLINE_ABOVE') word.now = value
     return { value: {} } as never
   })
-  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.env && { env: more.env }), ...(more.conf && { conf: more.conf }), ...(more.view && { view: more.view }) })
+  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.usage && { usage: more.usage }), ...(more.env && { env: more.env }), ...(more.conf && { conf: more.conf }), ...(more.view && { view: more.view }) })
   const props = { isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
   const draw = async (said = text): Promise<Mounted> => (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...props, text: said } } as never)) as never as Mounted
   const line = await draw()
@@ -1741,6 +1742,64 @@ test('the frame never costs a bar and never leaves its room', () => {
   expect(framed > 150).toBe(true)
   // It is for the limits, so the context alone has none.
   expect(placed(readAll([room(60_000)], T), 150, undefined, true).isFramed).toBe(false)
+})
+
+// ---- The weekly limit of one model ----
+
+const fable = (used = 11, model = 'Fable'): ModelLimit => ({ kind: 'model_week', model, used, resetAt: T + 90 * HOUR, at: T })
+/** As the status bar's script writes it down. */
+const usageFile = (at: number, limits: unknown): string => `${Math.floor(at / 1000)} ${JSON.stringify({ five_hour: null, limits })}`
+const weekly = (percent: unknown, name: unknown = 'Fable', resetAt = T + 90 * HOUR): object => ({ kind: 'weekly_scoped', group: 'weekly', percent, resets_at: new Date(resetAt).toISOString(), scope: { model: { id: null, display_name: name }, surface: null } })
+
+test('the limit of one model is what the status bar wrote down, while that can be trusted', () => {
+  const all = [{ kind: 'session', percent: 12, scope: null }, null, { kind: 'weekly_all', percent: 41, scope: null }, weekly(11)]
+  expect(modelLimitFrom(usageFile(T, all), '', T)).toEqual(fable())
+  // The highest of several.
+  expect(modelLimitFrom(usageFile(T, [weekly(11), weekly(30, 'Opus'), weekly(2, 'Sonnet')]), '', T)).toEqual(fable(30, 'Opus'))
+  expect([3600, 3601].map(secs => modelLimitFrom(usageFile(T - secs * 1000, all), '', T) !== null)).toEqual([true, false])
+  expect(modelLimitFrom(usageFile(T - 3601_000, all), 'usage_cache_seconds=900', T) !== null).toBe(true)
+  for (const [kept, conf] of [['', ''], ['oops', ''], [`${T / 1000} {"limits":`, ''], [usageFile(T, null), ''], [usageFile(T, []), ''], [usageFile(T, [weekly('11')]), ''], [usageFile(T, [weekly(11, null)]), ''], [usageFile(T, [weekly(11, ' ')]), ''], [usageFile(T, [weekly(11, 'Fable', T - 1)]), ''], [usageFile(T, [{ kind: 'weekly_scoped', percent: 4 }]), ''], [usageFile(T, all), 'usage_scoped=false']] as const) expect([kept, conf, modelLimitFrom(kept, conf, T)]).toEqual([kept, conf, null])
+  expect(modelLimitFrom(usageFile(T, [weekly(140, `A${E}[2Jvery long name`)]), '', T)).toEqual(fable(100, 'A [2Jvery l…'))
+})
+
+test('its bar costs the others nothing but length, and says no more than it must', () => {
+  const four = readAll([...three, fable()], T)
+  let [fewest, most] = [Infinity, 0]
+  for (let columns = 1; columns < 260; columns += 1) {
+    for (const isWanted of [false, true]) {
+      const [without, all] = [placed(readAll(three, T), columns, undefined, isWanted), placed(four, columns, undefined, isWanted)]
+      const has = all.bars.some(({ bar }) => bar.kind === 'model_week')
+      const notes = (some: typeof all.bars | typeof without.bars): string => some.filter(({ bar }) => bar.kind !== 'model_week').map(({ bar, hasNote }) => `${bar.kind} ${hasNote}`).join()
+      expect([columns, all.isFramed, notes(all.bars)]).toEqual([columns, without.isFramed, notes(without.bars)])
+      expect([columns, (all.bars.at(-1)?.end ?? 0) <= columns, !has || all.width >= 10]).toEqual([columns, true, true])
+      if (has) fewest = Math.min(fewest, columns)
+      else most = Math.max(most, columns)
+    }
+  }
+  // The frame takes four more.
+  expect([fewest, most]).toEqual([102, 105])
+  const row = (gauge: Gauge): string => text({ ...scene(0, 0, 40), bars: [bar(gauge)] }).trimEnd()
+  expect([/^fable .* 11%$/.test(row(fable())), /^fable .* 80% ▲ \S+$/.test(row(fable(80)))]).toEqual([true, true])
+  expect(wordsOf(fable(), T, PROMO)).toEqual({ title: 'Weekly Fable limit', percent: '11%', isHigh: false, lines: wordsOf({ ...fable(), kind: 'seven_day' }, T, null).lines, bonus: null })
+  expect(/^Weekly Fable limit at 92%\./.test(warningOf(fable(92), T))).toBe(true)
+  expect(toldFrom({ model_week: 5, five_hour: 'x' })).toEqual({ model_week: 5 })
+})
+
+test('it stands above in place of the status bar\'s own, and goes with its file', async ($, on) => {
+  let kept = usageFile(Date.now(), [weekly(81, 'Opus', Date.now() + 80 * HOUR)])
+  const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}  ${OPUS}\n${PLACE}`, { usage: () => kept })
+  const names = async (): Promise<string[]> => {
+    await (ui as never as Ui).advance(1200)
+    return ((await ui.findAll({ type: 'Text', in: 'bars' })) as unknown as { text: string }[]).map(one => one.text.trim()).filter(one => /^(ctx|5h|wk|opus)$/.test(one))
+  }
+  expect([await left(), await wordsAbove(ui), await names()]).toEqual(['', ['◆ Opus', 'C:\\my\\project on ↱ main'], ['5h', 'wk', 'opus']])
+  kept = ''
+  await clock.advance(61_000)
+  await left()
+  // The status bar's own number is worth telling again then.
+  expect([await names(), (await wordsAbove(ui)).at(-1)!.includes('wk:Opus')]).toEqual([['5h', 'wk'], true])
+  await line.unmount()
+  await ui.unmount()
 })
 
 test('the lights go round the frame once, and then it stands still, also while Claude works', () => {

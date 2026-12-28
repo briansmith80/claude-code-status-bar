@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, Part, Promo, Raised } from '../types'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, ModelLimit, Part, Promo, Raised } from '../types'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, refused, resumed, started, stopped, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
@@ -11,7 +11,8 @@ import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
 import { isRunning, promoFrom } from './promo'
-import { NAMES, readingOf } from './reading'
+import { readingOf } from './reading'
+import { modelLimitFrom } from './scoped'
 import { styled, wideOf } from './styled'
 import type { Styled } from './styled'
 import { DEFAULT_LOOK, parseConf, THEMES, wantsActivity } from './theme'
@@ -28,6 +29,7 @@ import type { Part as Word } from './words'
 // drawn and moves them.
 
 const limits = atom({ plugin: 'status-bar-moving-bars', key: 'limits' } as const, [], { shape: 'limits-1' })
+const modelLimit = atom({ plugin: 'status-bar-moving-bars', key: 'modelLimit' } as const, null, { shape: 'model-limit-1' })
 const context = atom({ plugin: 'status-bar-moving-bars', key: 'context' } as const, null, { shape: 'context-1' })
 /** A test: one border round all the rows, in place of the frame round the limits. */
 const hasBorder = atom({ plugin: 'status-bar-moving-bars', key: 'hasBorder' } as const, false)
@@ -68,9 +70,14 @@ function dressNow($: EngineInterface, now: number): Promise<Dress> {
   if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, hasActivity: true })) }
   return dress.is
 }
+/** Files of the status bar's. One that isn't there is empty. */
+async function readKept($: EngineInterface, ...names: string[]): Promise<string[]> {
+  const [home, profile, config] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR')])
+  return Promise.all(names.map(name => $.fs.read(`${config || `${home || profile}/.claude`}/${name}`).catch(() => '')))
+}
 async function readDress($: EngineInterface): Promise<Dress> {
-  const [home, profile, config, noColor, ...off] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR'), $.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
-  const [text, kept] = await Promise.all(['statusline.conf', '.statusline-promo-cache'].map(name => $.fs.read(`${config || `${home || profile}/.claude`}/${name}`).catch(() => '')))
+  const [noColor, ...off] = await Promise.all([$.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
+  const [text, kept] = await readKept($, 'statusline.conf', '.statusline-promo-cache')
   const look: Look = noColor ? { theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
   return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), hasActivity: wantsActivity(text!) }
 }
@@ -181,7 +188,8 @@ async function warn($: EngineInterface): Promise<void> {
   const isSeen = await lookedAt($)
   if (isSeen === false || isSeen === undefined || (await modeNow($)) === 'off') return
   const now = await $.clock.now()
-  for (const limit of await read($, limits)) {
+  const [some, ofModel] = await Promise.all([read($, limits), read($, modelLimit)])
+  for (const limit of some.length === 0 || ofModel === null ? some : [...some, ofModel]) {
     const { kind, resetAt } = limit
     const isHere = isTold(toldHere, limit)
     if (!isClose(limit, now) || (isHere && !(isSeen && isTold(unseen, limit)))) continue
@@ -205,6 +213,13 @@ async function warn($: EngineInterface): Promise<void> {
   }
 }
 
+/** The status bar's script asks for it every ten minutes, so once a minute is often enough to look. */
+async function lookAtModel($: EngineInterface, now: number): Promise<void> {
+  const [text, kept] = await readKept($, 'statusline.conf', '.statusline-usage-cache')
+  const heard = modelLimitFrom(kept!, text!, now)
+  if (JSON.stringify(heard) !== JSON.stringify(await read($, modelLimit))) await update($, modelLimit, (): ModelLimit | null => heard)
+}
+
 const EVERY_MS = 60_000
 let everyMinute: ReturnType<EngineInterface['clock']['every']> | undefined
 let hasStill = false
@@ -213,6 +228,7 @@ let wasRunning: boolean | undefined
 /** Once a minute: what other sessions heard since, a still bar's countdown, a promotion that started or ended, and a context that was cleared or compacted. */
 async function lookRound($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
+  await lookAtModel($, now).catch(() => undefined)
   const isOther = wasRunning !== undefined && isRunning((await dressNow($, now)).promo, now) !== wasRunning
   if (hasStill || isOther || (await isPanelOpen($))) await update($, minute, n => n + 1)
   weigh($)
@@ -348,11 +364,11 @@ async function lookAtHelpers($: EngineInterface): Promise<void> {
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
 async function showing($: EngineInterface, now: number, canMove: boolean): Promise<{ gauges: Gauge[]; from: number; isDemo: boolean; picked: Mode; isOn: boolean }> {
-  const [known, room, from, picked] = await Promise.all([read($, limits), read($, context), read($, demoFrom), modeNow($)])
+  const [known, ofModel, room, from, picked] = await Promise.all([read($, limits), read($, modelLimit), read($, context), read($, demoFrom), modeNow($)])
   // A timer stands still while the computer sleeps, so one may be over by now.
   const all = known.filter(({ resetAt }) => resetAt > now)
   // Nothing to say before the first answer.
-  const gauges: Gauge[] = all.length > 0 || (room !== null && room.tokens !== null) ? [...(room === null ? [] : [room]), ...all] : []
+  const gauges: Gauge[] = all.length > 0 || (room !== null && room.tokens !== null) ? [...(room === null ? [] : [room]), ...all, ...(all.length > 0 && ofModel !== null && ofModel.resetAt > now ? [ofModel] : [])] : []
   const isDemo = canMove && now - from < DEMO_MS
   return { gauges, from, isDemo, picked, isOn: isDemo || (picked !== 'off' && gauges.length > 0) }
 }
@@ -572,19 +588,21 @@ export const register: Register = on => {
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
     const told = readAll(gauges, now)
-    const wantsBorder = isThere && isApart && e.viewport?.isFullscreen !== false && (await read($, hasBorder)) && fitting(told, e.props.bodyColumns - BORDER.sides).bars.length === fitting(told, e.props.bodyColumns).bars.length
+    const counted = (room: number): number => fitting(told, room).bars.filter(({ bar }) => bar.kind !== 'model_week').length
+    const wantsBorder = isThere && isApart && e.viewport?.isFullscreen !== false && (await read($, hasBorder)) && counted(e.props.bodyColumns - BORDER.sides) === counted(e.props.bodyColumns)
     const all = e.props.bodyColumns - (wantsBorder ? BORDER.sides : 0)
-    const known = fitting(told, all).bars.map(({ bar }) => bar.kind)
-    const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
+    const hasBars = fitting(told, all).bars.length > 0
+    const [words, doing, agents] = isThere && hasBars ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, a gap, and the frame last.
     const hasWords = words !== null && e.props.maxRows >= 2
     const isLive = doing !== null && hasActivity
     const hasBusy = (isLive || (words !== null && words.busy !== '')) && e.props.maxRows >= (hasWords ? 3 : 2)
     const rows = (hasWords ? 1 : 0) + (hasBusy ? 1 : 0)
-    const isBoxed = wantsBorder && known.length > 0 && e.props.maxRows >= 1 + rows + BORDER.rows
+    const isBoxed = wantsBorder && hasBars && e.props.maxRows >= 1 + rows + BORDER.rows
     // The frame's own top row is gap enough.
     const canFrame = !isBoxed && isApart && e.props.maxRows >= FRAME_HIGH + rows && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
+    const known = placed(told, all, undefined, canFrame).bars.map(({ bar }) => bar.kind)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
       raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy ? (['busy'] as const) : [])]
@@ -607,12 +625,12 @@ export const register: Register = on => {
       return (
         <Box alignItems="center" gap="md">
           {gauges.map(gauge => {
-            const { used, percent, marker, note, isOver } = readingOf(gauge, now)
+            const { name, used, percent, marker, note, isOver } = readingOf(gauge, now)
             const line = marker === null ? '' : `, ${gauge.kind === 'context' ? 'compacts at' : 'even pace'} ${Math.round(marker)}%`
             return (
               <Box alignItems="center" gap="xs">
-                <Text dimColor>{NAMES[gauge.kind]}</Text>
-                <Svg source={gaugeSvg(look, used ?? 0, marker)} alt={`${NAMES[gauge.kind]} ${percent} used${line}`} />
+                <Text dimColor>{name}</Text>
+                <Svg source={gaugeSvg(look, used ?? 0, marker)} alt={`${name} ${percent} used${line}`} />
                 <Text tabular>{percent}</Text>
                 <Text tabular {...(isOver ? { color: 'warning' } : { dimColor: true })}>
                   {note}

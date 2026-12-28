@@ -5,11 +5,13 @@ import type { Gauge } from '../types'
 import { duration, forecast, pacingTarget, WINDOW_SECS } from './pacing'
 
 export type Reading = {
+  name: string
   /** In percent, or null while nobody knows. */
   used: number | null
   percent: string
   /** Where the upright line stands, in percent: an even spend, or for the context the point where Claude Code compacts. */
   marker: number | null
+  /** Empty where another bar says the same. */
   note: string
   /** `note` is a warning. */
   isOver: boolean
@@ -17,7 +19,7 @@ export type Reading = {
   isHigh: boolean
 }
 
-export const NAMES: Record<Gauge['kind'], string> = { context: 'ctx', five_hour: '5h', seven_day: 'wk' }
+const NAMES: Record<Exclude<Gauge['kind'], 'model_week'>, string> = { context: 'ctx', five_hour: '5h', seven_day: 'wk' }
 /** The status bar warns this many tokens before the compact point too, as Claude Code does. */
 export const NEAR = 20_000
 /** Without a compact point, in percent. */
@@ -39,6 +41,7 @@ export function readingOf(gauge: Gauge, now: number): Reading {
     const left = tokens === null || compactAt === null ? null : compactAt - tokens
     const isHigh = left === null ? used !== null && used >= FULL : left <= NEAR
     return {
+      name: NAMES.context,
       used,
       // Rounded, as Claude Code does it for the status line and `/context`.
       percent: used === null ? '–' : `${Math.round(used)}%`,
@@ -52,11 +55,14 @@ export function readingOf(gauge: Gauge, now: number): Reading {
   const reset = Math.floor(gauge.resetAt / 1000)
   const whole = Math.floor(gauge.used)
   const runsOut = forecast(reset, WINDOW_SECS[gauge.kind], whole, secs)
+  const isModel = gauge.kind === 'model_week'
   return {
+    name: isModel ? gauge.model.toLowerCase() : NAMES[gauge.kind],
     used: within(gauge.used),
     percent: `${whole}%`,
     marker: pacingTarget(reset, WINDOW_SECS[gauge.kind], secs),
-    note: runsOut === null ? duration(reset - secs) : `▲ ${runsOut}`,
+    // The week of one model ends with the other one's.
+    note: runsOut !== null ? `▲ ${runsOut}` : isModel ? '' : duration(reset - secs),
     isOver: runsOut !== null,
     isHigh: gauge.used >= HIGH,
   }

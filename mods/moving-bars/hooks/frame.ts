@@ -19,8 +19,11 @@ type Placed<T> = { bars: Place<T>[]; width: number; isFramed: boolean }
 /** Where each bar goes, with the frame if it is wanted. It is left away where it would cost a bar or make them too short, or where there is no limit. */
 export function placed<T extends Fit>(bars: readonly T[], columns: number, most: number | undefined, isWanted: boolean): Placed<T> {
   const bare = fitting(bars, columns, most)
+  if (!isWanted) return { ...bare, isFramed: false }
+  // The limit of one model makes room for it.
+  const count = (all: readonly Place<T>[]): number => all.filter(({ bar }) => bar.kind !== 'model_week').length
   const some = fitting(bars, columns - 2 * SIDE, most)
-  if (!isWanted || some.bars.length !== bare.bars.length || some.width < GOOD || some.bars.every(({ bar }) => bar.kind === 'context')) return { ...bare, isFramed: false }
+  if (count(some.bars) !== count(bare.bars) || some.width < GOOD || some.bars.every(({ bar }) => bar.kind === 'context')) return { ...bare, isFramed: false }
   // The context comes first and stays outside.
   return { ...some, isFramed: true, bars: some.bars.map(one => (one.bar.kind === 'context' ? one : { ...one, left: one.left + SIDE, end: one.end + SIDE })) }
 }
