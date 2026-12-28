@@ -2328,9 +2328,10 @@ if [ "$stdin_usage" = "false" ]; then
   if [ "$show_usage_5h" = "true" ] || [ "$show_usage_7d" = "true" ]; then
     oauth_wanted=true
   fi
-elif [ "$usage_scoped" = "true" ] && { [ "$show_usage_7d" = "true" ] || [ -n "$_env_above" ]; }; then
+elif [ "$usage_scoped" = "true" ] && { [ "$show_usage_7d" = "true" ] || { [ -n "$session_id" ] && [ "${_env_above%% *}" = "$session_id" ]; }; }; then
   # The moving bars mod has a bar of its own for that limit, also without the
-  # weekly one, and reads it from the cache.
+  # weekly one, and reads it from the cache. Only in its own session: another
+  # Claude Code started from there inherits the variable.
   oauth_wanted=true
 fi
 if [ "$oauth_wanted" = "true" ]; then

@@ -1210,7 +1210,7 @@ test('the button asks first, and only yes compacts', async ($, on) => {
 
 test('when it cannot compact it says why, and it does not ask while Claude works', async ($, on) => {
   let times = 0
-  const { clock } = paned(on, { compact: () => ((times += 1), Promise.resolve({ skip: 'a hook said no' })) })
+  const { clock } = paned(on, { compact: () => ((times += 1), Promise.resolve({ skip: `${E}[31ma hook\tsaid no${E}[0m\u0007` })) })
   await $.session.start(start)
   await $.command.run({ command: 'bars', args: 'panel' } as never)
   await clock.settle()
@@ -1218,7 +1218,8 @@ test('when it cannot compact it says why, and it does not ask while Claude works
   await ui.press({ key: 'compact' })
   await ui.press({ key: 'compact-yes' })
   await clock.settle()
-  expect(/Not compacted: a hook said no/.test(await wordsIn(ui))).toBe(true)
+  // In colour it was, and with a bell.
+  expect(/Not compacted: a hook said no(\||$)/.test(await wordsIn(ui))).toBe(true)
   await $.session.state({ status: 'busy' } as never)
   await ui.press({ key: 'compact' })
   expect([times, /still working/.test(await wordsIn(ui)), /can't undo/.test(await wordsIn(ui))]).toEqual([1, true, false])
@@ -1562,6 +1563,16 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
   await $.command.run({ command: 'bars', args: 'demo' } as never)
   expect(await left()).toBe(text)
   await back.unmount()
+  await line.unmount()
+})
+
+test('a mod that is switched off or taken out gives the status bar its room back', async ($, on) => {
+  on('session.end', () => ({ sessionId: 'me-1' }) as never)
+  const { ui, line, left, word } = await below($, on, `${FIVE}  ${WEEK}  ${MODEL}`, { view: LOW })
+  expect([await left(), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
+  await $.session.end({ reason: 'unload', sessionId: 'me-1' } as never)
+  expect(word.now).toBe(undefined)
+  await ui.unmount()
   await line.unmount()
 })
 

@@ -134,11 +134,14 @@ stdin_json() {
   chmod +x "${TEST_HOME}/trap/curl"
   printf '%s' '{"claudeAiOauth":{"accessToken":"test-only"}}' > "${TEST_HOME}/.claude/.credentials.json"
   write_conf "show_usage_7d=false"
-  run_statusline_env "$(stdin_json)" "PATH=${TEST_HOME}/trap:${PATH}"
+  local json; json="$(stdin_json)"; json="{\"session_id\":\"me-1\",${json#\{}"
+  run_statusline_env "$json" "PATH=${TEST_HOME}/trap:${PATH}"
+  # Nor for a Claude Code that was started from a session with the mod.
+  run_statusline_env "$json" "PATH=${TEST_HOME}/trap:${PATH}" "STATUSLINE_ABOVE=other-9 context"
   sleep 1
   run grep -c "oauth/usage" "${TEST_HOME}/curl-calls.log"
   [ "$status" -ne 0 ]
-  run_statusline_env "$(stdin_json)" "PATH=${TEST_HOME}/trap:${PATH}" "STATUSLINE_ABOVE=me-1 context"
+  run_statusline_env "$json" "PATH=${TEST_HOME}/trap:${PATH}" "STATUSLINE_ABOVE=me-1 context"
   assert_plain_not_contains "wk:"
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     grep -q "oauth/usage" "${TEST_HOME}/curl-calls.log" 2>/dev/null && break

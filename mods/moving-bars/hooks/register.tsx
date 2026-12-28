@@ -478,7 +478,11 @@ async function togglePanel($: EngineInterface, side: 'usage' | 'settings' = 'usa
   return 'open'
 }
 
-const cut = (text: string): string => (text.length > 160 ? `${text.slice(0, 159)}…` : text)
+/** Somebody else's words, as a hook's that said no: a colour or another control sign in them is no text, and a drawing with one in it is refused whole. */
+function cut(text: string): string {
+  const plain = text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()
+  return plain.length > 160 ? `${plain.slice(0, 159)}…` : plain
+}
 async function compactNow($: EngineInterface): Promise<void> {
   if ((await read($, compacting)) === 'runs') return
   await update($, compacting, (): Compacting => 'runs')
@@ -519,6 +523,13 @@ export const register: Register = on => {
       void lookRound($).catch(() => undefined)
     })
 
+    return next(e)
+  })
+
+  // Switched off in the list of plugins, or taken out: nothing draws above from here on, and nobody else would give the status bar its room back.
+  on('session.end', async ($, e, next) => {
+    written = undefined
+    await $.env.set('STATUSLINE_ABOVE', undefined).catch(() => undefined)
     return next(e)
   })
 
