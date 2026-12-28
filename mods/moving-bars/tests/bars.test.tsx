@@ -7,6 +7,7 @@ import { WORDS_WIDE, wordsOf } from '../hooks/card'
 import { rowOf } from '../hooks/cells'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
+import { placed } from '../hooks/frame'
 import { joined, renewed } from '../hooks/known'
 import { withoutBars } from '../hooks/below'
 import { bonusOf, promoFrom } from '../hooks/promo'
@@ -368,6 +369,7 @@ function run(life: Life, ms: number, from: number, isStill = false): { changes: 
 const props = (five: number, more: Partial<Props> = {}): Props => ({
   gauges: [{ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }],
   promo: null,
+  isFramed: false,
   demoFrom: 0,
   isWorking: false,
   columns: 100,
@@ -863,7 +865,7 @@ test('it counts for both limits and not for the context, and fits in the card', 
 test('the card belongs to the bar under the pointer, all along the row', () => {
   const gauges: Gauge[] = [room(60_000), five(42), { kind: 'seven_day', used: 31, resetAt: T + 90 * HOUR, at: T }]
   for (const [columns, isSmooth] of [[100, false], [60, false], [200, true]] as const) {
-    const life = begin({ gauges, promo: null, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
+    const life = begin({ gauges, promo: null, isFramed: false, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
     const at = (x: number): string | undefined => ((life.pointer = { x, at: T }), cardAt(life, columns, T)?.title)
     const drawn = isSmooth ? boxesOf(scene(42, 31, columns)).map(({ name, left }) => ({ name, left })) : [...text(scene(42, 31, columns)).matchAll(/ctx |5h |wk /g)].map(one => ({ name: one[0].trim(), left: one.index }))
     const titles: Record<string, string> = { ctx: 'Context', '5h': '5-hour limit', wk: 'Weekly limit' }
@@ -877,7 +879,7 @@ test('the card belongs to the bar under the pointer, all along the row', () => {
 })
 
 test('the name of the bar under the pointer lights up, and no other', () => {
-  const life = begin({ gauges: [room(60_000), five(42)], promo: null, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const life = begin({ gauges: [room(60_000), five(42)], promo: null, isFramed: false, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   const lit = (): string[] => step(life, 100, true, T).drawn.runs.filter(({ text: one, bold }) => bold === true && /ctx|5h/.test(one)).map(one => one.text.trim())
   expect(lit()).toEqual([])
   life.pointer = { x: 1, at: T }
@@ -887,12 +889,12 @@ test('the name of the bar under the pointer lights up, and no other', () => {
 })
 
 test('a pointer that is gone without a word takes its card with it', () => {
-  const life = begin({ gauges: [five(42)], promo: null, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const life = begin({ gauges: [five(42)], promo: null, isFramed: false, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   life.pointer = { x: 5, at: T }
   expect(cardAt(life, 100, T + CARD_MS - 1) === null).toBe(false)
   expect(cardAt(life, 100, T + CARD_MS)).toBe(null)
   // In the demo it tells the demo's numbers.
-  const demo = begin({ gauges: [], promo: null, demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const demo = begin({ gauges: [], promo: null, isFramed: false, demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   demo.pointer = { x: 1, at: T }
   expect(cardAt(demo, 100, T)!.lines[0]!.text).toBe('38k of 200k tokens used')
   // Nor is there one for a limit that is over.
@@ -1624,3 +1626,117 @@ test('bars that went come back below, also when that could not be written at fir
   expect(await leftUnder({ isCollapsed: true })).toBe(FIVE)
   await line.unmount()
 })
+
+// ---- The frame round the limits ----
+
+const PROMO: Promo = { label: '2x', from: T - HOUR, to: T + 156 * HOUR }
+const three: Gauge[] = [room(60_000), five(42), { kind: 'seven_day', used: 31, resetAt: T + 90 * HOUR, at: T }]
+const lines = (rows: readonly { text: string }[][]): string[] => rows.map(row => row.map(one => one.text).join(''))
+
+test('the frame never costs a bar and never leaves its room', () => {
+  const life = (columns: number) => begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: true, columns, look: DEFAULT_LOOK, isSmooth: false, isPlain: columns % 2 === 0, isStill: false }, T)
+  let framed = 0
+  for (let columns = 1; columns < 220; columns += 1) {
+    const [bare, all] = [placed(three, columns, undefined, false), placed(three, columns, undefined, true)]
+    expect(all.bars.map(({ bar }) => bar.kind)).toEqual(bare.bars.map(({ bar }) => bar.kind))
+    if (!all.isFramed) {
+      expect(all).toEqual(bare)
+      continue
+    }
+    framed += 1
+    const rows = lines(step(life(columns), columns, false, T + columns * 91).drawn.rows!)
+    expect(rows.length).toBe(3)
+    // It closes at the same place in all three.
+    const ends = rows.map(row => [...row].length)
+    expect([new Set(ends).size, ends[0]! <= columns]).toEqual([1, true])
+    expect([/^ *╭.*╮$/, /│ 5h .* │$/, /^ *╰─+╯$/].map((like, i) => like.test(rows[i]!))).toEqual([true, true, true])
+    expect(rows[0]!.indexOf('╭')).toBe(rows[2]!.indexOf('╰'))
+    expect(rows[1]!.indexOf('│ 5h')).toBe(rows[2]!.indexOf('╰'))
+    // The context stands outside, where it was.
+    if (all.bars[0]!.bar.kind === 'context') expect(rows[1]!.startsWith('ctx ')).toBe(true)
+  }
+  expect(framed > 150).toBe(true)
+  // It is for the limits, so the context alone has none.
+  expect(placed([room(60_000)], 150, undefined, true).isFramed).toBe(false)
+})
+
+test('the lights of the frame run for some seconds and while Claude works, and then nothing moves', () => {
+  // At 0% there is no fill on its way.
+  const of = (more: Partial<Props>) => begin({ gauges: [five(0)], promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false, ...more }, T)
+  const life = of({})
+  step(life, 100, false, T)
+  const at = (ms: number): string => JSON.stringify(step(life, 100, false, T + ms).drawn.rows![0])
+  expect(at(3000) === at(4000)).toBe(false)
+  expect(step(life, 100, false, T + 11_000).isMoving).toBe(false)
+  expect(at(11_000) === at(12_000)).toBe(true)
+  life.props = { ...life.props, isWorking: true }
+  expect(step(life, 100, false, T + 13_000).isMoving).toBe(true)
+  // Dull all round at rest, and green, but no brighter than that, where a light is.
+  const colors = (one: ReturnType<typeof begin>, ms: number, isStill = false): string[] => step(one, 100, isStill, T + ms).drawn.rows![2]!.flatMap(({ color }) => color ?? [])
+  const [rest, lit] = [of({}), of({})]
+  step(rest, 100, false, T)
+  step(lit, 100, false, T)
+  const dull = colors(rest, 20_000)
+  expect([new Set(dull).size, dull[0] === DEFAULT_LOOK.theme.ok]).toEqual([1, false])
+  const run = Array.from({ length: 40 }, (_, i) => colors(lit, i * 200)).flat()
+  expect([run.includes(DEFAULT_LOOK.theme.ok), run.includes(dull[0]!)]).toEqual([true, true])
+  // They come back with the work.
+  rest.props = { ...rest.props, isWorking: true }
+  expect(new Set(colors(rest, 21_000)).size > 1).toBe(true)
+  // Asked to hold still, also while Claude works.
+  const still = of({ isWorking: true })
+  expect([step(still, 100, true, T).isMoving, new Set(colors(still, 500, true))]).toEqual([false, new Set(dull)])
+})
+
+test('the frame goes the moment the promotion ends, and the bars stay', () => {
+  const life = begin({ gauges: [five(42)], promo: { ...PROMO, to: T + HOUR }, isFramed: true, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  expect(lines(step(life, 100, false, T + HOUR - 1).drawn.rows!)[0]!.startsWith('╭─ 2x usage, <1m left ─')).toBe(true)
+  const [top, middle, bottom] = lines(step(life, 100, false, T + HOUR).drawn.rows!)
+  expect([top, middle!.startsWith('5h '), bottom]).toEqual(['', true, ''])
+})
+
+test('a card hangs from where its bar stands in the frame', () => {
+  const life = begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns: 150, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  for (const { bar, left, end } of placed(three, 150, undefined, true).bars) {
+    for (const x of [left, end - 1]) {
+      life.pointer = { x, at: T }
+      expect([cardAt(life, 150, T)!.left, cardAt(life, 150, T)!.title]).toEqual([left, wordsOf(bar, T, null).title])
+    }
+  }
+})
+
+test('pointing works in all three rows of the frame, and where the bars moved to', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on, { promo: () => promoLine(156) })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await (ui as never as Ui).advance(120)
+  expect(/╭─ 2x usage, 6d12h left ─+╮│ 5h .*wk .*│╰─+╯/.test(await said(ui))).toBe(true)
+  for (const y of [0, 1, 2]) {
+    await (ui as never as Point).pointer({ type: 'move', x: 5, y })
+    expect(/^5-hour/.test((await cardIn($, beside('terminal')))!.text)).toBe(true)
+    await (ui as never as Point).pointer({ type: 'leave', x: 5, y })
+  }
+  await ui.unmount()
+})
+
+for (const [why, surface, promo, more, view] of [
+  ['without a promotion', 'terminal', '', {}, {}],
+  ['before it starts', 'terminal', promoLine(9, '2x', 1), {}, {}],
+  ['where rows are short', 'terminal', promoLine(9), { maxRows: 4 }, {}],
+  ['while the bars are put away', 'terminal', promoLine(9), { isCollapsed: true }, {}],
+  ['in the classic layout', 'terminal', promoLine(9), {}, { isFullscreen: false }],
+  ['in the desktop app', 'desktop', promoLine(9), {}, {}],
+] as const) {
+  test(`there is no frame ${why}`, async ($, on) => {
+    const clock = engine(on, { promo: () => promo })
+    await $.session.start(start)
+    await clock.settle()
+    const at = band(surface, more) as unknown as { viewport?: object }
+    const ui = await $.ui.mount({ ...at, viewport: { ...at.viewport, ...view } } as never)
+    await (ui as never as Ui).advance(120)
+    expect([/[╭│╰]/.test(await said(ui)), /5h/.test(await said(ui))]).toEqual([false, true])
+    await ui.unmount()
+  })
+}

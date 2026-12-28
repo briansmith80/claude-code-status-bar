@@ -40,10 +40,10 @@ const LEAST = 6
 /** What stays when there is no room for all. */
 const FIRST: readonly Gauge['kind'][] = ['five_hour', 'context', 'seven_day']
 
-type Rgb = [number, number, number]
-const rgb = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
-const mix = ([r, g, b]: Rgb, [x, y, z]: Rgb, by: number): Rgb => [r + (x - r) * by, g + (y - g) * by, b + (z - b) * by]
-const hex = (c: Rgb): string => `#${c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`
+export type Rgb = [number, number, number]
+export const rgb = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+export const mix = ([r, g, b]: Rgb, [x, y, z]: Rgb, by: number): Rgb => [r + (x - r) * by, g + (y - g) * by, b + (z - b) * by]
+export const hex = (c: Rgb): string => `#${c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`
 const WHITE: Rgb = [255, 255, 255]
 
 /** A colour some way along the stops, 0 to 1. One stop is flat. */

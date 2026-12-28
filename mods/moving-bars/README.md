@@ -7,6 +7,7 @@ Three moving bars just above Claude Code's message box: how full the conversatio
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
+- **While Claude gives you extra usage, a green frame stands round the two limits** with what you get and for how long. Two lights run round it for ten seconds, and then only while Claude works. It takes two more rows, so in a small window you get the bars without it. `/bars still` stops the lights, and `show_usage_promo=false` in `statusline.conf` takes the frame away. For now it only shows in the terminal's fullscreen layout.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
 - **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each 5 hours and once for each week, not in every window you have open. If your terminal says which window is in front, it waits until you look.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
@@ -46,7 +47,7 @@ All three fit in a terminal of 80 columns. In less room the weekly bar goes firs
 | Type | What happens |
 |---|---|
 | `/bars on` | Shows the bars |
-| `/bars still` | Shows them without the shine and the pulse |
+| `/bars still` | Shows them without the shine, the pulse and the lights |
 | `/bars off` | Hides them and stops the message, here and in your next sessions |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |

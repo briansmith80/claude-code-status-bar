@@ -5,16 +5,18 @@ import { wordsOf } from './card'
 import { rowOf } from './cells'
 import type { Run } from './cells'
 import { demoAt } from './demo'
+import { placed, rowsOf } from './frame'
+import { isRunning } from './promo'
 import { readingOf } from './reading'
 import { boxesOf, MOST } from './smooth'
 import type { Smooth } from './smooth'
 import type { Look } from './theme'
-import { fitting } from './view'
 import type { Bar } from './view'
 
-/** `isSmooth` where parts of a cell can be drawn, `isPlain` where there are no colours. */
-export type Props = { gauges: Gauge[]; promo: Promo | null; demoFrom: number; isWorking: boolean; columns: number; look: Look; isSmooth: boolean; isPlain: boolean; isStill: boolean }
-export type Drawn = { runs: Run[]; boxes: Smooth[] }
+/** `isFramed` where there is room for the frame round the limits, `isSmooth` where parts of a cell can be drawn, `isPlain` where there are no colours. */
+export type Props = { gauges: Gauge[]; promo: Promo | null; isFramed: boolean; demoFrom: number; isWorking: boolean; columns: number; look: Look; isSmooth: boolean; isPlain: boolean; isStill: boolean }
+/** `rows` is there in place of `runs` where the limits have a frame. */
+export type Drawn = { runs: Run[]; rows?: Run[][]; boxes: Smooth[] }
 
 /** About sixteen a second. Fewer, or fewer colours, made no difference to the load that could be measured. */
 export const FRAME_MS = 60
@@ -39,12 +41,14 @@ const EASE_MS = 420
 /** While Claude is idle a warning pulses for so long after it came or grew, or after the work was done, and then it stands. */
 const WARNS_MS = 6000
 const FADES_MS = 800
+/** The lights of the frame run for so long when it is new, and then only while Claude works. */
+const SHOWS_MS = 10_000
 
 /** One bar as it was last drawn. */
 type Kept = { shown: number; alarm: string; warnsUntil: number }
 /** `pointer` is where the pointer rests, and since when. */
-export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean; pointer: { x: number; at: number } | null }
-export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false, pointer: null })
+export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean; pointer: { x: number; at: number } | null; wasFramed: boolean; litUntil: number }
+export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false, pointer: null, wasFramed: false, litUntil: 0 })
 
 /** What there is to show now, made up or real. A limit whose window is over is not. */
 function known({ demoFrom, gauges, isWorking }: Props, now: number): { gauges: Gauge[]; isWorking: boolean; isDemo: boolean } {
@@ -59,7 +63,7 @@ export const CARD_MS = 15_000
 function pointedAt(life: Life, columns: number, now: number): { bar: Gauge; left: number } | null {
   const { pointer, props } = life
   if (pointer === null || now - pointer.at >= CARD_MS) return null
-  const { bars } = fitting(known(props, now).gauges, columns, props.isSmooth ? MOST : undefined)
+  const { bars } = placed(known(props, now).gauges, columns, props.isSmooth ? MOST : undefined, props.isFramed && isRunning(props.promo, now))
   const i = bars.findLastIndex(({ left }) => left <= pointer.x)
   const on = bars[i]
   if (on === undefined || (i === bars.length - 1 && pointer.x >= on.end)) return null
@@ -99,5 +103,12 @@ export function step(life: Life, columns: number, isStill: boolean, now: number)
   })
   const scene = { bars, columns, t: now, isWorking, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
 
-  return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: isMoving && !isStill }
+  if (props.isFramed && !life.wasFramed) life.litUntil = now + SHOWS_MS
+  life.wasFramed = props.isFramed
+  if (!props.isFramed) return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: isMoving && !isStill }
+
+  if (isWorking) life.litUntil = Math.max(life.litUntil, now + FADES_MS)
+  const lit = Math.max(0, Math.min(1, (life.litUntil - now) / FADES_MS))
+  if (lit > 0) isMoving = true
+  return { drawn: { runs: [], rows: rowsOf(scene, props.promo, now, isStill ? 0 : lit, props.isPlain), boxes: [] }, isMoving: isMoving && !isStill }
 }

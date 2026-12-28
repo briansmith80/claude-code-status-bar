@@ -5,6 +5,7 @@ import type { Above, Card, Compacting, Context, Filling, Gauge, Limit, Mode, Par
 import { withoutBars } from './below'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
+import { FRAME_HIGH, placed } from './frame'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
@@ -481,15 +482,19 @@ export const register: Register = on => {
     const { Box, Client } = $.ui.resolve(e)
     // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
     const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
+    // The frame's own top row is gap enough.
+    const canFrame = isApart && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
+    const { isFramed } = placed(gauges, e.props.bodyColumns, undefined, canFrame)
+    const height = isFramed ? FRAME_HIGH : 1
 
     return (
-      <Box mono width="100%" height={1} {...(isApart && { marginTop: 1 })}>
+      <Box mono width="100%" height={height} {...(isApart && !isFramed && { marginTop: 1 })}>
         <Client
           key="bars"
           module="./bars.tsx"
           width="100%"
-          height={1}
-          props={{ gauges, promo, demoFrom: from, isWorking: e.props.isWorking, columns: e.props.bodyColumns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
+          height={height}
+          props={{ gauges, promo, isFramed, demoFrom: from, isWorking: e.props.isWorking, columns: e.props.bodyColumns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
         />
       </Box>
     )

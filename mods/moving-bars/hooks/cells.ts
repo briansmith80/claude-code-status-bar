@@ -2,7 +2,7 @@
 // smallest step, drawn with a part block over the empty track.
 
 import { fitting, GAP, viewOf } from './view'
-import type { Scene, View } from './view'
+import type { Bar, Scene, View } from './view'
 
 export type Run = { text: string; color?: string; back?: string; dim?: boolean; bold?: boolean }
 
@@ -36,7 +36,7 @@ function withWords(view: View, runs: readonly Run[], isPlain: boolean): Run[] {
 }
 
 /** Neighbours that look the same become one run. */
-function joined(runs: readonly Run[]): Run[] {
+export function joined(runs: readonly Run[]): Run[] {
   const out: Run[] = []
   for (const run of runs) {
     const last = out[out.length - 1]
@@ -46,12 +46,13 @@ function joined(runs: readonly Run[]): Run[] {
   return out
 }
 
+/** One bar with its name and its words. */
+export function runsOf(bar: Bar, width: number, scene: Scene, isPlain: boolean): Run[] {
+  const view = viewOf(bar, width, scene)
+  return withWords(view, barOf(view, width, scene.look.theme.pace, isPlain), isPlain)
+}
+
 export function rowOf(scene: Scene, isPlain = false): Run[] {
   const { bars, width } = fitting(scene.bars, scene.columns)
-  return joined(
-    bars.flatMap((one, i) => {
-      const view = viewOf(one.bar, width, scene)
-      return [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...withWords(view, barOf(view, width, scene.look.theme.pace, isPlain), isPlain)]
-    }),
-  )
+  return joined(bars.flatMap((one, i) => [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...runsOf(one.bar, width, scene, isPlain)]))
 }
