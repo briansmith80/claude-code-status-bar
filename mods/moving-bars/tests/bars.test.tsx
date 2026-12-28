@@ -199,8 +199,7 @@ const windows = (now: number, five: number | undefined, week: number | undefined
   ].filter(one => one.percentUsed !== undefined)
 const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: { window: 0 }, rateLimits, changed } as never)
 
-/** The files there are, by their path. `fails` names a call that is refused. */
-/** `fails` names the calls that are refused, and `before` may do something first, as another chat would. */
+/** The files there are, by their path. `fails` names the calls that are refused, and `before` may do something first, as another chat would. */
 type Files = { all: Map<string, string>; fails?: RegExp; before?: (call: string) => void; said: string[] }
 function disk(on: On, files: Files): void {
   type Asked = { path: string; text: string; from: string; to: string }
@@ -2496,7 +2495,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 })
 
 /** The panel's settings, with files that can be looked at. */
-async function tabbed($: Engine, on: On, conf: string | null, { surface = 'terminal', env, fails, version = '2.31.1\n', usage }: { surface?: string; env?: Record<string, string>; fails?: RegExp; version?: string; usage?: string } = {}) {
+async function tabbed($: Engine, on: On, conf: string | null, { surface = 'terminal', env, fails, version = '2.31.1\n', usage, hasLimits }: { surface?: string; env?: Record<string, string>; fails?: RegExp; version?: string; usage?: string; hasLimits?: () => boolean } = {}) {
   const at = env?.CLAUDE_CONFIG_DIR ?? '/home/me/.claude'
   const files: Files = { all: new Map([...(conf === null ? [] : [[`${at}/statusline.conf`, conf] as const]), ...(version === '' ? [] : [[`${at}/.statusline-version`, version] as const]), ...(usage === undefined ? [] : [[`${at}/.statusline-usage-cache`, usage] as const])]), said: [], ...(fails && { fails }) }
   const was = { open: false }
@@ -2505,7 +2504,7 @@ async function tabbed($: Engine, on: On, conf: string | null, { surface = 'termi
   on('ui.open', () => ((was.open = true), { value: { isPlaced: true } }) as never)
   on('ui.close', () => ((was.open = false), { value: undefined }) as never)
   on('ui.toast', () => ({ value: undefined }) as never)
-  const clock = engine(on, { files, room: () => ({ window: 200_000, tokens: 90_000 }), ...(env && { env }) })
+  const clock = engine(on, { files, room: () => ({ window: 200_000, tokens: 90_000 }), ...(env && { env }), ...(hasLimits && { hasLimits }) })
   await $.session.start({ ...start, surface: surface as 'terminal' })
   await clock.settle()
   await $.command.run({ command: 'bars', args: 'settings' } as never)
@@ -2794,3 +2793,45 @@ for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Ba
     await ui.unmount()
   })
 }
+
+test('there is a switch for the limits that the account has, and for no others', async ($, on) => {
+  const { ui, clock, press, words, now } = await tabbed($, on, 'show_usage_7d=false\n', { hasLimits: () => false })
+  const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Settings\||\|● Model\|.*/g, '')
+  const inAnHour = new Date(Date.now() + HOUR).toISOString()
+  // Before Claude's first answer nobody knows.
+  expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
+  await measure($, [], ['context'])
+  await clock.settle()
+  expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
+  for (const [has, are] of [
+    [['seven_day'], '● Context|○ Weekly limit'],
+    [['five_hour'], '● Context|● 5-hour limit'],
+    // As with an API key.
+    [[], '● Context'],
+    [['five_hour', 'seven_day', 'spend_limit'], '● Context|● 5-hour limit|○ Weekly limit'],
+  ] as const) {
+    await state($, 'busy')
+    await measure($, has.map(kind => ({ kind, percentUsed: 12, resetsAt: inAnHour })))
+    await clock.settle()
+    expect([has, await bars()]).toEqual([has, are])
+  }
+  // Another look or an undo doesn't trip over one that isn't there.
+  await measure($, [])
+  await clock.settle()
+  await ui.select({ key: 'look', value: 'full' })
+  await clock.settle()
+  expect([lookOf(now()!), await bars()]).toEqual(['full', '● Context'])
+  await press('undo')
+  expect(now()).toBe('show_usage_7d=false\n')
+  await ui.unmount()
+})
+
+test('an account without limits has no switch for one model\'s either', async ($, on) => {
+  const { ui, clock, words } = await tabbed($, on, 'usage_scoped=false\n', { hasLimits: () => false })
+  expect(/Model weekly/.test(await words())).toBe(true)
+  await state($, 'busy')
+  await measure($, [])
+  await clock.settle()
+  expect(/weekly/i.test(await words())).toBe(false)
+  await ui.unmount()
+})

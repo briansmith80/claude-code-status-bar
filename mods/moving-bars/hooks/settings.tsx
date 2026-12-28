@@ -3,7 +3,7 @@
 
 import type { ElementTable, RenderElement } from 'claude-code'
 
-import type { Saved } from '../types'
+import type { Limit, Saved } from '../types'
 import { isOn, lookOf, picksOf, SETTINGS, themeOf } from './conf'
 import type { Picks, Setting } from './conf'
 import { THEME_NAMES } from './theme'
@@ -13,8 +13,8 @@ const TWO_WIDE = 34
 const SWITCH_WIDE = 28
 
 export type Turns = { pick: (picks: Picks) => void; theme: (name: string) => void; undo: () => void; back: () => void }
-/** `conf` is the file's text. `hasWords` says that the status bar is there, and drawn here. */
-type Shown = { conf: string; hasBlock: boolean; hasWords: boolean; isTerminal: boolean; isPlain: boolean; modelName: string | null; saved: Saved; columns: number; turns: Turns }
+/** `conf` is the file's text. `hasWords` says that the status bar is there, and drawn here. `kinds` are the limits the account has, or null where nobody knows yet. */
+type Shown = { conf: string; hasBlock: boolean; hasWords: boolean; isTerminal: boolean; isPlain: boolean; kinds: readonly Limit['kind'][] | null; modelName: string | null; saved: Saved; columns: number; turns: Turns }
 
 const HEADS = [
   ['bar', 'Bars'],
@@ -23,10 +23,16 @@ const HEADS = [
   ['chat', 'What this chat used'],
 ] as const
 
-export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Select'>, { conf, hasBlock, hasWords, isTerminal, isPlain, modelName, saved, columns, turns }: Shown): RenderElement {
+export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Select'>, { conf, hasBlock, hasWords, isTerminal, isPlain, kinds, modelName, saved, columns, turns }: Shown): RenderElement {
   const width = Math.max(1, columns - 2)
-  // Elsewhere there is nothing but the bars and the panel, which only knows the cost there.
-  const isHere = ({ where, key, kind }: Setting): boolean => (kind === 'model_week' ? modelName !== null || !isOn(conf, SETTINGS.find(one => one.key === key)!) : where === 'bar' || key === 'show_cost' || (isTerminal && (where === 'work' || hasWords)))
+  const isHere = (one: Setting): boolean => {
+    const { where, key, kind } = one
+    // A limit that the account doesn't have needs no switch. Of the one for a model nothing is known while it is switched off.
+    if (kind === 'five_hour' || kind === 'seven_day') return kinds === null || kinds.includes(kind)
+    if (kind === 'model_week') return kinds?.length !== 0 && (modelName !== null || !isOn(conf, one))
+    // Elsewhere there is nothing but the bars and the panel, which only knows the cost there.
+    return where === 'bar' || key === 'show_cost' || (isTerminal && (where === 'work' || hasWords))
+  }
   const look = lookOf(conf)
   const each = width >= TWO_WIDE ? Math.max(2, Math.min(4, Math.floor(width / SWITCH_WIDE))) : 1
 

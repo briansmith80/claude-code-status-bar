@@ -31,6 +31,8 @@ import type { Part as Word } from './words'
 // drawn and moves them.
 
 const limits = atom({ plugin: 'status-bar-moving-bars', key: 'limits' } as const, [], { shape: 'limits-1' })
+/** The limits this account has, by what Claude Code said last. Null until it said something. */
+const limitKinds = atom({ plugin: 'status-bar-moving-bars', key: 'kinds' } as const, null, { shape: 'kinds-1' })
 const modelLimit = atom({ plugin: 'status-bar-moving-bars', key: 'modelLimit' } as const, null, { shape: 'model-limit-1' })
 const context = atom({ plugin: 'status-bar-moving-bars', key: 'context' } as const, null, { shape: 'context-1' })
 const demoFrom = atom({ plugin: 'status-bar-moving-bars', key: 'demoFrom' } as const, 0)
@@ -232,6 +234,13 @@ async function hear($: EngineInterface, heard: readonly Limit[], add = joined): 
   atReset = all.length === 0 ? undefined : $.clock.after(Math.min(...all.map(({ resetAt }) => resetAt)) - now + 1000, () => void hear($, []).catch(() => undefined))
 }
 
+/** None at all counts too, once Claude has answered: so it is with an API key. */
+async function learn($: EngineInterface, heard: readonly Limit[]): Promise<void> {
+  if (heard.length === 0 && !hasWorked) return
+  const all = heard.map(({ kind }) => kind)
+  if ((await read($, limitKinds))?.join() !== all.join()) await update($, limitKinds, () => all)
+}
+
 /** Long enough to read it on coming back to the window. */
 const WARNING_MS = 15_000
 /** Whether somebody looks at the bars, as far as they can tell: null where that is unknown, undefined until they said so. */
@@ -306,6 +315,7 @@ async function takeStock($: EngineInterface): Promise<void> {
   if ((await $.session.info().catch(() => undefined))?.state?.status === 'idle') change($, (is, now) => stopped(resumed(is, now), now), false)
   const { rateLimits } = await $.session.usage()
   // How old these are is not said: they may be from before a reload.
+  await learn($, limitsFrom(rateLimits, 0))
   await hear($, limitsFrom(rateLimits, 0))
   await lookAtHelpers($)
   await lookRound($)
@@ -560,6 +570,7 @@ export const register: Register = on => {
   // Pushed after each turn, and when a window moves a whole point.
   on('session.measure', async ($, e, next) => {
     if (e.changed.includes('context')) weigh($)
+    await learn($, limitsFrom(e.rateLimits, 0))
     if (e.changed.includes('rateLimits')) {
       if (e.rateLimits.length === 0) await update($, limits, () => [])
       else if (!hasWorked) await hear($, limitsFrom(e.rateLimits, 0))
@@ -836,7 +847,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const now = await $.clock.now()
-    const [{ gauges }, known, words, stands, side, said, ofModel] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), read($, tab), read($, saved), read($, modelLimit), read($, minute)])
+    const [{ gauges }, known, words, stands, side, said, ofModel, has] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), read($, tab), read($, saved), read($, modelLimit), read($, limitKinds), read($, minute)])
     const { look, isPlain, promo, conf, hasBar } = await dressNow($, now)
     const elements = $.ui.resolve(e)
     const { Box } = elements
@@ -854,6 +865,7 @@ export const register: Register = on => {
               hasWords: hasBar,
               isTerminal,
               isPlain,
+              kinds: has,
               modelName: ofModel?.model ?? null,
               saved: said,
               columns: e.props.bodyColumns,

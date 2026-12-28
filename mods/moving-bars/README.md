@@ -68,6 +68,7 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.
 - Two settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, and `show_chat_above`, for the numbers next to the folder.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
+- You only get a switch for the limits that your account has, once Claude has answered for the first time.
 - Without the status bar, in the desktop app and in VS Code you only see the switches that change something there.
 
 ## Where the numbers come from
