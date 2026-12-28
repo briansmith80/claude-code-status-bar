@@ -41,14 +41,14 @@ const EASE_MS = 420
 /** While Claude is idle a warning pulses for so long after it came or grew, or after the work was done, and then it stands. */
 const WARNS_MS = 6000
 const FADES_MS = 800
-/** The lights of the frame run for so long when it is new, and then only while Claude works. */
+/** The lights of the frame run for so long when the promotion is new here, and then only while Claude works. */
 const SHOWS_MS = 10_000
 
 /** One bar as it was last drawn. */
 type Kept = { shown: number; alarm: string; warnsUntil: number }
-/** `pointer` is where the pointer rests, and since when. */
-export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean; pointer: { x: number; at: number } | null; wasFramed: boolean; litUntil: number }
-export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false, pointer: null, wasFramed: false, litUntil: 0 })
+/** `pointer` is where the pointer rests, and since when. `litFor` is the start of the promotion that the lights ran for. */
+export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean; pointer: { x: number; at: number } | null; litFor: number | null; litUntil: number }
+export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false, pointer: null, litFor: null, litUntil: 0 })
 
 /** What there is to show now, made up or real. A limit whose window is over is not. */
 function known({ demoFrom, gauges, isWorking }: Props, now: number): { gauges: Gauge[]; isWorking: boolean; isDemo: boolean } {
@@ -103,8 +103,11 @@ export function step(life: Life, columns: number, isStill: boolean, now: number)
   })
   const scene = { bars, columns, t: now, isWorking, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
 
-  if (props.isFramed && !life.wasFramed) life.litUntil = now + SHOWS_MS
-  life.wasFramed = props.isFramed
+  // Not again each time that the room for the frame comes back.
+  if (props.isFramed && props.promo !== null && life.litFor !== props.promo.from) {
+    life.litFor = props.promo.from
+    life.litUntil = now + SHOWS_MS
+  }
   if (!props.isFramed) return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: isMoving && !isStill }
 
   if (isWorking) life.litUntil = Math.max(life.litUntil, now + FADES_MS)

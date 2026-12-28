@@ -25,7 +25,7 @@ const limits = atom({ plugin: 'status-bar-moving-bars', key: 'limits' } as const
 const context = atom({ plugin: 'status-bar-moving-bars', key: 'context' } as const, null, { shape: 'context-1' })
 const demoFrom = atom({ plugin: 'status-bar-moving-bars', key: 'demoFrom' } as const, 0)
 const mode = atom({ plugin: 'status-bar-moving-bars', key: 'mode' } as const, null)
-/** Goes up once a minute while a panel shows a still bar, so that its countdown is right. */
+/** Goes up once a minute while a panel shows a still bar, so that its countdown is right, and when a promotion started or ended. */
 const minute = atom({ plugin: 'status-bar-moving-bars', key: 'minute' } as const, 0)
 
 /** The bar under the pointer, as `bars.tsx` tells it. */
@@ -195,9 +195,13 @@ async function warn($: EngineInterface): Promise<void> {
 const EVERY_MS = 60_000
 let everyMinute: ReturnType<EngineInterface['clock']['every']> | undefined
 let hasStill = false
-/** Once a minute: what other sessions heard since, a still bar's countdown, and a context that was cleared or compacted. */
+/** Whether a promotion ran when the terminal's row was drawn last. */
+let wasRunning: boolean | undefined
+/** Once a minute: what other sessions heard since, a still bar's countdown, a promotion that started or ended, and a context that was cleared or compacted. */
 async function lookRound($: EngineInterface): Promise<void> {
-  if (hasStill || (await isPanelOpen($))) await update($, minute, n => n + 1)
+  const now = await $.clock.now()
+  const isOther = wasRunning !== undefined && isRunning((await dressNow($, now)).promo, now) !== wasRunning
+  if (hasStill || isOther || (await isPanelOpen($))) await update($, minute, n => n + 1)
   weigh($)
   // With an API key there are no limits, and another session's are not this one's.
   if ((await read($, limits)).length > 0) await hear($, shared(await $.store.get('limits')))
@@ -445,6 +449,8 @@ export const register: Register = on => {
       const isThere = picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
       barsAbove = isThere ? fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind) : []
       inCard = promo
+      wasRunning = isRunning(promo, now)
+      await read($, minute)
       standAbove($, now)
     }
     if (!isOn) {

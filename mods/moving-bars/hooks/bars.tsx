@@ -10,6 +10,9 @@ import { MARKER } from './smooth'
 const lives = new WeakMap<object, Life>()
 
 const Bars: ClientModule<Props, Drawn> = (props, surface) => {
+  // It only moves for someone who looks, and who didn't ask for less motion.
+  const stepOf = (life: Life): ReturnType<typeof step> =>
+    step(life, surface.columns || life.props.columns, life.props.isStill || surface.isMotionReduced || !surface.isWindowFocused, Date.now())
   const { Box, Text } = surface.elements
   const known = lives.get(surface)
   if (known === undefined) {
@@ -32,9 +35,7 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
     }
     const look = (): boolean => {
       report()
-      // It only moves for someone who looks, and who didn't ask for less motion.
-      const isStill = life.props.isStill || surface.isMotionReduced || !surface.isWindowFocused
-      const { drawn, isMoving } = step(life, surface.columns || life.props.columns, isStill, Date.now())
+      const { drawn, isMoving } = stepOf(life)
       const key = JSON.stringify(drawn)
       if (key !== last) surface.setState(drawn)
       last = key
@@ -48,7 +49,9 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
     })
   } else known.props = props
 
-  const { runs, rows, boxes }: Drawn = surface.state ?? { runs: [], boxes: [] }
+  const last: Drawn = surface.state ?? { runs: [], boxes: [] }
+  // The frame comes and goes with the height, and the next look may be a second away.
+  const { runs, rows, boxes } = known !== undefined && (last.rows !== undefined) !== props.isFramed ? stepOf(known).drawn : last
   if (!props.isSmooth) {
     const row = (some: Run[]) => (
       <Box height={1}>

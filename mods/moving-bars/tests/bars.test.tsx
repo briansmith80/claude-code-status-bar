@@ -1680,6 +1680,11 @@ test('the lights of the frame run for some seconds and while Claude works, and t
   expect([new Set(dull).size, dull[0] === DEFAULT_LOOK.theme.ok]).toEqual([1, false])
   const run = Array.from({ length: 40 }, (_, i) => colors(lit, i * 200)).flat()
   expect([run.includes(DEFAULT_LOOK.theme.ok), run.includes(dull[0]!)]).toEqual([true, true])
+  // The room for it went and came back: that is no news.
+  rest.props = { ...rest.props, isFramed: false }
+  step(rest, 100, false, T + 20_100)
+  rest.props = { ...rest.props, isFramed: true }
+  expect(step(rest, 100, false, T + 20_200).isMoving).toBe(false)
   // They come back with the work.
   rest.props = { ...rest.props, isWorking: true }
   expect(new Set(colors(rest, 21_000)).size > 1).toBe(true)
@@ -1720,6 +1725,47 @@ test('pointing works in all three rows of the frame, and where the bars moved to
   }
   await ui.unmount()
 })
+
+type Framed = Ui & { redraw: (props: object) => Promise<void>; unmount: () => Promise<void> }
+/** How many rows it asks for, and how many it draws. */
+async function highOf(ui: Framed): Promise<[number, number]> {
+  const [client] = (await ui.findAll({ type: 'Client' })) as unknown as { props: { height: number } }[]
+  const rows = (await ui.findAll({ type: 'Box', in: 'bars' })) as unknown as { props: { height?: number } }[]
+  return [client!.props.height, rows.filter(({ props }) => props.height === 1).length]
+}
+
+test('the frame comes and goes together with its rows, also while nothing moves', async ($, on) => {
+  const clock = engine(on, { promo: () => promoLine(156) })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = (await $.ui.mount(band('terminal'))) as never as Framed
+  await ui.advance(120)
+  await ui.advance(13_000)
+  const props = (band('terminal') as unknown as { props: object }).props
+  for (const [maxRows, high] of [[10, 3], [4, 1], [10, 3], [4, 1]] as const) {
+    await ui.redraw({ ...props, maxRows })
+    expect([maxRows, ...(await highOf(ui)), /5h/.test(await said(ui))]).toEqual([maxRows, high, high, true])
+  }
+  await ui.unmount()
+})
+
+for (const [why, promo, highs] of [
+  ['ends', promoLine(0), [3, 1]],
+  ['starts', promoLine(9, '2x', 0.01), [1, 3]],
+] as const) {
+  test(`a promotion that ${why} while nothing happens is seen within a minute`, async ($, on) => {
+    const clock = engine(on, { promo: () => promo })
+    await $.session.start(start)
+    await clock.settle()
+    const ui = (await $.ui.mount(band('terminal'))) as never as Framed
+    await ui.advance(120)
+    const before = (await highOf(ui))[0]
+    await clock.advance(61_000)
+    await clock.settle()
+    expect([before, (await highOf(ui))[0]]).toEqual([...highs])
+    await ui.unmount()
+  })
+}
 
 for (const [why, surface, promo, more, view] of [
   ['without a promotion', 'terminal', '', {}, {}],
