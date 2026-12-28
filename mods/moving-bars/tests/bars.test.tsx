@@ -4,13 +4,13 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { WORDS_WIDE, wordsOf } from '../hooks/card'
-import { rowOf } from '../hooks/cells'
+import { cellsIn, cutTo, rowOf, TRACK } from '../hooks/cells'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { placed } from '../hooks/frame'
 import { joined, renewed } from '../hooks/known'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
-import { aboutOf, busyRow, ended, IDLE, lasted, started } from '../hooks/busy'
+import { aboutOf, begun, busyRow, countsIn, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
@@ -18,8 +18,8 @@ import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
 import { styled, wideOf } from '../hooks/styled'
 import type { Styled } from '../hooks/styled'
-import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
-import { fitting } from '../hooks/view'
+import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES, wantsActivity } from '../hooks/theme'
+import { fitting, readAll } from '../hooks/view'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
 import { sideBySide, sorted, wordsRow } from '../hooks/words'
@@ -66,7 +66,7 @@ test('the bars get shorter first, then their notes go, and a bar goes last', () 
   /** What stands there at every width, with the shortest and the longest the bars are meanwhile. */
   const seen: [string, number, number][] = []
   for (let columns = 110; columns > 0; columns -= 1) {
-    const { bars, width } = fitting(three, columns)
+    const { bars, width } = fitting(readAll(three, T), columns)
     const is = bars.map(({ bar, hasNote }) => ({ context: 'ctx', five_hour: '5h', seven_day: 'wk' })[bar.kind] + (hasNote ? '+' : '')).join(' ')
     const last = seen.at(-1)
     if (last?.[0] !== is) seen.push([is, width, width])
@@ -74,13 +74,14 @@ test('the bars get shorter first, then their notes go, and a bar goes last', () 
     expect(bars.every(({ end }) => end <= columns)).toBe(true)
   }
   expect(seen).toEqual([
-    ['ctx+ 5h+ wk+', 10, 18],
+    ['ctx+ 5h+ wk+', 10, 20],
     ['ctx 5h+ wk+', 10, 12],
-    ['ctx 5h+ wk', 10, 12],
-    ['ctx 5h wk', 6, 12],
-    ['ctx 5h', 6, 13],
-    ['5h+', 10, 13],
-    ['5h', 6, 18],
+    ['ctx 5h+ wk', 10, 11],
+    ['ctx 5h wk', 6, 11],
+    ['ctx 5h+', 10, 10],
+    ['ctx 5h', 6, 12],
+    ['5h+', 10, 16],
+    ['5h', 6, 15],
     ['', 0, 0],
   ])
 })
@@ -145,7 +146,7 @@ test('the app\'s boxes stay inside their track and fill it as far as was used', 
 test('the app\'s bars do not overlap', () => {
   for (const columns of [40, 60, 75, 120, 300]) {
     const all = boxesOf(scene(99, 99, columns))
-    const endOf = ({ track, width, note }: (typeof all)[number]): number => track + width + (note === null ? 5 : 14)
+    const endOf = ({ track, width, note }: (typeof all)[number]): number => track + width + (note === null ? 5 : 6 + Math.max(5, note.length))
     all.forEach((one, i) => {
       expect(one.track).toBe(one.left + one.name.length + 1)
       if (i > 0) expect(one.left >= endOf(all[i - 1]!)).toBe(true)
@@ -1629,6 +1630,35 @@ test('where rows are short the status bar stays as it is, as a changed one would
   await ui.unmount()
 })
 
+test('with no row at all below, what stands above is not told there again', async ($, on) => {
+  const text = `${MODEL}  ${FIVE}\n${PLACE}\n${DOING}`
+  const { ui, line, left } = await below($, on, text, { maxRows: 0, view: { maxRows: 2 } })
+  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus', 'C:\\my\\project on ↱ main']])
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('the latest words stand above, also when older ones had to wait to be written', async ($, on) => {
+  // The older ones are refused until the newer ones are there.
+  let hasNew = false
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'raised' }, (_, e, next) => {
+    const isOld = JSON.stringify(e).includes('stash')
+    if (isOld && !hasNew) return { deny: 'not now' } as never
+    hasNew = true
+    return next(e)
+  })
+  const { ui, clock, line, left, draw } = await below($, on, `${FIVE}\n${PLACE}  ${STASH}`)
+  await left()
+  await line.unmount()
+  const last = await draw(`${FIVE}\n${PLACE}  ${LINES}`)
+  await clock.advance(200)
+  await clock.settle()
+  expect(hasNew).toBe(true)
+  expect(await wordsAbove(ui)).toEqual(['C:\\my\\project on ↱ main|+99 -2'])
+  await last.unmount()
+  await ui.unmount()
+})
+
 test('bars that went come back below, also when that could not be written at first', async ($, on) => {
   let isBroken = false
   const { ui, clock, line, left, leftUnder } = await below($, on, FIVE, { isBroken: () => isBroken })
@@ -1665,7 +1695,7 @@ test('the frame never costs a bar and never leaves its room', () => {
   const life = (columns: number) => begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: true, columns, look: DEFAULT_LOOK, isSmooth: false, isPlain: columns % 2 === 0, isStill: false }, T)
   let framed = 0
   for (let columns = 1; columns < 220; columns += 1) {
-    const [bare, all] = [placed(three, columns, undefined, false), placed(three, columns, undefined, true)]
+    const [bare, all] = [placed(readAll(three, T), columns, undefined, false), placed(readAll(three, T), columns, undefined, true)]
     expect(all.bars.map(({ bar }) => bar.kind)).toEqual(bare.bars.map(({ bar }) => bar.kind))
     if (!all.isFramed) {
       expect(all).toEqual(bare)
@@ -1685,7 +1715,7 @@ test('the frame never costs a bar and never leaves its room', () => {
   }
   expect(framed > 150).toBe(true)
   // It is for the limits, so the context alone has none.
-  expect(placed([room(60_000)], 150, undefined, true).isFramed).toBe(false)
+  expect(placed(readAll([room(60_000)], T), 150, undefined, true).isFramed).toBe(false)
 })
 
 test('the lights go round the frame once, and then it stands still, also while Claude works', () => {
@@ -1736,7 +1766,7 @@ test('the frame goes the moment the promotion ends, and the bars stay', () => {
 
 test('a card hangs from where its bar stands in the frame', () => {
   const life = begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns: 150, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
-  for (const { bar, left, end } of placed(three, 150, undefined, true).bars) {
+  for (const { bar, left, end } of placed(readAll(three, T), 150, undefined, true).bars) {
     for (const x of [left, end - 1]) {
       life.pointer = { x, at: T }
       expect([cardAt(life, 150, T)!.left, cardAt(life, 150, T)!.title]).toEqual([left, wordsOf(bar, T, null).title])
@@ -1863,6 +1893,9 @@ test('the line of what Claude is doing is told apart from the rest', () => {
   for (const other of ['', 'Opus  ████░░ 40%  $1.20\nmain', `${MODEL}\n${PLACE}\n${DOING}`]) expect([saidBy(other), leftBelow(other, ['words', 'busy'])]).toEqual([null, other])
   expect(['words', 'busy'].map(kind => leftBelow(ALL_SAID, [...ALL_THREE, kind as 'words']))).toEqual([DOING, `${MODEL}  ${EFFORT}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${second}`])
   expect([leftBelow(ALL_SAID, [...ALL_THREE, 'words', 'busy']), leftBelow(ALL_SAID, [])]).toEqual(['', ALL_SAID])
+  // It can share a line with others, and then it is the last there, with all that belongs to it.
+  const busy = `${DOING}  │  ██░ 2/3 Tests`
+  expect(saidBy(`${FIVE}\n${PLACE}  ${LINES}  ${busy}\n1m`)).toEqual({ words: `${FIVE}\n${PLACE}  ${LINES}\n1m`, busy })
   const bar = `${E}[32m██${E}[2m░ 2/3 Tests`
   expect([todoOf(`⠸ Bash x  │  [Bash 2]  │  ${bar}`), todoOf(DOING), todoOf('')]).toEqual([bar, '', ''])
 })
@@ -1918,10 +1951,61 @@ test('when room gets short the folder does first, then the least needed goes', (
     '◆ Opus|~/a/a-rather-long-name on ↱ main|▲ ██│░ 82% of 400k|wk (▲3d2h) █│ 71%~|wk:Opus (3d2h) █░ 81%',
     '◆ Opus|a-rather-long-name on ↱ main|ctx 82%|wk 71%|wk:Opus 81%',
     'a-rather-long… on ↱ main|ctx 82%|wk 71%|wk:Opus 81%',
-    'a-rather-long… on ↱ main|ctx 82%|wk 71%',
-    'a-rather-long… on ↱ main|ctx 82%',
-    'a-rather-long… on ↱ main',
+    // It goes after the folder, as nothing else tells it.
+    '|ctx 82%|wk 71%|wk:Opus 81%',
+    '|ctx 82%|wk 71%|wk:Opus 81%',
+    '|ctx 82%|wk 71%',
   ])
+})
+
+test('the folder\'s name stands out of its path, and what the chat has used is no alarm', () => {
+  const styles = (line: string): object[] => wordsRow(sorted(line).left, sorted(line).right, 1000).filter(one => one.text.trim() !== '')
+  expect(styles(PLACE)).toEqual([{ text: 'C:\\my\\', dim: true }, { text: 'project', color: 'cyan' }, { text: ' on ↱ main', color: 'magenta' }])
+  // A folder without a path, the root, and one with the branch in the same words.
+  expect(styles(`${E}[36mproject${E}[0m${E}[35m on ↱ main`)[0]).toEqual({ text: 'project', color: 'cyan' })
+  expect([styles(`${E}[36m/`), styles(`${E}[36m/a/b/`)]).toEqual([[{ text: '/', color: 'cyan' }], [{ text: '/a/', dim: true }, { text: 'b/', color: 'cyan' }]])
+  expect(plain(styles('~/a/b on ↱ fix/c') as { text: string }[])).toBe('~/a/b on ↱ fix/c')
+  for (const line of [TOKENS, TIME, `${E}[1;31m$98.74${E}[0m`, `${E}[31m$1.20/hr`]) expect(styles(line)).toEqual([{ text: plain(styled(line)), dim: true }])
+  // A limit keeps its colours.
+  expect((styles(OPUS) as { color?: string }[]).some(({ color }) => color !== undefined)).toBe(true)
+})
+
+test('the words are known with other icons, and with none', () => {
+  const kinds = (line: string): string[] => Object.values(sorted(line)).flatMap(some => some.map(({ kind }) => kind))
+  expect(kinds('◆ Opus 5.6  ↱ ~/my/project on ⑂ main  ⇄ +9 -2  ⏱ 1h2m')).toEqual(['model', 'place', 'lines', 'time'])
+  expect(kinds('Opus 5.6  ~/my/project on main  +9 -2  1h2m')).toEqual(['model', 'place', 'lines', 'time'])
+  expect(['Haiku 5.5', 'Claude Fable 5.2', 'Mythos', '● Claude: major outage', 'Claude: major outage', 'Opuses'].map(one => kinds(one)[0])).toEqual(['model', 'model', 'model', 'status', 'status', 'other'])
+})
+
+test('letters that take two cells count as two', () => {
+  expect(['abc', '日本語', 'é', 'e\u0301', '⚡', '😀', '한글', 'ｆｕ', '│█✓⚒↱', '\u200d'].map(cellsIn)).toEqual([3, 6, 1, 1, 2, 2, 4, 4, 5, 0])
+  expect(['日本語', '日本', 'abc', 'abcd', ''].map(one => cutTo(one, 4))).toEqual(['日…', '日本', 'abc', 'abcd', ''])
+  expect([cutTo('abc', 1), cutTo('日本', 2), wideOf([{ text: '日本' }, { text: 'a' }])]).toEqual(['…', '…', 5])
+  // Nothing gets too wide by them.
+  const busy = started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: '全部のテストを実行する 😀 そして結果を見る' } }, T)
+  const { left, right } = sorted(`~/仕事/プロジェクト名前 on ↱ main  ${COST}`)
+  for (let columns = 80; columns > 26; columns -= 1) {
+    const all = [busyRow({ busy, helpers: [{ about: 'バグを探す', at: T }], todo: '██░ 2/3 テスト', columns, look: DEFAULT_LOOK, isPlain: false, isStill: true }, T), wordsRow(left, right, columns)]
+    expect([columns, ...all.map(runs => cellsIn(plain(runs)) <= columns)]).toEqual([columns, true, true])
+  }
+})
+
+test('the bars end where the row does, the frame as near to them on both sides', () => {
+  for (let columns = 90; columns < 220; columns += 1) {
+    const bars = readAll(three, T)
+    const bare = placed(bars, columns, undefined, false)
+    expect([columns, bare.bars.at(-1)!.end]).toEqual([columns, columns])
+    const life = begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+    const middle = lines(step(life, columns, true, T).drawn.rows!)[1]!
+    expect([columns, /│ 5h.*[^ ] │$/.test(middle), [...middle].length]).toEqual([columns, true, columns])
+  }
+})
+
+test('the line of an even pace is seen on the fill too', () => {
+  for (const used of [5, 60, 99]) {
+    const line = rowOf(scene(used, used, 120)).filter(({ text }) => text === '┃')
+    expect([used, line.length >= 2, line.every(({ back }) => back === TRACK)]).toEqual([used, true, true])
+  }
 })
 
 /** The rows of the band that hold the status bar's words. */
@@ -1939,9 +2023,9 @@ test('all the words stand above where there is room, and are in one place only',
   const later = `${MODEL}  ${EFFORT}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${PLACE}  ${LINES}  ${STASH}`
   for (const [props, up, stays] of [
     // The last width where both bars are ten wide beside them, and one less.
-    [{ bodyColumns: 75 }, [lead, 'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74', doing], ''],
-    [{ bodyColumns: 74 }, ['◆ Opus', 'project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|263k in 555 out|$98.74', doing], ''],
-    [{ bodyColumns: 59 }, ['◆ Opus|project on ↱ main|+99 -2|≡ stash:1|$98.74', doing], ''],
+    [{ bodyColumns: 69 }, [lead, 'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74', doing], ''],
+    [{ bodyColumns: 68 }, ['◆ Opus', 'project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|$98.74', doing], ''],
+    [{ bodyColumns: 57 }, ['◆ Opus|project on ↱ main|+99 -2|≡ stash:1|$98.74', doing], ''],
     [{ maxRows: 3 }, [lead, under, doing], ''],
     [{ maxRows: 2 }, [lead, under], DOING],
     [{ maxRows: 1 }, [], `${later}\n${DOING}`],
@@ -2010,26 +2094,74 @@ test('what a call is about is said in few words, and nothing in them can steer t
   expect(aboutOf({ command: 'x'.repeat(500) }).length).toBe(80)
 })
 
-test('it shows what runs, for how long, and then how the last one went', () => {
-  let busy = started(IDLE, { id: 'a', tool: 'Bash', input: { description: 'Run the tests' } }, T)
-  expect([0, 1, 2, 61, 3700].map(at => row(busy, at).slice(2))).toEqual(['Bash Run the tests', 'Bash Run the tests', 'Bash Run the tests 2s', 'Bash Run the tests 1m1s', 'Bash Run the tests 1h1m'])
+test('it says what runs in plain words, and what came of it when Claude is done', () => {
+  const says = (tool: string, input: object): string => row(started(IDLE, { id: 'a', tool, input }, T), 0).slice(2).split('|')[0]!
+  expect([
+    says('Bash', { description: 'Run the tests', command: 'npm test' }),
+    says('Bash', { command: 'npm test' }),
+    says('Read', { file_path: '/a/b.ts' }),
+    says('Edit', { file_path: 'C:\\a\\b.ts' }),
+    says('Grep', { pattern: 'cat' }),
+    says('WebFetch', { url: 'https://a.b/c' }),
+    says('mcp__docs__find_page', { query: 'cats' }),
+    says('Oddity', {}),
+  ]).toEqual(['Run the tests', 'Running npm test', 'Reading b.ts', 'Editing b.ts', 'Searching for cat', 'Reading a.b', 'Using find page cats', 'Using Oddity'])
+
+  let busy = begun(IDLE, T)
+  expect([0, 1, 2, 61].map(at => row(busy, at).slice(2))).toEqual(['Thinking', 'Thinking', 'Thinking 2s', 'Thinking 1m1s'])
+  busy = started(busy, { id: 'a', tool: 'Bash', input: { description: 'Run the tests' } }, T + 60 * S)
+  expect([61, 62, 121].map(at => row(busy, at).slice(2))).toEqual(['Run the tests|▂', 'Run the tests 2s|▂', 'Run the tests 1m1s|▆'])
   // The wheel turns once a second, or not at all.
   expect([row(busy, 0)[0] !== row(busy, 1)[0], row(busy, 0, 120, { isStill: true })[0] === row(busy, 1, 120, { isStill: true })[0]]).toEqual([true, true])
-  busy = started(busy, { id: 'b', tool: 'mcp__docs__search', input: { query: 'cats' } }, T + 5 * S)
-  busy = started(busy, { id: 'c', tool: 'Read', input: { file_path: '/a.ts' } }, T + 6 * S)
-  expect(row(busy, 9).slice(2)).toBe('search cats 4s, Read a.ts 3s and 1 more')
-  busy = ended(busy, 'c', false, T + 7 * S)
-  busy = ended(busy, 'b', false, T + 8 * S)
-  expect(row(busy, 9).slice(2)).toBe('Bash Run the tests 9s|Read 1 · search 1')
-  busy = ended(busy, 'a', false, T + 10 * S)
-  expect([row(busy, 11), row(busy, 309), row(busy, 310)]).toEqual(['✓ Bash Run the tests 10s|Read 1 · search 1 · Bash 1', '✓ Bash Run the tests 10s|Read 1 · search 1 · Bash 1', '|Read 1 · search 1 · Bash 1'])
-  // The one used most comes first.
-  busy = ended(started(busy, { id: 'd', tool: 'Bash', input: {} }, T + 11 * S), 'd', true, T + 12 * S)
-  expect(row(busy, 13)).toBe('✗ Bash failed|Bash 2 · Read 1 · search 1')
-  // An end without a beginning says nothing, and the same call twice is one.
+  busy = started(busy, { id: 'b', tool: 'Read', input: { file_path: '/a.ts' } }, T + 62 * S)
+  expect(row(busy, 65).slice(2)).toBe('Reading a.ts 3s and 1 more|▃▃')
+  busy = ended(busy, 'b', false, T + 65 * S)
+  busy = ended(busy, 'a', true, T + 70 * S)
+  expect(row(busy, 74).slice(2)).toBe('Thinking 4s|▃✗|Read 1 · Bash 1')
+
+  // Claude Code asks for the permission after the call was heard.
+  busy = started(busy, { id: 'c', tool: 'Edit', input: { file_path: '/a.ts' } }, T + 80 * S)
+  expect(row(paused(busy, 'permission prompt', T + 80 * S), 90)).toBe('? Waiting for your OK: Editing a.ts 10s|▃✗▄|Read 1 · Bash 1')
+  expect(row(paused(busy, 'input needed', T + 80 * S), 90).split('|')[0]).toBe('? Waiting for you: Editing a.ts 10s')
+  // It is the same turn after that, and the same file counts once.
+  busy = begun(paused(busy, 'permission prompt', T + 80 * S), T + 90 * S)
+  busy = ended(busy, 'c', false, T + 91 * S)
+  busy = ended(started(busy, { id: 'd', tool: 'Write', input: { file_path: '/a.ts' } }, T + 91 * S), 'd', false, T + 92 * S)
+  busy = ended(started(busy, { id: 'e', tool: 'Write', input: { file_path: '/b.ts' } }, T + 92 * S), 'e', true, T + 92 * S)
+  busy = stopped(busy, T + 100 * S)
+  expect(row(busy, 9999)).toBe('✓ 5 steps in 1m40s · 1 file changed · 2 failed|▃✗▄▂✗|Write 2 · Read 1 · Bash 1')
+  expect(stopped(busy, T + 200 * S)).toEqual(busy)
+  // A question that needs no tool leaves the marks of the work before it.
+  expect([false, true].map(isCut => row(stopped(begun(busy, T + 300 * S), T + 310 * S, isCut), 320))).toEqual(['✓ Answered in 10s|▃✗▄▂✗|Write 2 · Read 1 · Bash 1', '■ Stopped after 10s|▃✗▄▂✗|Write 2 · Read 1 · Bash 1'])
+
+  // An end without a beginning says nothing, the same call twice is one, and a call that Esc ended is none any more.
   expect(ended(busy, 'z', false, T)).toBe(busy)
-  expect(started(started(IDLE, { id: 'a', tool: 'Bash', input: {} }, T), { id: 'a', tool: 'Bash', input: {} }, T).now.length).toBe(1)
+  const twice = started(started(IDLE, { id: 'a', tool: 'Bash', input: {} }, T), { id: 'a', tool: 'Bash', input: {} }, T)
+  expect([twice.now.length, stopped(twice, T).now.length]).toEqual([1, 0])
   expect([0, 59_999, 60_000, 3_599_000, 3_600_000].map(lasted)).toEqual(['0s', '59s', '1m0s', '59m59s', '1h0m'])
+})
+
+test('a mark is as high as its step took long, coloured by what it was, and grey once the next turn runs', () => {
+  let busy = begun(IDLE, T)
+  const did = (tool: string, secs: number, isError = false): void => {
+    busy = ended(started(busy, { id: 'x', tool, input: {} }, T), 'x', isError, T + secs * S)
+  }
+  for (const [i, tool] of ['Read', 'Edit', 'Bash', 'Skill', 'Read', 'Read', 'Read', 'Read'].entries()) did(tool, [0, 1, 3, 8, 20, 60, 180, 600][i]!)
+  did('Bash', 1, true)
+  const marks = (is: Busy, isPlain = false) => busyRow({ busy: is, helpers: [], todo: '', columns: 120, look: DEFAULT_LOOK, isPlain, isStill: true }, T).filter(({ text }) => /[▁-█✗]/.test(text))
+  const { ok, med, high, pace } = DEFAULT_LOOK.theme
+  expect(marks(busy)).toEqual([{ text: '▁', color: 'cyan' }, { text: '▂', color: ok }, { text: '▃', color: med }, { text: '▄', color: pace }, { text: '▅▆▇█', color: 'cyan' }, { text: '✗', color: high, bold: true }])
+  expect(marks(begun(stopped(busy, T), T + S))).toEqual([{ text: '▁▂▃▄▅▆▇█✗', dim: true }])
+  expect(plain(marks(busy, true)).trim()).toBe('▁▂▃▄▅▆▇█✗')
+  // What is kept of a long chat has an end.
+  for (let i = 0; i < 500; i += 1) busy = ended(started(busy, { id: `${i}`, tool: 'Edit', input: { file_path: `/${i}` } }, T), `${i}`, false, T)
+  expect([busy.steps.length, busy.turn!.steps, busy.turn!.files.length, JSON.stringify(busy).length < 12_000]).toEqual([30, 509, 200, true])
+})
+
+test('the status bar\'s own counts go on from where they were', () => {
+  expect(countsIn(DOING)).toEqual({ Bash: 2 })
+  expect(countsIn('✗ Bash  │  [Bash 22 · PowerShell 3 · Some Tool 1]  │  ██░ 2/3 x')).toEqual({ Bash: 22, PowerShell: 3, 'Some Tool': 1 })
+  expect([countsIn(''), countsIn('⠸ Read [1]')]).toEqual([{}, {}])
 })
 
 test('agents and the list of tasks stand beside it', () => {
@@ -2038,28 +2170,49 @@ test('agents and the list of tasks stand beside it', () => {
   // An agent is told once, though its call runs as well.
   expect(row(agent, 5, 120, { helpers: [helper('Look for bugs', 0)] })).toBe('⚒ Look for bugs 5s')
   const both = started(agent, { id: 'b', tool: 'Read', input: { file_path: 'a.ts' } }, T + 4 * S)
-  expect(row(both, 5, 120, { helpers: [helper('x', 0), helper('y', 3)], todo: `${E}[32m██${E}[2m░ 2/3 Tests` }).slice(2)).toBe('Read a.ts|⚒ 2 agents 5s|██░ 2/3 Tests')
+  expect(row(both, 5, 120, { helpers: [helper('x', 0), helper('y', 3)], todo: `${E}[32m██${E}[2m░ 2/3 Tests` }).slice(2)).toBe('Reading a.ts|⚒ 2 agents 5s|██░ 2/3 Tests|▂')
   expect(row(IDLE, 0)).toBe('')
 })
 
-test('the row is never too wide: the counts go first, then the words get shorter', () => {
+test('the row is never too wide, and its right part stands still while the words change', () => {
   const helpers: Helper[] = [{ about: 'Look for bugs in the parser', at: T }]
   const todo = '██░ 2/3 Write the tests'
-  let busy: Busy = { ...IDLE, counts: { Bash: 22, Edit: 9, Read: 4, Grep: 2, Glob: 1 } }
-  busy = started(started(busy, { id: 'a', tool: 'Bash', input: { description: 'Run all the tests of the project' } }, T), { id: 'b', tool: 'Read', input: { file_path: 'readme.md' } }, T)
-  const seen: string[] = []
-  for (let columns = 160; columns > 0; columns -= 1) {
+  let busy: Busy = { ...begun(IDLE, T), counts: { Bash: 22, Edit: 9, Read: 4, Grep: 2, Glob: 1 } }
+  for (let i = 0; i < 40; i += 1) busy = ended(started(busy, { id: 'x', tool: 'Bash', input: {} }, T), 'x', false, T + i * S)
+  const long = started(busy, { id: 'a', tool: 'Bash', input: { description: 'Run all the tests of the project and then some more' } }, T)
+  const brief = started(busy, { id: 'a', tool: 'Read', input: { file_path: 'a' } }, T)
+  const right = (runs: readonly { text: string }[]): string => /[▁-█]{2,}(?! 2\/3)[^▁-█]*$/.exec(plain(runs))?.[0] ?? ''
+  for (let columns = 200; columns > 0; columns -= 1) {
     for (const isPlain of [false, true]) {
-      const runs = busyRow({ busy, helpers, todo, columns, look: DEFAULT_LOOK, isPlain, isStill: true }, T + 40 * S)
-      expect([columns, wideOf(runs) <= columns]).toEqual([columns, true])
-      if (isPlain) expect(runs.some(({ color }) => color !== undefined)).toBe(false)
+      const [one, other] = [long, brief].map(is => busyRow({ busy: is, helpers, todo, columns, look: DEFAULT_LOOK, isPlain, isStill: true }, T + 40 * S))
+      expect([columns, wideOf(one!) <= columns, wideOf(other!) <= columns]).toEqual([columns, true, true])
+      if (columns >= 30) expect([columns, right(one!)]).toEqual([columns, right(other!)])
+      if (isPlain) expect(one!.some(({ color }) => color !== undefined)).toBe(false)
     }
-    const now = row(busy, 40, columns, { helpers, todo, isStill: true })
-    if (now !== seen.at(-1)) seen.push(now)
   }
-  const all = '⠋ Bash Run all the tests of the project 40s, Read readme.md 40s|⚒ Look for bugs in the parser 40s|██░ 2/3 Write the tests'
-  expect(seen.slice(0, 6)).toEqual([`${all}|Bash 22 · Edit 9 · Read 4`, `${all}|Bash 22 · Edit 9`, `${all}|Bash 22`, all, all.replace('the project', 'the projec…').replace('projec…', 'proje…'), all.replace('the project', 'the proj…')])
-  expect(seen.at(-2)).toBe('⠋ Bash 40s, Read 40s')
+  const marks = (n: number): string => '▄'.repeat(Math.max(0, n - 21)) + '▅'.repeat(Math.min(n, 21))
+  expect([200, 110, 80, 60, 40].map(columns => row(long, 40, columns, { helpers, todo, isStill: true }))).toEqual([
+    `⠋ Run all the tests of the project and then some more 40s|⚒ Look for bugs in the parser 40s|██░ 2/3 Write the tests|${marks(30)}|Bash 62 · Edit 9 · Read 4 · Grep 2`,
+    `⠋ Run all the tests of… 40s|⚒ Look for bugs in the… 40s|${marks(30)}|Bash 62 · Edit 9`,
+    `⠋ Run all the tests of the projec… 40s|${marks(20)}|Bash 62 · Edit 9`,
+    `⠋ Run all the tests of… 40s|${marks(20)}|Bash 62`,
+    `⠋ Run all the tests … 40s|${marks(12)}`,
+  ])
+})
+
+test('the card of a mark tells which step it was', () => {
+  let busy = ended(started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: 'Fix the panel and run all of the tests again please' } }, T), 'a', true, T + 22 * S)
+  busy = started(busy, { id: 'b', tool: 'Read', input: { file_path: '/a.ts' } }, T + 30 * S)
+  const at = (x: number, now = 40): unknown => markCard({ busy, helpers: [], todo: '', columns: 100, look: DEFAULT_LOOK, isPlain: false, isStill: false }, x, T + now * S)
+  const whole = plain(busyRow({ busy, helpers: [], todo: '', columns: 100, look: DEFAULT_LOOK, isPlain: false, isStill: false }, T + 40 * S))
+  let x = whole.indexOf('✗')
+  expect(at(x)).toEqual({ title: 'Bash', percent: '22s', isHigh: true, lines: [{ text: 'Fix the panel and run all of the', isAlarm: false }, { text: 'tests again please', isAlarm: false }, { text: '▲ Failed 18s ago', isAlarm: true }], bonus: null, left: x, columns: 100 })
+  expect(at(x + 1)).toEqual({ title: 'Read', percent: '10s', isHigh: false, lines: [{ text: 'a.ts', isAlarm: false }, { text: 'Still running', isAlarm: false }], bonus: null, left: x + 1, columns: 100 })
+  expect([at(x - 1), at(x + 2), at(0)]).toEqual([null, null, null])
+  busy = ended(busy, 'b', false, T + 30 * S)
+  // The counts got longer.
+  x -= ' · Read 1'.length
+  expect([(at(x + 1, 31) as { lines: unknown[] }).lines.at(-1), (at(x + 1, 400) as { lines: unknown[] }).lines.at(-1), (at(x + 1) as { percent: string }).percent]).toEqual([{ text: 'Done just now', isAlarm: false }, { text: 'Done 6m ago', isAlarm: false }, '<1s'])
 })
 
 const append = ($: Engine, door: 'response' | 'tool-result', content: object[], agentId?: string): Promise<unknown> => $.session.append({ door, message: { role: door === 'response' ? 'assistant' : 'user', content }, ...(agentId !== undefined && { agentId }) } as never)
@@ -2069,6 +2222,9 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   on('agent.list', () => ({ value: agents }) as never)
   on('agent.spawn', () => ({ model: 'x' }) as never)
   on('agent.report', (_, e) => ({ text: (e as { text: string }).text }) as never)
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${DOING}`)
   /** The line of what Claude is doing, wherever it comes from. */
   const doing = async (): Promise<string> => {
@@ -2084,47 +2240,94 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   expect(await doing()).toBe('⠸ Bash git log 3s|│|[Bash 2]')
 
   await append($, 'response', [{ type: 'text', text: 'hi' }, call('a', 'Bash', { description: 'Run the tests' }), call('b', 'Read', { file_path: '/a.ts' })])
-  expect((await doing()).slice(2)).toBe('Bash Run the tests, Read a.ts')
+  expect((await doing()).slice(2)).toBe('Reading a.ts and 1 more|▁▁|Bash 2')
   expect(await left()).toBe('')
   await append($, 'tool-result', [answer('b')])
-  expect((await doing()).slice(2)).toBe('Bash Run the tests|Read 1')
+  expect((await doing()).slice(2)).toBe('Run the tests|▁▁|Bash 2 · Read 1')
   await append($, 'tool-result', [answer('a', true)])
-  expect(await doing()).toBe('✗ Bash Run the tests failed|Read 1 · Bash 1')
+  expect((await doing()).slice(2)).toBe('Thinking|▁✗|Bash 3 · Read 1')
+  // It waits for the person, and goes on.
+  await append($, 'response', [call('w', 'Bash', { command: 'rm x' })])
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+  expect(await doing()).toBe('? Waiting for your OK: Running rm x|▁✗▁|Bash 3 · Read 1')
+  await state($, 'busy')
+  await append($, 'tool-result', [answer('w')])
+  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁|Bash 4 · Read 1')
 
   // An agent shows from its call to its end.
-  agents = [{ status: 'running', kind: 'local_agent', description: 'Look for bugs', type: 'reviewer', startTime: Date.now() }, { status: 'running', kind: 'local_bash', description: 'a server', type: '', startTime: 1 }, { status: 'completed', kind: 'local_agent', description: 'old', type: '', startTime: 1 }, { status: 'running', kind: 'local_agent', parentId: 'z', description: 'one of its own', type: '', startTime: 1 }]
+  agents = [{ status: 'running', kind: 'local_agent', description: `Look\n  for${E}[2J bugs`.replace(`${E}[2J`, '\u202e'), type: 'reviewer', startTime: Date.now() }, { status: 'running', kind: 'local_bash', description: 'a server', type: '', startTime: 1 }, { status: 'completed', kind: 'local_agent', description: 'old', type: '', startTime: 1 }, { status: 'running', kind: 'local_agent', parentId: 'z', description: 'one of its own', type: '', startTime: 1 }]
   await append($, 'response', [call('c', 'Agent', { description: 'Look for bugs' })])
   await $.agent.spawn({ description: 'Look for bugs', prompt: 'x', subagentType: 'reviewer' } as never)
-  expect(await doing()).toBe('✗ Bash Run the tests failed|⚒ Look for bugs|Read 1 · Bash 1')
+  expect(await doing()).toBe('⚒ Look for bugs|▁✗▁|Bash 4 · Read 1')
   // In the background it works on after its call was answered.
   await append($, 'tool-result', [answer('c')])
-  expect(await doing()).toBe('⚒ Look for bugs|Read 1 · Bash 1 · Agent 1')
+  expect(await doing()).toBe('⚒ Look for bugs|▁✗▁▁|Bash 4 · Read 1')
   const [gone, one] = [[] as object[], agents]
   await $.agent.report({ agentId: 'q', text: 'none' } as never)
   agents = gone
   await clock.advance(400)
-  expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
+  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁▁|Bash 4 · Read 1')
 
   // One whose end nobody tells goes too, a little later.
   agents = one
   await $.agent.spawn({ description: 'Look for bugs', prompt: 'x', subagentType: 'reviewer' } as never)
-  expect(await doing()).toBe('⚒ Look for bugs|Read 1 · Bash 1 · Agent 1')
+  expect((await doing()).startsWith('⚒ Look for bugs|')).toBe(true)
   agents = gone
   await clock.advance(5000)
-  expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
+  expect((await doing()).includes('Look for bugs')).toBe(false)
 
-  // Stopped by Esc, there is no end to hear.
-  await state($, 'busy')
+  // Each mark has a card, which goes with the pointer.
+  const whole = (await ui.findAll({ type: 'Text', in: 'activity' })).map(one => one.text).join('')
+  const point = (type: string, x: number): Promise<unknown> => ui.pointer({ type, x, y: 0, in: 'activity' } as never)
+  await point('enter', whole.indexOf('✗'))
+  await point('move', whole.indexOf('✗'))
+  await clock.settle()
+  const card = await cardIn($, beside('terminal'))
+  expect([card!.text.includes('Run the tests'), card!.text.includes('▲ Failed')]).toEqual([true, true])
+  await point('leave', 0)
+  await clock.settle()
+  expect(await cardIn($, beside('terminal'))).toBe(null)
+
+  // Stopped by Esc, there is no end to hear, and an agent may work on. So the turn says it.
   await append($, 'response', [call('d', 'Bash', { command: 'sleep 99' })])
-  expect((await doing()).slice(2)).toBe('Bash sleep 99|Read 1 · Bash 1 · Agent 1')
+  expect((await doing()).slice(2).startsWith('Running sleep 99|')).toBe(true)
+  await $.turn.complete({ turnId: 't', reason: 'answer', text: '', agentId: 'agent-1' } as never)
+  expect((await doing()).slice(2).startsWith('Running sleep 99|')).toBe(true)
+  await $.turn.complete({ turnId: 't', reason: 'aborted', text: '' } as never)
+  expect(/^■ Stopped after 4 steps in \d+s · 1 failed\|▁✗▁▁\|Bash 4 · Read 1$/.test(await doing())).toBe(true)
+  // The next one starts before it uses anything. Without a word about its end, being idle is one.
+  await $.turn.start({ turnId: 'u', text: 'hi' } as never)
+  expect((await doing()).slice(2).startsWith('Thinking')).toBe(true)
   await state($, 'idle')
-  expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
+  expect((await doing()).startsWith('✓ Answered in ')).toBe(true)
+
+  // All at once, and still one after the other.
+  await Promise.all(['e', 'f', 'g'].flatMap(id => [append($, 'response', [call(id, 'Read', { file_path: '/a.ts' })]), append($, 'tool-result', [answer(id)])]))
+  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁▁▁▁▁|Bash 4 · Read 4')
   await ui.unmount()
   await line.unmount()
 })
 
-test('with the activity switched off there is no such row, whatever is heard', async ($, on) => {
-  const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}`, { conf: 'show_activity=false\n' })
+test('the activity shows where the status bar would have it, and nowhere else', () => {
+  for (const [conf, is] of [
+    ['', true],
+    ['show_activity=false', false],
+    ['show_activity=false\nshow_activity="true"', true],
+    ['# show_activity=false', true],
+    ['layout=three-line', true],
+    ['layout=stacked\nline3=""', false],
+    ['layout="three-line"\r\nline2="dir branch"\r\n', true],
+    ['line2="dir branch"', false],
+    ['line2="dir branch activity"  # mine', true],
+    ["line2='dir'\nline3='activity'", true],
+    ['line2=activity', true],
+    ['layout=three-line\nline2="dir activity"\nline3=', true],
+    ['line2="my_activity"', false],
+  ] as const) expect([conf, wantsActivity(conf)]).toEqual([conf, is])
+})
+
+for (const conf of ['show_activity=false\n', 'layout=three-line\nline3=""\n']) test(`with the activity switched off by ${conf.split('\n').at(-2)} there is no such row, whatever is heard`, async ($, on) => {
+  const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}`, { conf })
   await append($, 'response', [call('a', 'Bash', { command: 'ls' })])
   await clock.advance(5)
   expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus', 'C:\\my\\project on ↱ main']])
@@ -2144,7 +2347,7 @@ test('every limit is in one place at any width, as a bar or in words, also with 
     // The room that the row really has: a test draws it as wide as the window.
     const row = ((await (other as never as { drawn: () => Promise<unknown> }).drawn()) as { children: { children: { type: string; props: { props: Props } }[] }[] }).children[0]!
     const { props } = row.children.find(({ type }) => type === 'Client')!
-    const { bars, isFramed } = placed(props.props.gauges, props.props.columns, undefined, props.props.isFramed)
+    const { bars, isFramed } = placed(readAll(props.props.gauges, T), props.props.columns, undefined, props.props.isFramed)
     const words = (await wordsAbove(other)).join('|')
     expect([bodyColumns, ...(['five_hour', 'seven_day'] as const).map((kind, i) => Number(bars.some(({ bar }) => bar.kind === kind)) + Number(words.includes(['5hr', 'wk'][i]!)))]).toEqual([bodyColumns, 1, 1])
     seen.add(`${isFramed ? 'framed' : 'bare'} ${bars.length} ${bodyColumns - props.props.columns}`)

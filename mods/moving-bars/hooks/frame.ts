@@ -2,12 +2,12 @@
 // both. Only in the terminal, where it takes three rows in place of one. It is a
 // dull green, and two lights that bring the green back run round it once.
 
-import type { Gauge, Promo } from '../types'
+import type { Promo } from '../types'
 import { joined, runsOf } from './cells'
 import type { Run } from './cells'
 import { bonusOf, isRunning } from './promo'
 import { fitting, GOOD, hex, mix, rgb } from './view'
-import type { Place, Rgb, Scene } from './view'
+import type { Fit, Place, Rgb, Scene } from './view'
 
 /** The rows it takes, the bars in the middle one. */
 export const FRAME_HIGH = 3
@@ -16,7 +16,7 @@ const SIDE = 2
 
 type Placed<T> = { bars: Place<T>[]; width: number; isFramed: boolean }
 /** Where each bar goes, with the frame if it is wanted. It is left away where it would cost a bar or make them too short, or where there is no limit. */
-export function placed<T extends { kind: Gauge['kind'] }>(bars: readonly T[], columns: number, most: number | undefined, isWanted: boolean): Placed<T> {
+export function placed<T extends Fit>(bars: readonly T[], columns: number, most: number | undefined, isWanted: boolean): Placed<T> {
   const bare = fitting(bars, columns, most)
   const some = fitting(bars, columns - 2 * SIDE, most)
   if (!isWanted || some.bars.length !== bare.bars.length || some.width < GOOD || some.bars.every(({ bar }) => bar.kind === 'context')) return { ...bare, isFramed: false }

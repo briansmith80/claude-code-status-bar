@@ -11,6 +11,7 @@ import { readingOf } from './reading'
 import { boxesOf, MOST } from './smooth'
 import type { Smooth } from './smooth'
 import type { Look } from './theme'
+import { readAll } from './view'
 import type { Bar } from './view'
 
 /** `isFramed` where there is room for the frame round the limits, `isSmooth` where parts of a cell can be drawn, `isPlain` where there are no colours. */
@@ -63,7 +64,7 @@ export const CARD_MS = 15_000
 function pointedAt(life: Life, columns: number, now: number): { bar: Gauge; left: number } | null {
   const { pointer, props } = life
   if (pointer === null || now - pointer.at >= CARD_MS) return null
-  const { bars } = placed(known(props, now).gauges, columns, props.isSmooth ? MOST : undefined, props.isFramed && isRunning(props.promo, now))
+  const { bars } = placed(readAll(known(props, now).gauges, now), columns, props.isSmooth ? MOST : undefined, props.isFramed && isRunning(props.promo, now))
   const i = bars.findLastIndex(({ left }) => left <= pointer.x)
   const on = bars[i]
   if (on === undefined || (i === bars.length - 1 && pointer.x >= on.end)) return null

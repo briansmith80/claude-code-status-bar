@@ -1,10 +1,28 @@
 // The bars as one row of text, for a terminal: an eighth of a cell is the
 // smallest step, drawn with a part block over the empty track.
 
-import { fitting, GAP, viewOf } from './view'
+import { fitting, NOTE, viewOf } from './view'
 import type { Bar, Place, Scene, View } from './view'
 
 export type Run = { text: string; color?: string; back?: string; dim?: boolean; bold?: boolean }
+
+/** Letters that take two cells, and marks that take none. */
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u4dbf\u4e00-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1f64f}\u{1f680}-\u{1f6ff}\u{1f900}-\u{1faff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
+const NONE = /[\p{Mn}\p{Me}\p{Cf}]/u
+const cellsOf = (letter: string): number => (letter < '\u0300' ? 1 : NONE.test(letter) ? 0 : WIDE.test(letter) ? 2 : 1)
+export const cellsIn = (text: string): number => [...text].reduce((n, letter) => n + cellsOf(letter), 0)
+/** As much of it as fits in so many cells, with a sign where some is missing. */
+export function cutTo(text: string, most: number): string {
+  if (cellsIn(text) <= most) return text
+  let out = ''
+  let left = most - 1
+  for (const letter of text) {
+    left -= cellsOf(letter)
+    if (left < 0) break
+    out += letter
+  }
+  return `${out}…`
+}
 
 export const TRACK = 'userMessageBackground'
 const PARTS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
@@ -18,7 +36,8 @@ export function barOf(view: View, width: number, pace: string, isPlain: boolean)
 
   return Array.from({ length: width }, (_, i): Run => {
     const color = view.colorAt(i)
-    if (i === marker) return isPlain ? { text: '┃' } : { text: '┃', color: pace, back: i < full ? color : TRACK, bold: true }
+    // On the empty track always: on the fill some themes hide it, just when it says the most.
+    if (i === marker) return isPlain ? { text: '┃' } : { text: '┃', color: pace, back: TRACK, bold: true }
     if (i < full) return isPlain ? { text: '█' } : { text: '█', color }
     if (i > full || eighths % 8 === 0) return track
     return isPlain ? { text: '▌' } : { text: PARTS[eighths % 8]!, color, back: TRACK }
@@ -31,7 +50,7 @@ function withWords(view: View, runs: readonly Run[], isPlain: boolean): Run[] {
     { text: `${view.name} `, ...(view.isPointed ? { bold: true } : { dim: true }) },
     ...runs,
     { ...(view.isHigh ? alarm : {}), text: ` ${view.percent.padStart(4)}` },
-    ...(view.note === null ? [] : [{ ...(view.isOver ? alarm : { dim: true }), text: ` ${view.note.padEnd(8)}` }]),
+    ...(view.note === null ? [] : [{ ...(view.isOver ? alarm : { dim: true }), text: ` ${view.note.padEnd(NOTE)}` }]),
   ]
 }
 
@@ -54,5 +73,5 @@ export function runsOf({ bar, hasNote }: Pick<Place<Bar>, 'bar' | 'hasNote'>, wi
 
 export function rowOf(scene: Scene, isPlain = false): Run[] {
   const { bars, width } = fitting(scene.bars, scene.columns)
-  return joined(bars.flatMap((one, i) => [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...runsOf(one, width, scene, isPlain)]))
+  return joined(bars.flatMap((one, i) => [...(i > 0 ? [{ text: ' '.repeat(one.left - bars[i - 1]!.end) }] : []), ...runsOf(one, width, scene, isPlain)]))
 }

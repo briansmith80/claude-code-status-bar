@@ -12,10 +12,16 @@ export type Promo = { label: string; from: number; to: number }
 export type Above = Gauge['kind'] | 'promo' | 'words' | 'busy'
 /** The status bar's own text, styles and all. `busy` is its line of what Claude is doing. */
 export type Raised = { words: string; busy: string }
-/** A tool that runs, since when, and what it is about. */
-export type Doing = { id: string; name: string; about: string; at: number }
-/** What Claude is doing in this chat, and how often it used what. */
-export type Busy = { now: Doing[]; last: (Doing & { ms: number; isError: boolean; endedAt: number }) | null; counts: Record<string, number> }
+/** What a step is for: to look at something, to change a file, to run something, or anything else. */
+export type StepKind = 'look' | 'change' | 'run' | 'other'
+/** A tool that runs since `at`: what it is about, and what the row says of it. `file` is the one it changes. */
+export type Doing = { id: string; name: string; kind: StepKind; about: string; says: string; at: number; file: string | null }
+/** One that is done. */
+export type Step = { name: string; kind: StepKind; about: string; at: number; ms: number; isError: boolean }
+/** From a prompt to the end of Claude's work on it. `until` is null while it works, and `isCut` says that the person stopped it. */
+export type Turn = { from: number; until: number | null; steps: number; fails: number; files: string[]; isCut: boolean }
+/** What Claude is doing in this chat, its latest steps, and how often it used what. `waits` says for what it waits, and `since` when something happened last. */
+export type Busy = { now: Doing[]; steps: Step[]; counts: Record<string, number>; turn: Turn | null; waits: string | null; since: number }
 /** An agent at work for this chat. */
 export type Helper = { about: string; at: number }
 /** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `bonus` is the promotion's line. */

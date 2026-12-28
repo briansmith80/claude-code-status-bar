@@ -26,8 +26,17 @@ const ACTIVITY = /^([\u2800-\u28ff▶→✗⚒] \S|\[[^\]]+ \d+\]|[█░]+ \d+\
 export function saidBy(text: string): Raised | null {
   const lines = text.split('\n')
   if (!lines.some(line => line.split(/ {2,}/).some(part => Object.values(WRITTEN).some(like => like.test(part.replace(STYLES, '')))))) return null
-  const busy = lines.findIndex(line => ACTIVITY.test(line.replace(STYLES, '')))
-  return { words: lines.filter((_, i) => i !== busy).join('\n'), busy: lines[busy] ?? '' }
+  // It can share a line with others, and then it is the last of them.
+  let busy = ''
+  const words = lines.flatMap(line => {
+    if (busy !== '') return [line]
+    const pieces = line.split(/( {2,})/)
+    const at = pieces.findIndex((piece, i) => i % 2 === 0 && ACTIVITY.test(piece.replace(STYLES, '')))
+    if (at < 0) return [line]
+    busy = pieces.slice(at).join('')
+    return at === 0 ? [] : [pieces.slice(0, at - 1).join('')]
+  })
+  return { words: words.join('\n'), busy }
 }
 
 /** How far the list of tasks is, from that line. */

@@ -1,6 +1,7 @@
 // The status bar's own text for a place that takes no escape codes: the colours
 // and links it is written with become runs. Any other code is dropped.
 
+import { cellsIn } from './cells'
 import type { Run } from './cells'
 
 export type Styled = Run & { href?: string }
@@ -68,4 +69,4 @@ export function styled(text: string): Styled[] {
 }
 
 /** How many columns it takes. */
-export const wideOf = (runs: readonly Styled[]): number => runs.reduce((n, { text }) => n + [...text].length, 0)
+export const wideOf = (runs: readonly { text: string }[]): number => runs.reduce((n, { text }) => n + cellsIn(text), 0)

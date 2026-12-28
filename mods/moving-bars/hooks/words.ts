@@ -2,6 +2,7 @@
 // the left, what the chat has used on the right. In a narrow window the folder
 // gets short first, then the least needed goes, one at a time.
 
+import { cutTo } from './cells'
 import { GAP } from './view'
 import { styled, wideOf } from './styled'
 import type { Styled } from './styled'
@@ -11,15 +12,16 @@ export type Part = { kind: Kind; runs: Styled[] }
 
 /** How the status bar writes them. What is none of these is `other`, and stays with the folder. */
 const LIKE: readonly (readonly [Kind, RegExp])[] = [
-  ['model', /^◆ /],
+  ['status', /^\S* ?Claude: /],
+  // Without its icon it is known by its name.
+  ['model', /^(◆ |(Claude |Opus|Sonnet|Haiku|Fable|Mythos)\b)/],
   ['effort', /^eff:/],
   ['fast', /^\S* ?fast$/],
-  ['status', /^\S* ?Claude: /],
   // One that has no bar above: the limit of a single model, or one there was no room for.
   ['limit', /(█|░|│)+ \d+%/],
   ['promo', / usage( \([^()]*\))?$/],
   // In a narrow window the status bar has only the folder's own name, too.
-  ['place', /^(~|\/|[A-Za-z]:[\\/])| on (\S )?\S+$/],
+  ['place', /^(\S )?(~|\/|[A-Za-z]:[\\/])| on (\S )?\S+$/],
   ['lines', /^\S* ?\+\d+ -\d+$/],
   ['repo', /stash:\d|\d dirty$|^[↓↑]\d+( ↑\d+)?$/],
   ['tokens', / in .+ out$/],
@@ -76,8 +78,7 @@ const nameOnly: Shorter = part => {
 /** And not all of that. */
 const NAME_WIDE = 14
 const cutName: Shorter = part => {
-  const name = [...splitPlace(part)[0]]
-  return name.length <= NAME_WIDE ? part : withPath(part, `${name.slice(0, NAME_WIDE - 1).join('')}…`)
+  return withPath(part, cutTo(splitPlace(part)[0], NAME_WIDE))
 }
 /** `wk 40%`, without its bar and its time. The context has no name of its own there. */
 const numberOnly: Shorter = part => {
@@ -88,13 +89,24 @@ const numberOnly: Shorter = part => {
   return { ...part, runs: [{ text: name, dim: true }, { ...part.runs.findLast(({ text }) => /\d%/.test(text))!, text: percent }] }
 }
 
+/** What the chat has used is no alarm, and where the folder lies is the same all day: so they are grey, and the folder's own name is not. */
+const CALM: readonly Kind[] = ['tokens', 'time', 'cost', 'rate']
+function calmed(part: Part): Part {
+  if (CALM.includes(part.kind)) return { ...part, runs: [{ text: plain(part.runs), dim: true }] }
+  if (part.kind !== 'place') return part
+  const [path] = splitPlace(part)
+  const name = path.search(/[^\\/]+[\\/]*$/)
+  const [first, ...rest] = part.runs
+  return name <= 0 || first === undefined ? part : { ...part, runs: [{ text: first.text.slice(0, name), dim: true }, { ...first, text: first.text.slice(name) }, ...rest] }
+}
+
 /** What happens when room is short, one after the other: a part gets shorter, or goes. The first of these is missed the least. */
-const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['rate'], ['limit', numberOnly], ['time'], ['tokens'], ['promo'], ['fast'], ['effort'], ['repo'], ['lines'], ['cost'], ['place', cutName], ['other'], ['model'], ['limit'], ['place']]
+const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['rate'], ['limit', numberOnly], ['time'], ['tokens'], ['promo'], ['fast'], ['effort'], ['repo'], ['lines'], ['cost'], ['place', cutName], ['other'], ['model'], ['place'], ['limit']]
 
 /** One row of so many columns, the right part at its end. */
 export function wordsRow(left: readonly Part[], right: readonly Part[], columns: number): Styled[] {
   let some = [...left.map(part => ({ part, isRight: false })), ...right.map(part => ({ part, isRight: true }))]
-  const side = (isRight: boolean): Styled[] => sideBySide(some.filter(one => one.isRight === isRight).map(({ part }) => part))
+  const side = (isRight: boolean): Styled[] => sideBySide(some.filter(one => one.isRight === isRight).map(({ part }) => calmed(part)))
   const isTooWide = (): boolean => {
     const [a, b] = [wideOf(side(false)), wideOf(side(true))]
     return a + b + (a > 0 && b > 0 ? GAP : 0) > columns

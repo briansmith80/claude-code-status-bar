@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, Part, Promo } from '../types'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, Part, Promo, Raised } from '../types'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { ended, IDLE, started } from './busy'
+import { begun, clean, countsIn, ended, IDLE, paused, resumed, started, stopped } from './busy'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { FRAME_HIGH, placed } from './frame'
@@ -14,9 +14,10 @@ import { isRunning, promoFrom } from './promo'
 import { NAMES, readingOf } from './reading'
 import { styled, wideOf } from './styled'
 import type { Styled } from './styled'
-import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
+import { DEFAULT_LOOK, parseConf, THEMES, wantsActivity } from './theme'
 import type { Look } from './theme'
-import { fitting, GAP, GOOD } from './view'
+import { fitting, GAP, GOOD, readAll } from './view'
+import type { Fit } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
 import { sideBySide, sorted, wordsRow } from './words'
@@ -44,7 +45,7 @@ const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, 
 /** What the status bar wrote beside its bars, to stand beside these. */
 const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
-const busy = atom({ plugin: 'status-bar-moving-bars', key: 'busy' } as const, null, { shape: 'busy-1' })
+const busy = atom({ plugin: 'status-bar-moving-bars', key: 'busy' } as const, null, { shape: 'busy-2' })
 const helpers = atom({ plugin: 'status-bar-moving-bars', key: 'helpers' } as const, [], { shape: 'helpers-1' })
 
 /** What `/bars` takes, and what it says then. */
@@ -69,7 +70,7 @@ async function readDress($: EngineInterface): Promise<Dress> {
   const [home, profile, config, noColor, ...off] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR'), $.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
   const [text, kept] = await Promise.all(['statusline.conf', '.statusline-promo-cache'].map(name => $.fs.read(`${config || `${home || profile}/.claude`}/${name}`).catch(() => '')))
   const look: Look = noColor ? { theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
-  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), hasActivity: [...text!.matchAll(/^\s*show_activity\s*=\s*["']?(\w+)/gm)].at(-1)?.[1] !== 'false' }
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), hasActivity: wantsActivity(text!) }
 }
 
 // ---- The context ----
@@ -253,7 +254,8 @@ let raisedAbove: Above[] = []
 let leadWide = 0
 /** Whether this mod hears the tools itself. */
 let hasHeard = false
-/** The words as they were written down last, or undefined when that is unsure. */
+/** The words to stand above, and as they were written down last, or undefined when that is unsure. */
+let raising: Raised | null = null
 let raisedAs: string | undefined
 let standing: Above[] = []
 /** What was written of it, or undefined when that is unsure. */
@@ -282,7 +284,7 @@ async function tellBelow($: EngineInterface): Promise<void> {
 }
 
 /** As many of the words as leave the bars their room, the first ones first. They never cost a bar, its note or the frame, as they can stand in the next row too. */
-function leadFor(words: readonly Word[], gauges: readonly Gauge[], columns: number, canFrame: boolean): Word[] {
+function leadFor(words: readonly Word[], gauges: readonly Fit[], columns: number, canFrame: boolean): Word[] {
   const has = (room: number): string | null => {
     const { bars, width, isFramed } = placed(gauges, room, undefined, canFrame)
     return width < GOOD ? null : `${bars.length} ${bars.filter(({ hasNote }) => hasNote).length} ${isFramed}`
@@ -294,19 +296,33 @@ function leadFor(words: readonly Word[], gauges: readonly Gauge[], columns: numb
 
 // ---- What Claude is doing ----
 
+/** One change after the other, in the order they were heard. */
+let changes: Promise<void> = Promise.resolve()
+function change($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart = true): void {
+  changes = changes.then(() => changeNow($, by, isStart)).catch(() => undefined)
+}
+async function changeNow($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart: boolean): Promise<void> {
+  const known = await read($, busy)
+  if (known === null && !isStart) return
+  const now = await $.clock.now()
+  // The status bar has counted since the chat began, which may be long before this mod was there.
+  const fresh: Busy = known ?? { ...IDLE, counts: countsIn((await read($, raised))?.busy ?? '') }
+  const is = by(fresh, now)
+  if (is !== known) await update($, busy, () => is)
+  hasHeard = true
+}
+
 /** Heard as each row of the chat is kept: a call when Claude makes it, and its end when the answer is there. */
-async function hearRow($: EngineInterface, content: readonly { type: string; [field: string]: unknown }[]): Promise<void> {
+function hearRow($: EngineInterface, content: readonly { type: string; [field: string]: unknown }[]): void {
   const calls = content.filter(({ type }) => type === 'tool_use')
   const ends = content.filter(({ type }) => type === 'tool_result')
   if (calls.length === 0 && ends.length === 0) return
-  const now = await $.clock.now()
-  await update($, busy, (was): Busy => {
-    let is = was ?? IDLE
+  change($, (was, now) => {
+    let is = was
     for (const { id, name, input } of calls) is = started(is, { id: String(id), tool: String(name), input }, now)
     for (const { tool_use_id: id, is_error: isError } of ends) is = ended(is, String(id), isError === true, now)
     return is
   })
-  hasHeard = true
 }
 
 /** An agent mostly works on in the background, after its call was answered. While there is one it is looked again this often, should its end not be heard. */
@@ -314,7 +330,7 @@ const HELPERS_MS = 5000
 let looking: Timer | undefined
 async function lookAtHelpers($: EngineInterface): Promise<void> {
   const all = await $.agent.list().catch(() => [])
-  const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime }): Helper => ({ about: cut(description || type), at: startTime }))
+  const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime }): Helper => ({ about: clean(description || type), at: startTime }))
   if (JSON.stringify(at) !== JSON.stringify(await read($, helpers))) await update($, helpers, () => at)
   looking?.cancel()
   looking = at.length === 0 ? undefined : $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined))
@@ -415,8 +431,10 @@ export const register: Register = on => {
     watching?.cancel()
     watching = e.status === 'busy' ? $.clock.every(WATCH_MS, () => weigh($)) : undefined
     if (e.status === 'busy') hasWorked = true
-    // An end that was never heard, as after Esc.
-    else void read($, busy).then(is => (is !== null && is.now.length > 0 ? update($, busy, was => was && { ...was, now: [] }) : undefined)).catch(() => undefined)
+    // The turn says itself when it starts and ends. Where nobody heard that, this does.
+    const why = e.waitingFor ?? ''
+    if (e.status === 'waiting') change($, (is, now) => paused(is, why, now), false)
+    else change($, (is, now) => (e.status === 'busy' ? resumed(is, now) : stopped(is, now)), false)
     weigh($)
 
     return next(e)
@@ -424,7 +442,17 @@ export const register: Register = on => {
 
   on('session.append', { door: ['response', 'tool-result'] }, ($, e, next) => {
     // An agent's own tools are its own.
-    if (e.agentId === undefined) void hearRow($, e.message.content).catch(() => undefined)
+    if (e.agentId === undefined) hearRow($, e.message.content)
+    return next(e)
+  })
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) change($, begun)
+    return next(e)
+  })
+  on('turn.complete', ($, e, next) => {
+    // By Esc, or by an error.
+    const isCut = e.reason !== 'answer'
+    if (e.agentId === undefined) change($, (is, now) => stopped(is, now, isCut), false)
     return next(e)
   })
   on('agent.spawn', async ($, e, next) => {
@@ -527,7 +555,8 @@ export const register: Register = on => {
     const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
-    const known = fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind)
+    const told = readAll(gauges, now)
+    const known = fitting(told, e.props.bodyColumns).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, a gap, and the frame last.
@@ -581,14 +610,14 @@ export const register: Register = on => {
     const { Box, Client, Link, Text } = $.ui.resolve(e)
     const all = e.props.bodyColumns
     // Told by the frame, or by the card of a limit.
-    const isTold = (hasCard || placed(gauges, all, undefined, canFrame).isFramed) && isRunning(promo, now) && known.some(kind => kind !== 'context')
+    const isTold = (hasCard || placed(told, all, undefined, canFrame).isFramed) && isRunning(promo, now) && known.some(kind => kind !== 'context')
     const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...(isTold ? (['promo'] as const) : [])], promo?.label)) : { lead: [], left: [], right: [] }
-    const beside = leadFor(lead, gauges, all, canFrame)
+    const beside = leadFor(lead, told, all, canFrame)
     const wide = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
     if (e.surface === 'terminal') leadWide = wide
     const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, all)
     const columns = all - wide
-    const { isFramed } = placed(gauges, columns, undefined, canFrame)
+    const { isFramed } = placed(told, columns, undefined, canFrame)
     const height = isFramed ? FRAME_HIGH : 1
     const written = (runs: readonly Styled[]) => (
       <Text wrap="truncate-end">
@@ -642,11 +671,15 @@ export const register: Register = on => {
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
     if (JSON.stringify(up) !== raisedAs) {
       raisedAs = JSON.stringify(up)
-      soon($, () => update($, raised, () => up), () => (raisedAs = undefined))
+      raising = up
+      soon($, () => update($, raised, () => raising), () => (raisedAs = undefined))
     }
     const text = leftBelow(all, kinds, isTheSame ? promo?.label : undefined)
-    // Claude Code cuts a changed text where rows are short, and an unchanged one never.
-    if (e.props.text === null || text === e.props.text || (text !== '' && text.split('\n').length > e.props.maxRows)) return next(e)
+    if (e.props.text === null || text === e.props.text) return next(e)
+    if (text !== '' && text.split('\n').length > e.props.maxRows) {
+      // Claude Code cuts a changed text where rows are short, and an unchanged one never. With its words above, the rest is not worth telling them twice.
+      return kinds.includes('words') ? next({ ...e, props: { ...e.props, text: '' } }) : next(e)
+    }
     return next({ ...e, props: { ...e.props, text } })
   })
 
@@ -661,6 +694,11 @@ export const register: Register = on => {
       await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, left: card.left + (e.surface === 'terminal' ? leadWide : 0), surface: e.surface }))
       // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.
       if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
+    }
+    if (e.element === 'activity') {
+      const { card } = e.data as { card: Card | null }
+      const isOpen = await isPanelOpen($)
+      await update($, pointed, () => (card === null || isOpen ? null : { ...card, surface: e.surface }))
     }
     return next(e)
   })

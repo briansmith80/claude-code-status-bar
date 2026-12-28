@@ -4,7 +4,7 @@
 // makes a row of text of it, `smooth.ts` boxes with parts of a cell.
 
 import type { Gauge } from '../types'
-import { NAMES } from './reading'
+import { NAMES, readingOf } from './reading'
 import type { Reading } from './reading'
 import type { Look } from './theme'
 import { fillFor } from './theme'
@@ -33,8 +33,10 @@ export type View = {
   alarm: string
 }
 
-/** What stands beside a bar next to its name: a blank and ` 100%`, and after that its note, ` ▲ 14h20m`. */
-const [WORDS, NOTE] = [6, 9]
+/** What stands beside a bar next to its name: a blank and ` 100%`. After that comes its note. */
+const WORDS = 6
+/** A shorter note keeps so much room, or the bars would move each time a countdown loses a figure. */
+export const NOTE = 5
 export const GAP = 2
 /** So many cells a bar keeps for as long as there is anything else that can go. */
 export const GOOD = 10
@@ -91,21 +93,26 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNo
   }
 }
 
+/** How long its note is decides where a bar goes. */
+export type Fit = { kind: Gauge['kind']; reading: { note: string } }
+export const readAll = <T extends Gauge>(gauges: readonly T[], now: number): (T & { reading: Reading })[] => gauges.map(gauge => ({ ...gauge, reading: readingOf(gauge, now) }))
 /** Where a bar goes with its words, and if its note is one of them. */
 export type Place<T> = { bar: T; left: number; end: number; hasNote: boolean }
 /** The bars that fit side by side in so many columns, and how wide each is, `most` at most. First they all get shorter, then the notes go, and a bar goes last. */
-export function fitting<T extends { kind: Gauge['kind'] }>(bars: readonly T[], columns: number, most = Infinity): { bars: Place<T>[]; width: number } {
+export function fitting<T extends Fit>(bars: readonly T[], columns: number, most = Infinity): { bars: Place<T>[]; width: number } {
   const [kinds, noted] = [FIRST, NOTED].map(all => all.filter(kind => bars.some(bar => bar.kind === kind))) as [Gauge['kind'][], Gauge['kind'][]]
   for (let n = kinds.length; n > 0; n -= 1) {
     const some = bars.filter(({ kind }) => kinds.indexOf(kind) < n)
     for (let notes = n; notes >= 0; notes -= 1) {
       const withNote = noted.filter(kind => kinds.indexOf(kind) < n).slice(0, notes)
-      const words = some.map(({ kind }) => NAMES[kind].length + WORDS + (withNote.includes(kind) ? NOTE : 0))
+      const words = some.map(({ kind, reading }) => NAMES[kind].length + WORDS + (withNote.includes(kind) ? Math.max(NOTE, reading.note.length) + 1 : 0))
       const width = Math.min(most, Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n))
       if (width < (notes > 0 ? GOOD : LEAST)) continue
       let next = 0
+      // The cells that are left over go after the first one, so that the last one ends where the row does.
+      const rest = most === Infinity ? columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP - n * width : 0
       const placed = some.map((bar, i) => {
-        const left = next
+        const left = next + (i === 1 ? rest : 0)
         next = left + words[i]! + width + GAP
         return { bar, left, end: next - GAP, hasNote: withNote.includes(bar.kind) }
       })
