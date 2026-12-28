@@ -669,9 +669,10 @@ export const register: Register = on => {
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
     const hasWords = words !== null && e.props.maxRows >= 2
-    const isLive = doing !== null && isSet(conf, 'show_activity')
+    const hasActivity = isSet(conf, 'show_activity')
+    const isLive = doing !== null && hasActivity
     const hasCounts = isSet(conf, 'show_tool_counts')
-    const written = words === null || isLive || hasCounts ? (words?.busy ?? '') : uncounted(words.busy)
+    const written = words === null || !hasActivity ? '' : isLive || hasCounts ? words.busy : uncounted(words.busy)
     const hasBusy = (isLive || written !== '') && e.props.maxRows >= (hasWords ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []

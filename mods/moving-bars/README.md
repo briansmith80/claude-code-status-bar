@@ -62,7 +62,7 @@ If less motion is asked for on your computer or in Claude Code, the bars hold st
 Click a bar and then `Settings`, or type `/bars settings`. In a low window, scroll down in the panel for the rest.
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
-- `Simple` keeps the bars, the model, the folder, the git branch and what Claude is doing. `Full` shows everything in the list.
+- `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows everything in the list.
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.

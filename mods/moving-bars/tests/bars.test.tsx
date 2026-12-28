@@ -2602,7 +2602,7 @@ test('a look is picked with one press, on this surface where it changes somethin
   const { ui, clock, press, now } = await tabbed($, on, MINE)
   await ui.select({ key: 'look', value: 'simple' })
   await clock.settle()
-  expect([lookOf(now()!), isSet(now()!, 'show_effort'), isSet(now()!, 'show_cost_rate')]).toEqual(['simple', false, true])
+  expect([lookOf(now()!), isSet(now()!, 'show_effort'), isSet(now()!, 'show_activity'), isSet(now()!, 'show_cost_rate')]).toEqual(['simple', true, false, true])
   await press('undo')
   expect(now()).toBe(MINE)
   await ui.unmount()
@@ -2833,5 +2833,31 @@ test('an account without limits has no switch for one model\'s either', async ($
   await measure($, [])
   await clock.settle()
   expect(/weekly/i.test(await words())).toBe(false)
+  await ui.unmount()
+})
+
+test('the simple look is one row, at once, and leaves nothing for the status bar below', async ($, on) => {
+  const files: Files = { all: new Map([['/home/me/.claude/statusline.conf', 'show_cost_rate=true\nshow_tokens=true\n'], ['/home/me/.claude/.statusline-version', '2.31.1\n']]), said: [] }
+  const { ui, line, left, draw } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { files })
+  await left()
+  expect((await wordsAbove(ui)).length).toBe(3)
+  const one = (await $.ui.mount(pane('terminal'))) as never as Panel & { select: (q: object) => Promise<void> }
+  await one.press({ key: 'tab-settings' })
+  await left()
+  await one.select({ key: 'look', value: 'simple' })
+  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus|eff:xhigh']])
+  // The panel still tells what the chat has used.
+  await one.press({ key: 'tab-usage' })
+  await left()
+  expect(/\$98\.74\|Open for\|82h25m/.test(await wordsIn(one))).toBe(true)
+  await one.unmount()
+  await line.unmount()
+  // What the status bar then writes, and news on top of it.
+  const next = await draw(`${MODEL}  ${EFFORT}  ${FIVE}  ${TIME}  ${COST}`)
+  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus|eff:xhigh']])
+  await next.unmount()
+  const news = await draw(`${MODEL}  ${EFFORT}  ${FIVE}  ● Claude: major outage`)
+  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus|eff:xhigh', '● Claude: major outage']])
+  await news.unmount()
   await ui.unmount()
 })

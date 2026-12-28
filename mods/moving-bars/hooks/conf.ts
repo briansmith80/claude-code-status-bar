@@ -87,13 +87,17 @@ export const isSet = (text: string, key: string): boolean => isOn(text, settingO
 /** The bars that are switched off. */
 export const hiddenIn = (text: string): Gauge['kind'][] => SETTINGS.flatMap(some => (some.kind !== undefined && !isOn(text, some) ? [some.kind] : []))
 /** What is switched off goes at once, though the status bar writes it until its next turn. */
-export const goneIn = (text: string): RegExp[] => SETTINGS.flatMap(some => (some.like !== undefined && !isOn(text, some) ? [some.like] : []))
+export const goneIn = (text: string): RegExp[] => [
+  ...SETTINGS.flatMap(some => (some.like !== undefined && !isOn(text, some) ? [some.like] : [])),
+  // These two are written as one.
+  ...(isSet(text, 'show_directory') || isSet(text, 'show_branch') ? [] : [likeOf('place')]),
+]
 
 // ---- What is picked ----
 
 export type Look = 'simple' | 'full' | 'own'
-/** What a clean row needs. What the chat has used is then told in the panel alone, as much of it as before. */
-const SIMPLE: readonly string[] = ['show_context_bar', 'show_usage_5h', 'show_usage_7d', 'usage_scoped', 'show_model', 'show_directory', 'show_branch', 'show_activity']
+/** The bars, and which model at which effort: one row. What the chat has used is then told in the panel alone, as much of it as before. */
+const SIMPLE: readonly string[] = ['show_context_bar', 'show_usage_5h', 'show_usage_7d', 'usage_scoped', 'show_model', 'show_effort']
 export type Picks = Readonly<Record<string, boolean>>
 export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token }) => look === 'full' || where !== 'chat' || token === undefined).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
 export function lookOf(text: string): Look {
