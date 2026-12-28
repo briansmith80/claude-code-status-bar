@@ -16,7 +16,7 @@ import { styled, wideOf } from './styled'
 import type { Styled } from './styled'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
-import { fitting, GAP } from './view'
+import { fitting, GAP, GOOD } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
 import { sideBySide, sorted, wordsRow } from './words'
@@ -281,16 +281,14 @@ async function tellBelow($: EngineInterface): Promise<void> {
   await $.env.set('STATUSLINE_ABOVE', parts.length === 0 ? undefined : [id, ...parts].join(' '))
 }
 
-/** How wide a bar has to stay with the model alone on its left, and with more. */
-const [ROOM_FOR_ONE, ROOM_FOR_MORE] = [8, 10]
-/** As many of the words as leave the bars their room, the first ones first. They never cost a bar, nor the frame. */
+/** As many of the words as leave the bars their room, the first ones first. They never cost a bar, its note or the frame, as they can stand in the next row too. */
 function leadFor(words: readonly Word[], gauges: readonly Gauge[], columns: number, canFrame: boolean): Word[] {
-  const bare = placed(gauges, columns, undefined, canFrame)
-  for (let n = words.length; n > 0; n -= 1) {
-    const some = words.slice(0, n)
-    const { bars, width, isFramed } = placed(gauges, columns - wideOf(sideBySide(some)) - GAP, undefined, canFrame)
-    if (bars.length === bare.bars.length && isFramed === bare.isFramed && width >= (n === 1 ? ROOM_FOR_ONE : ROOM_FOR_MORE)) return some
+  const has = (room: number): string | null => {
+    const { bars, width, isFramed } = placed(gauges, room, undefined, canFrame)
+    return width < GOOD ? null : `${bars.length} ${bars.filter(({ hasNote }) => hasNote).length} ${isFramed}`
   }
+  const bare = has(columns)
+  for (let n = bare === null ? 0 : words.length; n > 0; n -= 1) if (has(columns - wideOf(sideBySide(words.slice(0, n))) - GAP) === bare) return words.slice(0, n)
   return []
 }
 

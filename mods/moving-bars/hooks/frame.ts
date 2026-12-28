@@ -6,20 +6,20 @@ import type { Gauge, Promo } from '../types'
 import { joined, runsOf } from './cells'
 import type { Run } from './cells'
 import { bonusOf, isRunning } from './promo'
-import { fitting, hex, mix, rgb } from './view'
-import type { Rgb, Scene } from './view'
+import { fitting, GOOD, hex, mix, rgb } from './view'
+import type { Place, Rgb, Scene } from './view'
 
 /** The rows it takes, the bars in the middle one. */
 export const FRAME_HIGH = 3
 /** The line and a blank, on each side. */
 const SIDE = 2
 
-type Placed<T> = { bars: { bar: T; left: number; end: number }[]; width: number; isFramed: boolean }
-/** Where each bar goes, with the frame if it is wanted. It is left away where it would cost a bar, or where there is no limit. */
+type Placed<T> = { bars: Place<T>[]; width: number; isFramed: boolean }
+/** Where each bar goes, with the frame if it is wanted. It is left away where it would cost a bar or make them too short, or where there is no limit. */
 export function placed<T extends { kind: Gauge['kind'] }>(bars: readonly T[], columns: number, most: number | undefined, isWanted: boolean): Placed<T> {
   const bare = fitting(bars, columns, most)
   const some = fitting(bars, columns - 2 * SIDE, most)
-  if (!isWanted || some.bars.length !== bare.bars.length || some.bars.every(({ bar }) => bar.kind === 'context')) return { ...bare, isFramed: false }
+  if (!isWanted || some.bars.length !== bare.bars.length || some.width < GOOD || some.bars.every(({ bar }) => bar.kind === 'context')) return { ...bare, isFramed: false }
   // The context comes first and stays outside.
   return { ...some, isFramed: true, bars: some.bars.map(one => (one.bar.kind === 'context' ? one : { ...one, left: one.left + SIDE, end: one.end + SIDE })) }
 }
@@ -53,7 +53,7 @@ export function rowsOf(scene: Scene, promo: Promo | null, now: number, { lap, li
   const [first, last] = [bars.find(({ bar }) => bar.kind !== 'context'), bars.at(-1)]
   // The promotion ended since the rows were asked for, or the demo's bars leave no room.
   if (!isFramed || first === undefined || last === undefined) {
-    for (const { bar, left } of bars) put(left, runsOf(bar, width, scene, isPlain))
+    for (const one of bars) put(one.left, runsOf(one, width, scene, isPlain))
     return [[], joined(middle), []]
   }
 
@@ -69,9 +69,9 @@ export function rowsOf(scene: Scene, promo: Promo | null, now: number, { lap, li
     return letter === undefined ? line(x, x === 0 ? '╭' : x === wide - 1 ? '╮' : '─') : paint(letter, green, true)
   })
   const bottom = Array.from({ length: wide }, (_, x): Run => line(2 * wide - x, x === 0 ? '╰' : x === wide - 1 ? '╯' : '─'))
-  for (const { bar, left } of bars) {
-    if (bar === first.bar) put(from, [line(all - 1, '│')])
-    put(left, runsOf(bar, width, scene, isPlain))
+  for (const one of bars) {
+    if (one === first) put(from, [line(all - 1, '│')])
+    put(one.left, runsOf(one, width, scene, isPlain))
   }
   put(from + wide - 1, [line(wide, '│')])
   const outer = (runs: Run[]): Run[] => joined([{ text: ' '.repeat(from) }, ...runs])

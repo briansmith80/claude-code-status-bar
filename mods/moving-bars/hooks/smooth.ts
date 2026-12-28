@@ -8,7 +8,7 @@ import type { Scene } from './view'
 /** A box from `left`, so many cells wide. */
 export type Slice = { left: number; width: number; color: string }
 /** `track` is where the bar itself starts, after its name. */
-export type Smooth = { left: number; track: number; width: number; slices: Slice[]; marker: number | null; name: string; isPointed: boolean; percent: string; note: string; isOver: boolean; isHigh: boolean }
+export type Smooth = { left: number; track: number; width: number; slices: Slice[]; marker: number | null; name: string; isPointed: boolean; percent: string; note: string | null; isOver: boolean; isHigh: boolean }
 
 /** No use for more: past this the bar only gets longer. */
 export const MOST = 44
@@ -20,8 +20,8 @@ const short = (n: number): number => Math.round(n * 1000) / 1000
 
 export function boxesOf(scene: Scene): Smooth[] {
   const { bars, width } = fitting(scene.bars, scene.columns, MOST)
-  return bars.map(({ bar, left }) => {
-    const view = viewOf(bar, width, scene)
+  return bars.map(({ bar, left, hasNote }) => {
+    const view = viewOf(bar, width, hasNote, scene)
     const slices: Slice[] = []
     for (let i = 0; i < view.filled; i += 1) {
       const color = view.colorAt(i)

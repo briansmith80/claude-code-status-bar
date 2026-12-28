@@ -31,7 +31,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
   const level = (gauge: Gauge): RenderElement => {
     const reading = readingOf(gauge, now)
     const used = reading.used ?? 0
-    const view = viewOf({ kind: gauge.kind, reading, shown: used, beat: 0 }, width, { bars: [], columns: width, t: 0, isWorking: false, isStill: true, look })
+    const view = viewOf({ kind: gauge.kind, reading, shown: used, beat: 0 }, width, true, { bars: [], columns: width, t: 0, isWorking: false, isStill: true, look })
     if (!isTerminal)
       return (
         <Box width="100%" height={0.3} backgroundColor="promptBorder">

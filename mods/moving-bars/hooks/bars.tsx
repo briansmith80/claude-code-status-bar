@@ -78,7 +78,7 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
           <Text tabular {...(isHigh && { color: 'error', bold: true })}>
             {percent.padStart(4)}
           </Text>
-          <Text tabular {...(isOver ? { color: 'error', bold: true } : { dimColor: true })}>{` ${note}`}</Text>
+          {note !== null && <Text tabular {...(isOver ? { color: 'error', bold: true } : { dimColor: true })}>{` ${note}`}</Text>}
         </Box>,
       ])}
     </Box>

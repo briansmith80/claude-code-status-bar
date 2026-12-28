@@ -25,20 +25,25 @@ export type View = {
   marker: number | null
   colorAt: (cell: number) => string
   percent: string
-  note: string
+  /** Null where there is no room for it. */
+  note: string | null
   isOver: boolean
   isHigh: boolean
   /** The colour of a warning in words, which breathes with the bar. */
   alarm: string
 }
 
-/** What stands beside a bar next to its name: a blank, then ` 100%` and ` ▲ 14h20m`. */
-const WORDS = 15
-/** Two, so that all three fit in a terminal of 80 columns, where Claude Code leaves 75. */
+/** What stands beside a bar next to its name: a blank and ` 100%`, and after that its note, ` ▲ 14h20m`. */
+const [WORDS, NOTE] = [6, 9]
 export const GAP = 2
+/** So many cells a bar keeps for as long as there is anything else that can go. */
+export const GOOD = 10
+/** With nothing left to go but a whole bar. */
 const LEAST = 6
 /** What stays when there is no room for all. */
 const FIRST: readonly Gauge['kind'][] = ['five_hour', 'context', 'seven_day']
+/** Whose note stays the longest, when the bars need the room. The card has them all. */
+const NOTED: readonly Gauge['kind'][] = ['five_hour', 'seven_day', 'context']
 
 export type Rgb = [number, number, number]
 export const rgb = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
@@ -56,7 +61,7 @@ function along(stops: readonly Rgb[], at: number): Rgb {
 }
 const breath = (t: number, ms: number): number => (1 - Math.cos((2 * Math.PI * t) / ms)) / 2
 
-export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, isWorking, isStill, look, pointed }: Scene): View {
+export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNote: boolean, { t, isWorking, isStill, look, pointed }: Scene): View {
   const { percent, note, isOver, isHigh } = reading
   const filled = (shown / 100) * width
   const marker = reading.marker === null ? null : (reading.marker / 100) * width
@@ -78,28 +83,34 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, { t, 
       return hex(near > 0.02 ? mix(c, WHITE, 0.6 * near) : c)
     },
     percent,
-    note,
+    note: hasNote ? note : null,
     isOver,
-    isHigh,
+    // Without the note its warning is told by the number.
+    isHigh: isHigh || (isOver && !hasNote),
     alarm: hex(mix(rgb(look.theme.high), WHITE, 0.35 * pulse)),
   }
 }
 
-/** The bars that fit side by side in so many columns, how wide each is, `most` at most, and from where to where each goes with its words. */
-export function fitting<T extends { kind: Gauge['kind'] }>(bars: readonly T[], columns: number, most = Infinity): { bars: { bar: T; left: number; end: number }[]; width: number } {
-  const kinds = FIRST.filter(kind => bars.some(bar => bar.kind === kind))
+/** Where a bar goes with its words, and if its note is one of them. */
+export type Place<T> = { bar: T; left: number; end: number; hasNote: boolean }
+/** The bars that fit side by side in so many columns, and how wide each is, `most` at most. First they all get shorter, then the notes go, and a bar goes last. */
+export function fitting<T extends { kind: Gauge['kind'] }>(bars: readonly T[], columns: number, most = Infinity): { bars: Place<T>[]; width: number } {
+  const [kinds, noted] = [FIRST, NOTED].map(all => all.filter(kind => bars.some(bar => bar.kind === kind))) as [Gauge['kind'][], Gauge['kind'][]]
   for (let n = kinds.length; n > 0; n -= 1) {
     const some = bars.filter(({ kind }) => kinds.indexOf(kind) < n)
-    const words = some.map(({ kind }) => NAMES[kind].length + WORDS)
-    const width = Math.min(most, Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n))
-    if (width < LEAST) continue
-    let next = 0
-    const placed = some.map((bar, i) => {
-      const left = next
-      next = left + words[i]! + width + GAP
-      return { bar, left, end: next - GAP }
-    })
-    return { bars: placed, width }
+    for (let notes = n; notes >= 0; notes -= 1) {
+      const withNote = noted.filter(kind => kinds.indexOf(kind) < n).slice(0, notes)
+      const words = some.map(({ kind }) => NAMES[kind].length + WORDS + (withNote.includes(kind) ? NOTE : 0))
+      const width = Math.min(most, Math.floor((columns - words.reduce((a, b) => a + b, 0) - (n - 1) * GAP) / n))
+      if (width < (notes > 0 ? GOOD : LEAST)) continue
+      let next = 0
+      const placed = some.map((bar, i) => {
+        const left = next
+        next = left + words[i]! + width + GAP
+        return { bar, left, end: next - GAP, hasNote: withNote.includes(bar.kind) }
+      })
+      return { bars: placed, width }
+    }
   }
   return { bars: [], width: 0 }
 }

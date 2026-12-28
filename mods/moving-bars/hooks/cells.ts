@@ -2,7 +2,7 @@
 // smallest step, drawn with a part block over the empty track.
 
 import { fitting, GAP, viewOf } from './view'
-import type { Bar, Scene, View } from './view'
+import type { Bar, Place, Scene, View } from './view'
 
 export type Run = { text: string; color?: string; back?: string; dim?: boolean; bold?: boolean }
 
@@ -31,7 +31,7 @@ function withWords(view: View, runs: readonly Run[], isPlain: boolean): Run[] {
     { text: `${view.name} `, ...(view.isPointed ? { bold: true } : { dim: true }) },
     ...runs,
     { ...(view.isHigh ? alarm : {}), text: ` ${view.percent.padStart(4)}` },
-    { ...(view.isOver ? alarm : { dim: true }), text: ` ${view.note.padEnd(8)}` },
+    ...(view.note === null ? [] : [{ ...(view.isOver ? alarm : { dim: true }), text: ` ${view.note.padEnd(8)}` }]),
   ]
 }
 
@@ -47,12 +47,12 @@ export function joined(runs: readonly Run[]): Run[] {
 }
 
 /** One bar with its name and its words. */
-export function runsOf(bar: Bar, width: number, scene: Scene, isPlain: boolean): Run[] {
-  const view = viewOf(bar, width, scene)
+export function runsOf({ bar, hasNote }: Pick<Place<Bar>, 'bar' | 'hasNote'>, width: number, scene: Scene, isPlain: boolean): Run[] {
+  const view = viewOf(bar, width, hasNote, scene)
   return withWords(view, barOf(view, width, scene.look.theme.pace, isPlain), isPlain)
 }
 
 export function rowOf(scene: Scene, isPlain = false): Run[] {
   const { bars, width } = fitting(scene.bars, scene.columns)
-  return joined(bars.flatMap((one, i) => [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...runsOf(one.bar, width, scene, isPlain)]))
+  return joined(bars.flatMap((one, i) => [...(i > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...runsOf(one, width, scene, isPlain)]))
 }

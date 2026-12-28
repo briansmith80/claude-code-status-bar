@@ -19,6 +19,7 @@ import { boxesOf } from '../hooks/smooth'
 import { styled, wideOf } from '../hooks/styled'
 import type { Styled } from '../hooks/styled'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
+import { fitting } from '../hooks/view'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
 import { sideBySide, sorted, wordsRow } from '../hooks/words'
@@ -52,22 +53,42 @@ test('the maths gives what the status bar gives', () => {
 })
 
 test('the row never changes its width while it moves', () => {
-  for (const columns of [24, 40, 57, 75, 80, 111, 200]) {
+  for (const columns of [14, 24, 40, 57, 75, 80, 111, 200]) {
     const widths = new Set<number>()
     for (let used = 0; used <= 100; used += 0.7) for (const isPlain of [false, true]) widths.add([...text(scene(used, 100 - used, columns, { isWorking: true, t: T + used * 91 }), isPlain)].length)
     expect(widths.size).toBe(1)
     expect([...widths][0]! <= columns).toBe(true)
   }
-  expect(text(scene(50, 50, 20))).toBe('')
+  expect(text(scene(50, 50, 13))).toBe('')
 })
 
-test('all three fit in a terminal of 80 columns, which leaves 75, and in less room the 5 hours stay longest', () => {
-  const names = (columns: number): string => (text(scene(50, 50, columns)).match(/ctx|5h|wk/g) ?? []).join(' ')
-  // `2h0m` is no name.
-  expect(names(75)).toBe('ctx 5h wk')
-  expect(names(73)).toBe('ctx 5h')
-  expect(names(47)).toBe('5h')
-  expect(boxesOf(scene(50, 50, 60)).map(({ name }) => name)).toEqual(['ctx', '5h'])
+test('the bars get shorter first, then their notes go, and a bar goes last', () => {
+  /** What stands there at every width, with the shortest and the longest the bars are meanwhile. */
+  const seen: [string, number, number][] = []
+  for (let columns = 110; columns > 0; columns -= 1) {
+    const { bars, width } = fitting(three, columns)
+    const is = bars.map(({ bar, hasNote }) => ({ context: 'ctx', five_hour: '5h', seven_day: 'wk' })[bar.kind] + (hasNote ? '+' : '')).join(' ')
+    const last = seen.at(-1)
+    if (last?.[0] !== is) seen.push([is, width, width])
+    else [last[1], last[2]] = [Math.min(last[1], width), Math.max(last[2], width)]
+    expect(bars.every(({ end }) => end <= columns)).toBe(true)
+  }
+  expect(seen).toEqual([
+    ['ctx+ 5h+ wk+', 10, 18],
+    ['ctx 5h+ wk+', 10, 12],
+    ['ctx 5h+ wk', 10, 12],
+    ['ctx 5h wk', 6, 12],
+    ['ctx 5h', 6, 13],
+    ['5h+', 10, 13],
+    ['5h', 6, 18],
+    ['', 0, 0],
+  ])
+})
+
+test('without its note a warning is told by the number', () => {
+  const [wide, narrow] = [50, 18].map(columns => rowOf(scene(80, 20, columns, { bars: [bar(five(80, 4 * HOUR))] }), false))
+  const number = (runs: readonly { text: string; bold?: boolean }[]): boolean | undefined => runs.find(one => one.text.includes('80%'))!.bold
+  expect([plain(wide!).includes('▲'), number(wide!), plain(narrow!).includes('▲'), number(narrow!)]).toEqual([true, undefined, false, true])
 })
 
 test('the context warns where the status bar warns', () => {
@@ -122,12 +143,13 @@ test('the app\'s boxes stay inside their track and fill it as far as was used', 
 })
 
 test('the app\'s bars do not overlap', () => {
-  for (const columns of [60, 75, 120, 300]) {
+  for (const columns of [40, 60, 75, 120, 300]) {
     const all = boxesOf(scene(99, 99, columns))
-    all.forEach(({ left, track, width, name }, i) => {
-      expect(track).toBe(left + name.length + 1)
-      if (i > 0) expect(left >= all[i - 1]!.track + all[i - 1]!.width + 14).toBe(true)
-      expect(track + width + 14 <= columns).toBe(true)
+    const endOf = ({ track, width, note }: (typeof all)[number]): number => track + width + (note === null ? 5 : 14)
+    all.forEach((one, i) => {
+      expect(one.track).toBe(one.left + one.name.length + 1)
+      if (i > 0) expect(one.left >= endOf(all[i - 1]!)).toBe(true)
+      expect(endOf(one) <= columns).toBe(true)
     })
   }
 })
@@ -1469,7 +1491,7 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
   expect([await leftUnder({ isCollapsed: true }), word.now]).toEqual([text, undefined])
   expect(await leftUnder({})).toBe(MODEL)
   expect([await leftUnder({ hasSurvey: true }), word.now]).toEqual([text, undefined])
-  expect([await leftUnder({ bodyColumns: 30 }), word.now]).toEqual([`${WEEK}  ${MODEL}`, 'me-1 usage_5h'])
+  expect([await leftUnder({ bodyColumns: 29 }), word.now]).toEqual([`${WEEK}  ${MODEL}`, 'me-1 usage_5h'])
   expect(await leftUnder({ maxRows: 0 })).toBe(text)
   const back = (await $.ui.mount(band('terminal', LOW))) as never as Mounted
   expect(await left()).toBe(MODEL)
@@ -1924,7 +1946,7 @@ test('all the words stand above where there is room, and are in one place only',
     [{ maxRows: 2 }, [lead, under], DOING],
     [{ maxRows: 1 }, [], `${later}\n${DOING}`],
     // Not even room for one bar.
-    [{ bodyColumns: 20 }, [], ALL_SAID.replace(`${CTX}  `, '')],
+    [{ bodyColumns: 13 }, [], ALL_SAID.replace(`${CTX}  `, '')],
     [{ isCollapsed: true }, [], ALL_SAID.replace(`${CTX}  `, '')],
   ] as const) {
     const other = await $.ui.mount(band('terminal', props))
@@ -2116,7 +2138,7 @@ test('every limit is in one place at any width, as a bar or in words, also with 
   await left()
   await ui.unmount()
   const seen = new Set<string>()
-  for (let bodyColumns = 40; bodyColumns < 100; bodyColumns += bodyColumns < 80 ? 1 : 5) {
+  for (let bodyColumns = 24; bodyColumns < 100; bodyColumns += bodyColumns < 80 ? 1 : 5) {
     const other = await $.ui.mount(band('terminal', { bodyColumns }))
     await left()
     // The room that the row really has: a test draws it as wide as the window.
@@ -2129,7 +2151,7 @@ test('every limit is in one place at any width, as a bar or in words, also with 
     await other.unmount()
   }
   // With the frame and without, one bar and two, and nothing, the model alone or more on their left.
-  expect([...seen].sort()).toEqual(['bare 2 0', 'framed 1 8', 'framed 2 0', 'framed 2 19', 'framed 2 8'])
+  expect([...seen].sort()).toEqual(['bare 2 0', 'framed 1 0', 'framed 2 0', 'framed 2 19', 'framed 2 8'])
   await line.unmount()
 })
 
