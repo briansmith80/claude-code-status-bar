@@ -2,6 +2,7 @@
 
 import type { Gauge } from '../types'
 import { WINDOW_SECS } from './pacing'
+import { HIGH } from './reading'
 
 export const DEMO_MS = 24_000
 const WINDOW = 200_000
@@ -16,6 +17,9 @@ const STEPS: readonly Step[] = [
   { from: 17_000, tokens: 61_000, used: 94, week: 36, isWorking: true },
   { from: 21_500, tokens: 61_000, used: 94, week: 36, isWorking: false },
 ]
+
+/** By then the demo's 5-hour limit is nearly used up. */
+export const DEMO_CLOSE_MS = STEPS.find(({ used }) => used >= HIGH)!.from + 1000
 
 /** What the demo shows so long after its start, or nothing once it is over. */
 export function demoAt(ms: number, now: number): { gauges: Gauge[]; isWorking: boolean } | null {

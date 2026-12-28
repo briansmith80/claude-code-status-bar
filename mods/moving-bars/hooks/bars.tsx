@@ -13,19 +13,22 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
   if (known === undefined) {
     const life = begin(props, Date.now())
     let last = ''
-    let said = 'null'
+    let said = '[null,null]'
+    /** A terminal that doesn't tell when its window loses the focus looks as if it always had it. */
+    let isSure = false
     lives.set(surface, life)
-    // A card has no room in this row, so the hooks module draws it: it hears the words when they change, and a click.
-    const point = (isDown = false): void => {
-      if (life.pointer === null && said === 'null') return
+    // What the hooks module can't know: a click, whether anybody looks at this window, and the words of the card, which it draws as there is no room here.
+    const report = (isDown = false): void => {
+      isSure ||= life.pointer !== null || !surface.isWindowFocused
+      const isWatched = surface.isWindowFocused ? (isSure ? true : null) : false
       const card = cardAt(life, surface.columns || life.props.columns, Date.now())
-      const key = JSON.stringify(card)
+      const key = JSON.stringify([card, isWatched])
       const isClick = isDown && card !== null
-      if (key !== said || isClick) surface.post({ card, isClick })
+      if (key !== said || isClick) surface.post({ card, isClick, isWatched })
       said = key
     }
     const look = (): boolean => {
-      point()
+      report()
       // It only moves for someone who looks, and who didn't ask for less motion.
       const isStill = life.props.isStill || surface.isMotionReduced || !surface.isWindowFocused
       const { drawn, isMoving } = step(life, surface.columns || life.props.columns, isStill, Date.now())
@@ -37,7 +40,7 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
     keepUp((ms, fn) => surface.every(ms, fn), look)
     surface.onPointer(({ type, x, y, button }) => {
       life.pointer = type === 'leave' || y !== 0 ? null : { x, at: Date.now() }
-      if (type === 'down' && button === 'left') point(true)
+      if (type === 'down' && button === 'left') report(true)
       look()
     })
   } else known.props = props

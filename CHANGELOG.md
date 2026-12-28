@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file.
 
   Click a bar, or type `/bars panel`, for a panel beside the chat: all of that at once, what fills your context, what the chat cost so far, and a button to compact it, which asks first.
 
+  At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
+
 ### Good to know
 
 - The moving bars hold still in the terminal's classic layout, and nothing shows in the desktop app's Chat and Cowork tabs, where add-ons can't draw.

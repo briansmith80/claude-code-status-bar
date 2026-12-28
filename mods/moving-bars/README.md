@@ -8,6 +8,7 @@ Three moving bars just above Claude Code's message box: how full the conversatio
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
+- **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each 5 hours and once for each week, not in every window you have open. If your terminal says which window is in front, it waits until you look.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
 
 ## Install
@@ -46,15 +47,15 @@ All three fit in a terminal of 80 columns. In less room the weekly bar goes firs
 |---|---|
 | `/bars on` | Shows the bars |
 | `/bars still` | Shows them without the shine and the pulse |
-| `/bars off` | Hides them, also in your next sessions |
+| `/bars off` | Hides them, also in your next sessions, and stops the message |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
-| `/bars demo` | Plays 24 seconds of made-up numbers, in the terminal and the desktop app |
+| `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
 
 If less motion is asked for on your computer or in Claude Code, the bars hold still by themselves. They also rest while their window is not in front, if your terminal says so.
 
 ## Where the numbers come from
 
-From Claude Code itself, so there is no extra login and nothing is sent anywhere. The mod keeps your last limits and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`. An open session that has been idle picks up newer limits from your other sessions within a minute.
+From Claude Code itself, so there is no extra login and nothing is sent anywhere. The mod keeps your last limits, which of them it told you about and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`. An open session that has been idle picks up newer limits from your other sessions within a minute.
 
 ## What it doesn't do
 

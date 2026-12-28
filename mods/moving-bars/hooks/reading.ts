@@ -22,7 +22,7 @@ export const NAMES: Record<Gauge['kind'], string> = { context: 'ctx', five_hour:
 export const NEAR = 20_000
 /** Without a compact point, in percent. */
 const FULL = 80
-const HIGH = 90
+export const HIGH = 90
 
 const within = (n: number): number => Math.max(0, Math.min(100, n))
 /** 200000 is `200k`, 1500000 is `1.5M`, as the status bar writes them. */

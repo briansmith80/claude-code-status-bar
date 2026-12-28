@@ -10,6 +10,7 @@ import type { Limit } from '../types'
 const KINDS = ['five_hour', 'seven_day'] as const
 /** Two resets closer than this are the same window: the time given wobbles a little. */
 const SAME_MS = 10 * 60_000
+export const isSameWindow = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < SAME_MS
 
 export const limitsFrom = (all: readonly SessionRateLimit[], at: number): Limit[] =>
   KINDS.flatMap(kind => {
@@ -25,7 +26,7 @@ export const limitsFrom = (all: readonly SessionRateLimit[], at: number): Limit[
  */
 function later(a: Limit, b: Limit): Limit {
   if (a.at > 0 && b.at > 0) return b.at > a.at ? b : a
-  if (Math.abs(a.resetAt - b.resetAt) >= SAME_MS) return a.resetAt > b.resetAt ? a : b
+  if (!isSameWindow(a.resetAt, b.resetAt)) return a.resetAt > b.resetAt ? a : b
   return b.used > a.used ? b : a
 }
 

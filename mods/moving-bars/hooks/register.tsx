@@ -3,13 +3,15 @@ import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
 import type { Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part } from '../types'
 import { WORDS_WIDE } from './card'
-import { DEMO_MS } from './demo'
+import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
 import { NAMES, readingOf } from './reading'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
+import { isClose, isTold, toldFrom, warningOf, without } from './warning'
+import type { Told } from './warning'
 
 // Moving bars above the message box: the context and the two usage limits. This
 // module knows the numbers and where they go; `bars.tsx` runs where they are
@@ -136,8 +138,47 @@ async function hear($: EngineInterface, heard: readonly Limit[], add = joined): 
   // Joined again as it is written: another reading may have come in between.
   if (!isSame(add(known, heard, now), known)) await update($, limits, before => add(before, heard, now))
   const all = await read($, limits)
+  void warn($).catch(() => undefined)
   atReset?.cancel()
   atReset = all.length === 0 ? undefined : $.clock.after(Math.min(...all.map(({ resetAt }) => resetAt)) - now + 1000, () => void hear($, []).catch(() => undefined))
+}
+
+/** Long enough to read it on coming back to the window. */
+const WARNING_MS = 15_000
+/** Whether somebody looks at this window, or null where the terminal doesn't tell. */
+let isWatched: boolean | null = null
+let toldHere: Told = {}
+/** The part of it that nobody may have seen. The other sessions don't know of it yet. */
+let unseen: Told = {}
+/** Tells of a limit that is nearly used up: once for each window of it, in the one session somebody looks at. */
+async function warn($: EngineInterface): Promise<void> {
+  if (isWatched === false || (await modeNow($)) === 'off') return
+  const now = await $.clock.now()
+  for (const limit of await read($, limits)) {
+    const { kind, resetAt } = limit
+    const isHere = isTold(toldHere, limit)
+    if (!isClose(limit, now) || (isHere && !(isWatched && isTold(unseen, limit)))) continue
+    // At once, as this may be running twice.
+    toldHere = { ...toldHere, [kind]: resetAt }
+    const kept = await $.store.get('told', { isVersioned: true }).catch(() => undefined)
+    const told = toldFrom(kept?.value)
+    if (isTold(told, limit)) {
+      unseen = without(unseen, kind)
+      continue
+    }
+    // Where nobody may be looking it is told too, but another session may tell it again until somebody looks here.
+    if (!isWatched) unseen = { ...unseen, [kind]: resetAt }
+    else if (kept !== undefined) {
+      const done = await $.store.set('told', { ...told, [kind]: resetAt }, { ifVersion: kept.version }).catch(() => undefined)
+      if (done?.isSet === false) {
+        // Another session was first, with this limit or the other one. The next look tells.
+        if (!isHere) toldHere = without(toldHere, kind)
+        continue
+      }
+      unseen = without(unseen, kind)
+    }
+    if (!isHere) $.ui.toast(warningOf(limit, now), { timeoutMs: WARNING_MS })
+  }
 }
 
 const EVERY_MS = 60_000
@@ -302,6 +343,7 @@ export const register: Register = on => {
       await update($, mode, () => picked)
       await $.store.set('mode', picked).catch(() => undefined)
       weigh($)
+      void warn($).catch(() => undefined)
       return { text, isTextDisplayOnly: true }
     }
     if (word === 'panel') {
@@ -314,6 +356,10 @@ export const register: Register = on => {
     await update($, demoFrom, () => now)
     // Without real numbers there is nothing left to show after it.
     $.clock.after(DEMO_MS + 500, () => void update($, demoFrom, from => (from === now ? 0 : from)).catch(() => undefined))
+    $.clock.after(DEMO_CLOSE_MS, () => {
+      const five = demoAt(DEMO_CLOSE_MS, now + DEMO_CLOSE_MS)?.gauges.find(one => one.kind === 'five_hour')
+      if (five?.kind === 'five_hour') $.ui.toast(`Demo: ${warningOf(five, now + DEMO_CLOSE_MS)}`, { timeoutMs: WARNING_MS })
+    })
     return { text: `Playing the demo for ${DEMO_MS / 1000} seconds, with made-up numbers.`, isTextDisplayOnly: true }
   })
 
@@ -370,7 +416,11 @@ export const register: Register = on => {
 
   on('ui.message', async ($, e, next) => {
     if (e.element === 'bars') {
-      const { card, isClick } = e.data as { card: Card | null; isClick: boolean }
+      const { card, isClick, isWatched: is } = e.data as { card: Card | null; isClick: boolean; isWatched: boolean | null }
+      if (is !== isWatched) {
+        isWatched = is
+        void warn($).catch(() => undefined)
+      }
       const became = isClick ? await togglePanel($) : (await isPanelOpen($)) ? 'open' : 'closed'
       await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, surface: e.surface }))
       // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.

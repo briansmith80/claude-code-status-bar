@@ -5,7 +5,7 @@ import type { On } from 'claude-code'
 
 import { WORDS_WIDE, wordsOf } from '../hooks/card'
 import { rowOf } from '../hooks/cells'
-import { demoAt, DEMO_MS } from '../hooks/demo'
+import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { joined, renewed } from '../hooks/known'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
@@ -14,6 +14,7 @@ import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
 import type { Scene } from '../hooks/view'
+import { toldFrom, warningOf } from '../hooks/warning'
 import type { Context, Gauge, Limit } from '../types'
 import { CONTEXTS, VECTORS } from './vectors'
 
@@ -1093,4 +1094,143 @@ test('closed, the panel costs nothing: the slow question is not asked for it', a
   await $.command.run({ command: 'bars', args: 'panel' } as never)
   await clock.settle()
   expect(was.asked).toBe(before + 1)
+})
+
+// ---- The message ----
+
+test('the message says how full, when it runs out and when it resets', () => {
+  expect(/^5-hour limit at 94%\. At this speed it runs out in 11m\. It resets at \d\d:\d\d\.$/.test(warningOf(five(94.6), T))).toBe(true)
+  expect(/^5-hour limit at 92%\. It should last until it resets\. It resets at \d\d:\d\d\.$/.test(warningOf(five(92, 10 * 60e3), T))).toBe(true)
+  expect(/^Weekly limit used up\. It resets [A-Z][a-z]{2} \d\d:\d\d\.$/.test(warningOf({ kind: 'seven_day', used: 100, resetAt: T + 90 * HOUR, at: T }, T))).toBe(true)
+  for (const kept of [undefined, null, 'x', 7, [], { five_hour: 'soon' }]) expect(toldFrom(kept)).toEqual({})
+})
+
+/** One session at 93% of the 5 hours, unless told otherwise, and what it told. */
+async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean } = {}) {
+  const said: { text: string; timeoutMs?: number }[] = []
+  // `isFirst` says no where another session wrote between the read and the write.
+  on('store.get', (_, e) => {
+    const { key, isVersioned } = e as unknown as { key: string; isVersioned?: boolean }
+    return { value: kept[key], ...(isVersioned && { version: 1 }) } as never
+  })
+  on('store.set', (_, e) => {
+    const { key, value } = e as unknown as { key: string; value: unknown }
+    const isSet = key !== 'told' || isFirst()
+    if (isSet) kept[key] = value
+    return { value: { isSet, version: 2 } } as never
+  })
+  on('ui.toast', (_, e) => (said.push(e as never), { value: undefined }) as never)
+  on('ui.panes', () => ({ value: [] }) as never)
+  const clock = engine(on, { kept: null, five: used })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = (await $.ui.mount(band('terminal'))) as never as Ui & Point & { unmount: () => Promise<void> }
+  return { said, clock, ui, kept }
+}
+
+test('it is told once, and long enough to read', async ($, on) => {
+  const { said, clock, ui } = await warned($, on)
+  expect(said.length).toBe(1)
+  expect(/^5-hour limit at 93%/.test(said[0]!.text)).toBe(true)
+  expect(said[0]!.timeoutMs! >= 10_000).toBe(true)
+  for (const five of [94, 97, 100]) {
+    await measure($, windows(Date.now(), five, 32, five))
+    await clock.advance(61_000)
+  }
+  expect(said.length).toBe(1)
+  await measure($, windows(Date.now(), 100, 91))
+  await clock.settle()
+  expect(said.length).toBe(2)
+  expect(/^Weekly limit at 91%/.test(said[1]!.text)).toBe(true)
+  await ui.unmount()
+})
+
+test('under 90% there is no message', async ($, on) => {
+  const { said, clock, ui } = await warned($, on, { five: 89 })
+  await clock.advance(61_000)
+  expect(said.length).toBe(0)
+  await ui.unmount()
+})
+
+test('the next window of a limit is told of again', async ($, on) => {
+  const { said, clock, ui } = await warned($, on, { kept: { told: { five_hour: Date.now() - 3 * HOUR } } })
+  expect(said.length).toBe(1)
+  await clock.settle()
+  await ui.unmount()
+})
+
+test('what another session told is not told again, though its reset is some seconds off', async ($, on) => {
+  const { said, clock, ui } = await warned($, on, { kept: { told: { five_hour: Date.now() + 2 * HOUR + 4000 } } })
+  await clock.advance(61_000)
+  expect(said.length).toBe(0)
+  await ui.unmount()
+})
+
+test('a window nobody looks at waits, and tells once somebody does', async ($, on) => {
+  const { said, clock, ui, kept } = await warned($, on, { five: 80 })
+  await ui.setWindowFocused(false)
+  await ui.advance(1100)
+  await $.session.state({ status: 'busy' } as never)
+  await measure($, windows(Date.now(), 95, 32))
+  await clock.advance(61_000)
+  expect(said.length).toBe(0)
+  await ui.setWindowFocused(true)
+  await ui.advance(1100)
+  await clock.settle()
+  expect(said.length).toBe(1)
+  // Seen for sure, so the other sessions need not tell it.
+  const { five_hour } = kept.told as { five_hour: number }
+  expect(Math.abs(five_hour - Date.now() - 2 * HOUR) < 60_000).toBe(true)
+  await ui.unmount()
+})
+
+for (const [other, times] of [['five_hour', 0], ['seven_day', 1]] as const) {
+  test(`two sessions at once: the second looks again, and tells it ${times} times if the first told ${other}`, async ($, on) => {
+    let isFirst = false
+    const { said, clock, ui, kept } = await warned($, on, { five: 80, isFirst: () => isFirst })
+    await ui.pointer({ type: 'move', x: 3, y: 0 })
+    await $.session.state({ status: 'busy' } as never)
+    await measure($, windows(Date.now(), 95, 32))
+    await clock.settle()
+    expect(said.length).toBe(0)
+    kept.told = { [other]: Date.now() + (other === 'five_hour' ? 2 : 90) * HOUR }
+    isFirst = true
+    await clock.advance(61_000)
+    expect(said.length).toBe(times)
+    // What the first one wrote is still there.
+    expect(Object.keys(kept.told as object).includes(other)).toBe(true)
+    await ui.unmount()
+  })
+}
+
+test('where nobody knows if it was seen, the other sessions may still tell it', async ($, on) => {
+  const { said, clock, ui, kept } = await warned($, on)
+  expect([said.length, kept.told]).toEqual([1, undefined])
+  await clock.advance(61_000)
+  expect([said.length, kept.told]).toEqual([1, undefined])
+  // Now somebody is here, so the others need not.
+  await ui.pointer({ type: 'move', x: 3, y: 0 })
+  await clock.settle()
+  expect([said.length, Object.keys(kept.told as object)]).toEqual([1, ['five_hour']])
+  await ui.unmount()
+})
+
+test('switched off, there is no message either', async ($, on) => {
+  const { said, clock, ui } = await warned($, on, { kept: { mode: 'off' } })
+  await clock.advance(61_000)
+  expect(said.length).toBe(0)
+  await $.command.run({ command: 'bars', args: 'on' } as never)
+  await clock.settle()
+  expect(said.length).toBe(1)
+  await ui.unmount()
+})
+
+test('the demo shows the message too, and writes nothing down', async ($, on) => {
+  const { said, clock, ui, kept } = await warned($, on, { five: 20 })
+  await $.command.run({ command: 'bars', args: 'demo' } as never)
+  await clock.advance(DEMO_CLOSE_MS + 10)
+  expect(said.length).toBe(1)
+  expect(/^Demo: 5-hour limit at 94%\. At this speed/.test(said[0]!.text)).toBe(true)
+  expect(kept.told).toBe(undefined)
+  await ui.unmount()
 })

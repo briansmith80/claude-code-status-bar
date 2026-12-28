@@ -8,7 +8,7 @@ import { NEAR, readingOf, size } from './reading'
 export type Line = { text: string; isAlarm: boolean }
 export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[] }
 
-const TITLES: Record<Gauge['kind'], string> = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
+export const TITLES: Record<Gauge['kind'], string> = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** So many columns hold every line there is. */
 export const WORDS_WIDE = 36
@@ -19,7 +19,7 @@ const alarm = (text: string): Line => ({ text: `▲ ${text}`, isAlarm: true })
 /** Less than this ahead, the time alone says which one is meant. */
 const SOON_MS = 20 * 3600e3
 /** `at 17:40`, or `Thu 17:40` when that is days away. */
-function moment(at: number, now: number): string {
+export function momentOf(at: number, now: number): string {
   const then = new Date(at)
   const [hours, minutes] = [then.getHours(), then.getMinutes()].map(n => `${n}`.padStart(2, '0'))
   return `${at - now < SOON_MS ? 'at' : DAYS[then.getDay()]} ${hours}:${minutes}`
@@ -47,7 +47,7 @@ function linesOf(gauge: Gauge, now: number): Line[] {
         ? alarm(`Runs out in ${runsOut} at this speed`)
         : // The first two minutes say nothing about the speed.
           line(secs - (reset - span) < 120 ? 'It has only just started' : 'Lasts until it resets at this speed')
-  return [line(`Resets in ${duration(reset - secs)}, ${moment(gauge.resetAt, now)}`), line(`Even pace now: ${pacingTarget(reset, span, secs)}% (upright line)`), speed]
+  return [line(`Resets in ${duration(reset - secs)}, ${momentOf(gauge.resetAt, now)}`), line(`Even pace now: ${pacingTarget(reset, span, secs)}% (upright line)`), speed]
 }
 
 export function wordsOf(gauge: Gauge, now: number): Words {
