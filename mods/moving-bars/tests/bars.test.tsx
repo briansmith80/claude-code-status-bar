@@ -1886,6 +1886,20 @@ test('when room gets short the folder does first, then the least needed goes', (
     expect(['~', '~/a/b', '/', '/a/b/', 'C:\\', 'C:/a'].map(named)).toEqual(['~', 'b', '/', 'b', 'C:\\', 'a'])
   }
   expect(plain(wordsRow(sorted('~/a/b').left, [], 1))).toBe('b')
+  // Where the status bar has it short already.
+  for (const place of ['project on ↱ main', 'my project on main', `${E}[36mproject${E}[0m${E}[35m on ↱ main${E}[0m`]) expect(sorted(place).left.map(({ kind }) => kind)).toEqual(['place'])
+  expect(plain(wordsRow(sorted(`project on ↱ main  ${COST}`).left, sorted(COST).right, 18))).toBe('project on ↱ main')
+  // A limit without a bar above is not lost: its number stays, longer than the model.
+  const narrow = sorted(`${CTX}  ${WEEK}  ${OPUS}\n~/a/a-rather-long-name on ↱ main`)
+  const model = sorted(MODEL).lead
+  expect([140, 80, 58, 50, 35, 20].map(columns => plain(wordsRow([...model, ...narrow.left], narrow.right, columns)).replace(/ {2,}/g, '|'))).toEqual([
+    '◆ Opus|~/a/a-rather-long-name on ↱ main|▲ ██│░ 82% of 400k|wk (▲3d2h) █│ 71%~|wk:Opus (3d2h) █░ 81%',
+    '◆ Opus|a-rather-long-name on ↱ main|ctx 82%|wk 71%|wk:Opus 81%',
+    'a-rather-long… on ↱ main|ctx 82%|wk 71%|wk:Opus 81%',
+    'a-rather-long… on ↱ main|ctx 82%|wk 71%',
+    'a-rather-long… on ↱ main|ctx 82%',
+    'a-rather-long… on ↱ main',
+  ])
 })
 
 /** The rows of the band that hold the status bar's words. */
@@ -2081,6 +2095,28 @@ test('with the activity switched off there is no such row, whatever is heard', a
   expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus', 'C:\\my\\project on ↱ main']])
   expect(JSON.stringify(await ui.findAll({ type: 'Text' })).includes('ls')).toBe(false)
   await ui.unmount()
+  await line.unmount()
+})
+
+test('every limit is in one place at any width, as a bar or in words, also with the frame and the model beside it', async ($, on) => {
+  const { ui, line, left } = await below($, on, `${MODEL}  ${EFFORT}  ${FIVE}  ${WEEK}\n~/x on ↱ main`, { promo: () => promoLine(156) })
+  await left()
+  await ui.unmount()
+  const seen = new Set<string>()
+  for (let bodyColumns = 40; bodyColumns < 100; bodyColumns += bodyColumns < 80 ? 1 : 5) {
+    const other = await $.ui.mount(band('terminal', { bodyColumns }))
+    await left()
+    // The room that the row really has: a test draws it as wide as the window.
+    const row = ((await (other as never as { drawn: () => Promise<unknown> }).drawn()) as { children: { children: { type: string; props: { props: Props } }[] }[] }).children[0]!
+    const { props } = row.children.find(({ type }) => type === 'Client')!
+    const { bars, isFramed } = placed(props.props.gauges, props.props.columns, undefined, props.props.isFramed)
+    const words = (await wordsAbove(other)).join('|')
+    expect([bodyColumns, ...(['five_hour', 'seven_day'] as const).map((kind, i) => Number(bars.some(({ bar }) => bar.kind === kind)) + Number(words.includes(['5hr', 'wk'][i]!)))]).toEqual([bodyColumns, 1, 1])
+    seen.add(`${isFramed ? 'framed' : 'bare'} ${bars.length} ${bodyColumns - props.props.columns}`)
+    await other.unmount()
+  }
+  // With the frame and without, one bar and two, and nothing, the model alone or more on their left.
+  expect([...seen].sort()).toEqual(['bare 2 0', 'framed 1 8', 'framed 2 0', 'framed 2 19', 'framed 2 8'])
   await line.unmount()
 })
 

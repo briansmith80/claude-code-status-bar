@@ -283,13 +283,13 @@ async function tellBelow($: EngineInterface): Promise<void> {
 
 /** How wide a bar has to stay with the model alone on its left, and with more. */
 const [ROOM_FOR_ONE, ROOM_FOR_MORE] = [8, 10]
-/** As many of the words as leave the bars their room, the first ones first. */
-function leadFor(words: readonly Word[], gauges: readonly Gauge[], columns: number): Word[] {
-  const bars = fitting(gauges, columns).bars.length
+/** As many of the words as leave the bars their room, the first ones first. They never cost a bar, nor the frame. */
+function leadFor(words: readonly Word[], gauges: readonly Gauge[], columns: number, canFrame: boolean): Word[] {
+  const bare = placed(gauges, columns, undefined, canFrame)
   for (let n = words.length; n > 0; n -= 1) {
     const some = words.slice(0, n)
-    const { bars: left, width } = fitting(gauges, columns - wideOf(sideBySide(some)) - GAP)
-    if (left.length === bars && width >= (n === 1 ? ROOM_FOR_ONE : ROOM_FOR_MORE)) return some
+    const { bars, width, isFramed } = placed(gauges, columns - wideOf(sideBySide(some)) - GAP, undefined, canFrame)
+    if (bars.length === bare.bars.length && isFramed === bare.isFramed && width >= (n === 1 ? ROOM_FOR_ONE : ROOM_FOR_MORE)) return some
   }
   return []
 }
@@ -576,7 +576,7 @@ export const register: Register = on => {
     // Told by the frame, or by the card of a limit.
     const isTold = (hasCard || placed(gauges, all, undefined, canFrame).isFramed) && isRunning(promo, now) && known.some(kind => kind !== 'context')
     const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...(isTold ? (['promo'] as const) : [])], promo?.label)) : { lead: [], left: [], right: [] }
-    const beside = leadFor(lead, gauges, all - (canFrame ? 4 : 0))
+    const beside = leadFor(lead, gauges, all, canFrame)
     const wide = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
     if (e.surface === 'terminal') leadWide = wide
     const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, all)

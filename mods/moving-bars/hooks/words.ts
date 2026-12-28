@@ -18,7 +18,8 @@ const LIKE: readonly (readonly [Kind, RegExp])[] = [
   // One that has no bar above: the limit of a single model, or one there was no room for.
   ['limit', /(█|░|│)+ \d+%/],
   ['promo', / usage( \([^()]*\))?$/],
-  ['place', /^(~|\/|[A-Za-z]:[\\/])/],
+  // In a narrow window the status bar has only the folder's own name, too.
+  ['place', /^(~|\/|[A-Za-z]:[\\/])| on (\S )?\S+$/],
   ['lines', /^\S* ?\+\d+ -\d+$/],
   ['repo', /stash:\d|\d dirty$|^[↓↑]\d+( ↑\d+)?$/],
   ['tokens', / in .+ out$/],
@@ -27,8 +28,6 @@ const LIKE: readonly (readonly [Kind, RegExp])[] = [
   ['time', /^(\S ?)?(\d+h)?\d+m$/],
   ['update', /^(↑ |update )/],
 ]
-/** What goes first when room is short: the highest number. */
-const GOES: Record<Kind, number> = { status: 0, place: 1, model: 2, limit: 3, cost: 4, lines: 5, repo: 6, other: 6, effort: 7, fast: 7, promo: 7, tokens: 8, time: 9, rate: 10, update: 11 }
 const ON_THE_RIGHT: readonly Kind[] = ['limit', 'promo', 'tokens', 'time', 'cost', 'rate']
 const BESIDE_BARS: readonly Kind[] = ['model', 'effort', 'fast']
 
@@ -61,13 +60,36 @@ export function sorted(text: string): { lead: Part[]; left: Part[]; right: Part[
 /** Side by side, with the gap that the bars have too. */
 export const sideBySide = (parts: readonly Part[]): Styled[] => parts.flatMap(({ runs }, i) => (i === 0 ? runs : [{ text: ' '.repeat(GAP) }, ...runs]))
 
-/** Only the folder's own name of where it is. Without colours the branch is in the same run, and has slashes of its own. */
-function shortened(part: Part): Part {
-  const [first, ...rest] = part.runs
-  const [, path = '', branch = ''] = (rest.length === 0 && /^(.*?)( on .*)$/.exec(first?.text ?? '')) || [null, first?.text]
-  const name = path.split(/[\\/]/).filter(one => one !== '').at(-1)
-  return first === undefined || name === undefined || /^[A-Za-z]:$/.test(name) ? part : { ...part, runs: [{ ...first, text: name + branch }, ...rest] }
+type Shorter = (part: Part) => Part
+const splitPlace = ({ runs: [first, ...rest] }: Part): [path: string, branch: string] => {
+  // Without colours the branch is in the same run, and has slashes of its own.
+  const cut = rest.length === 0 ? (/^(.*?)( on .*)$/.exec(first?.text ?? '') ?? undefined) : undefined
+  return [cut?.[1] ?? first?.text ?? '', cut?.[2] ?? '']
 }
+const withPath = (part: Part, path: string): Part => ({ ...part, runs: part.runs.map((run, i) => (i === 0 ? { ...run, text: path + splitPlace(part)[1] } : run)) })
+/** Only the folder's own name of where it is. */
+const nameOnly: Shorter = part => {
+  const [path] = splitPlace(part)
+  const name = path.split(/[\\/]/).filter(one => one !== '').at(-1)
+  return name === undefined || /^[A-Za-z]:$/.test(name) ? part : withPath(part, name)
+}
+/** And not all of that. */
+const NAME_WIDE = 14
+const cutName: Shorter = part => {
+  const name = [...splitPlace(part)[0]]
+  return name.length <= NAME_WIDE ? part : withPath(part, `${name.slice(0, NAME_WIDE - 1).join('')}…`)
+}
+/** `wk 40%`, without its bar and its time. The context has no name of its own there. */
+const numberOnly: Shorter = part => {
+  const words = plain(part.runs)
+  const percent = / \d+%/.exec(words)?.[0]
+  if (percent === undefined) return part
+  const name = /^(5hr|wk(:\S+)?) /.exec(words)?.[1] ?? 'ctx'
+  return { ...part, runs: [{ text: name, dim: true }, { ...part.runs.findLast(({ text }) => /\d%/.test(text))!, text: percent }] }
+}
+
+/** What happens when room is short, one after the other: a part gets shorter, or goes. The first of these is missed the least. */
+const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['rate'], ['limit', numberOnly], ['time'], ['tokens'], ['promo'], ['fast'], ['effort'], ['repo'], ['lines'], ['cost'], ['place', cutName], ['other'], ['model'], ['limit'], ['place']]
 
 /** One row of so many columns, the right part at its end. */
 export function wordsRow(left: readonly Part[], right: readonly Part[], columns: number): Styled[] {
@@ -77,11 +99,13 @@ export function wordsRow(left: readonly Part[], right: readonly Part[], columns:
     const [a, b] = [wideOf(side(false)), wideOf(side(true))]
     return a + b + (a > 0 && b > 0 ? GAP : 0) > columns
   }
-  if (isTooWide()) some = some.map(one => (one.part.kind === 'place' ? { ...one, part: shortened(one.part) } : one))
-  while (some.length > 1 && isTooWide()) {
-    const first = Math.max(...some.map(({ part }) => GOES[part.kind]))
-    const i = some.findLastIndex(({ part }) => GOES[part.kind] === first)
-    some = some.filter((_, n) => n !== i)
+  for (const [kind, shorter] of STEPS) {
+    if (shorter !== undefined) {
+      if (isTooWide()) some = some.map(one => (one.part.kind === kind ? { ...one, part: shorter(one.part) } : one))
+      continue
+    }
+    // The last one of a kind first. Something always stays, and is cut by whoever draws it.
+    for (let i = some.length - 1; i >= 0 && some.length > 1 && isTooWide(); i -= 1) if (some[i]!.part.kind === kind) some = some.filter((_, n) => n !== i)
   }
   const [a, b] = [side(false), side(true)]
   if (b.length === 0) return a
