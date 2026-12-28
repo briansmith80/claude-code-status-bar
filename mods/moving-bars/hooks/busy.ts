@@ -62,11 +62,16 @@ export const resumed = (busy: Busy, at: number): Busy => (busy.waits === null ? 
 export const begun = (busy: Busy, at: number): Busy => (busy.turn !== null && busy.turn.until === null ? resumed(busy, at) : { ...busy, now: [], waits: null, since: at, turn: { from: at, until: null, steps: 0, fails: 0, files: [], isCut: false } })
 /** Claude waits for the person, `why` is Claude Code's word for it. */
 export const paused = (busy: Busy, why: string, at: number): Busy => (busy.waits === why ? busy : { ...busy, waits: why, since: at })
-/** The end of a turn, also by Esc. A tool whose end was not heard until then has none. */
-export const stopped = (busy: Busy, at: number, isCut = false): Busy => ({ ...busy, now: [], waits: null, turn: busy.turn && (busy.turn.until === null ? { ...busy.turn, until: at, isCut } : busy.turn) })
+/** The end of a turn, also by Esc, which may be heard after the end itself. A tool whose end was not heard until then has none. A question stays, as an agent may ask it. */
+export function stopped(busy: Busy, at: number, isCut = false): Busy {
+  const { turn } = busy
+  if (busy.now.length === 0 && (turn === null || (turn.until !== null && (turn.isCut || !isCut)))) return busy
+  return { ...busy, now: [], turn: turn && { ...turn, until: turn.until ?? at, isCut: turn.isCut || isCut } }
+}
 
 export function started(was: Busy, { id, tool, input }: { id: string; tool: string; input: unknown }, at: number): Busy {
-  const busy = begun(was, at)
+  // A question that is still open is not answered by the next call.
+  const busy = was.turn?.until === null ? wentOn(was) : { ...begun(was, at), waits: was.waits }
   const [kind, verb] = DOES[tool] ?? (['other', 'Using'] as const)
   const name = nameOf(tool)
   const about = aboutOf(input)
@@ -90,6 +95,13 @@ export function ended(busy: Busy, id: string, isError: boolean, at: number): Bus
     turn: turn && { ...turn, steps: turn.steps + 1, fails: turn.fails + (isError ? 1 : 0), files: file === null || isError || turn.files.includes(file) ? turn.files : [...turn.files, file].slice(-FILES) },
   }
 }
+/** The person said no, so the call never ran. Mostly that is the end of the turn, which Claude Code then calls an answer like any other. */
+export function refused(busy: Busy, id: string, at: number): Busy {
+  if (!busy.now.some(each => each.id === id)) return busy
+  return { ...busy, now: busy.now.filter(each => each.id !== id), since: at, turn: busy.turn && { ...busy.turn, isCut: true } }
+}
+/** Unless Claude says or does something after it. */
+export const wentOn = (busy: Busy): Busy => (busy.turn?.until === null && busy.turn.isCut ? { ...busy, turn: { ...busy.turn, isCut: false } } : busy)
 /** What the status bar counted before anything was heard here: `[Bash 22 · Edit 9]`. */
 export function countsIn(line: string): Record<string, number> {
   const list = /\[([^\]]+ \d+)\]/.exec(line.replace(/\x1b\[[0-9;]*m/g, ''))?.[1] ?? ''
@@ -156,7 +168,8 @@ export function rowAt({ busy, helpers, todo, columns, look: { theme }, isPlain, 
   /** With so many letters for the words. */
   const doing = (letters: number): Run[] => {
     const last = running.at(-1)
-    if (waits !== null) return [paint('? ', theme.med, true), paint(WAITS[waits] ?? 'Waiting for you', theme.med, true), ...(last === undefined ? [] : [dim(`: ${cut(last.says, letters)}`)]), ...timed(now - busy.since, true)]
+    // Which one of several it asks about, nobody says.
+    if (waits !== null) return [paint('? ', theme.med, true), paint(WAITS[waits] ?? 'Waiting for you', theme.med, true), ...(running.length !== 1 || waits === 'worker request' ? [] : [dim(`: ${cut(running[0]!.says, letters)}`)]), ...timed(now - busy.since, true)]
     if (last !== undefined) return [wheel, { text: cut(last.says, letters) }, ...timed(now - last.at), ...(running.length > 1 ? [dim(` and ${running.length - 1} more`)] : [])]
     if (isOn) return helpers.length > 0 ? [] : [wheel, dim('Thinking'), ...timed(now - busy.since, true)]
     if (turn === null || turn.until === null) return []

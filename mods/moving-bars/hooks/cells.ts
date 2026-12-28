@@ -9,15 +9,22 @@ export type Run = { text: string; color?: string; back?: string; dim?: boolean; 
 /** Letters that take two cells, and marks that take none. */
 const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u4dbf\u4e00-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1f64f}\u{1f680}-\u{1f6ff}\u{1f900}-\u{1faff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
 const NONE = /[\p{Mn}\p{Me}\p{Cf}]/u
-const cellsOf = (letter: string): number => (letter < '\u0300' ? 1 : NONE.test(letter) ? 0 : WIDE.test(letter) ? 2 : 1)
-export const cellsIn = (text: string): number => [...text].reduce((n, letter) => n + cellsOf(letter), 0)
+/** Asks for the picture of a sign, which is wide. */
+const AS_PICTURE = '\ufe0f'
+/** `before` is what the letter before it takes. */
+const cellsOf = (letter: string, before: number): number => (letter < '\u0300' ? 1 : letter === AS_PICTURE ? (before === 1 ? 1 : 0) : NONE.test(letter) ? 0 : WIDE.test(letter) ? 2 : 1)
+export function cellsIn(text: string): number {
+  let [all, before] = [0, 0]
+  for (const letter of text) all += before = cellsOf(letter, before)
+  return all
+}
 /** As much of it as fits in so many cells, with a sign where some is missing. */
 export function cutTo(text: string, most: number): string {
   if (cellsIn(text) <= most) return text
   let out = ''
-  let left = most - 1
+  let [left, before] = [most - 1, 0]
   for (const letter of text) {
-    left -= cellsOf(letter)
+    left -= before = cellsOf(letter, before)
     if (left < 0) break
     out += letter
   }

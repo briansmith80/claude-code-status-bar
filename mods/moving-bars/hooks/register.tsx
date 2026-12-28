@@ -3,7 +3,7 @@ import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, Part, Promo, Raised } from '../types'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { begun, clean, countsIn, ended, IDLE, paused, resumed, started, stopped } from './busy'
+import { begun, clean, countsIn, ended, IDLE, paused, refused, resumed, started, stopped, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { FRAME_HIGH, placed } from './frame'
@@ -222,6 +222,8 @@ async function lookRound($: EngineInterface): Promise<void> {
 async function takeStock($: EngineInterface): Promise<void> {
   const kept = await modeNow($)
   await update($, mode, picked => picked ?? kept)
+  // The end of a turn is not heard during a reload.
+  if ((await $.session.info().catch(() => undefined))?.state?.status === 'idle') change($, (is, now) => stopped(resumed(is, now), now), false)
   const { rateLimits } = await $.session.usage()
   // How old these are is not said: they may be from before a reload.
   await hear($, limitsFrom(rateLimits, 0))
@@ -307,22 +309,26 @@ async function changeNow($: EngineInterface, by: (is: Busy, now: number) => Busy
   const now = await $.clock.now()
   // The status bar has counted since the chat began, which may be long before this mod was there.
   const fresh: Busy = known ?? { ...IDLE, counts: countsIn((await read($, raised))?.busy ?? '') }
-  const is = by(fresh, now)
-  if (is !== known) await update($, busy, () => is)
+  // Changed as it is written: what was read can be from before the last change.
+  const to = (was: Busy | null): Busy => by(was ?? fresh, now)
+  if (to(known) !== known) await update($, busy, to)
   hasHeard = true
 }
 
+/** What Claude is told in place of an answer when the person said no. Under other words it would count as failed. */
+const isNo = (content: unknown): boolean => /^The user doesn't want to /.test(typeof content === 'string' ? content : String((content as { text?: unknown }[] | undefined)?.[0]?.text))
 /** Heard as each row of the chat is kept: a call when Claude makes it, and its end when the answer is there. */
 function hearRow($: EngineInterface, content: readonly { type: string; [field: string]: unknown }[]): void {
   const calls = content.filter(({ type }) => type === 'tool_use')
   const ends = content.filter(({ type }) => type === 'tool_result')
-  if (calls.length === 0 && ends.length === 0) return
+  if (calls.length === 0 && ends.length === 0) return change($, wentOn, false)
   change($, (was, now) => {
     let is = was
     for (const { id, name, input } of calls) is = started(is, { id: String(id), tool: String(name), input }, now)
-    for (const { tool_use_id: id, is_error: isError } of ends) is = ended(is, String(id), isError === true, now)
+    for (const { tool_use_id: id, is_error: isError, content: said } of ends) is = isError === true && isNo(said) ? refused(is, String(id), now) : ended(is, String(id), isError === true, now)
     return is
-  })
+    // Of an end alone nothing can be told.
+  }, calls.length > 0)
 }
 
 /** An agent mostly works on in the background, after its call was answered. While there is one it is looked again this often, should its end not be heard. */
@@ -433,8 +439,9 @@ export const register: Register = on => {
     if (e.status === 'busy') hasWorked = true
     // The turn says itself when it starts and ends. Where nobody heard that, this does.
     const why = e.waitingFor ?? ''
-    if (e.status === 'waiting') change($, (is, now) => paused(is, why, now), false)
-    else change($, (is, now) => (e.status === 'busy' ? resumed(is, now) : stopped(is, now)), false)
+    // A dialog that the person opened is no question of Claude's.
+    if (e.status === 'waiting' && why !== 'dialog open') change($, (is, now) => paused(is, why, now), false)
+    else change($, (is, now) => (e.status === 'idle' ? stopped(resumed(is, now), now) : resumed(is, now)), false)
     weigh($)
 
     return next(e)

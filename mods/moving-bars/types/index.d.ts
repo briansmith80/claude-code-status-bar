@@ -18,7 +18,7 @@ export type StepKind = 'look' | 'change' | 'run' | 'other'
 export type Doing = { id: string; name: string; kind: StepKind; about: string; says: string; at: number; file: string | null }
 /** One that is done. */
 export type Step = { name: string; kind: StepKind; about: string; at: number; ms: number; isError: boolean }
-/** From a prompt to the end of Claude's work on it. `until` is null while it works, and `isCut` says that the person stopped it. */
+/** From a prompt to the end of Claude's work on it. `until` is null while it works, and `isCut` says that the person stopped it, or just said no to a call. */
 export type Turn = { from: number; until: number | null; steps: number; fails: number; files: string[]; isCut: boolean }
 /** What Claude is doing in this chat, its latest steps, and how often it used what. `waits` says for what it waits, and `since` when something happened last. */
 export type Busy = { now: Doing[]; steps: Step[]; counts: Record<string, number>; turn: Turn | null; waits: string | null; since: number }

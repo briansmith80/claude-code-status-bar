@@ -2000,9 +2000,9 @@ test('the words are known with other icons, and with none', () => {
 })
 
 test('letters that take two cells count as two', () => {
-  expect(['abc', '日本語', 'é', 'e\u0301', '⚡', '😀', '한글', 'ｆｕ', '│█✓⚒↱', '\u200d'].map(cellsIn)).toEqual([3, 6, 1, 1, 2, 2, 4, 4, 5, 0])
+  expect(['abc', '日本語', 'é', 'e\u0301', '⚡', '😀', '한글', 'ｆｕ', '│█✓⚒↱', '\u200d', '⚠️', '1️⃣', '⚡️', '\ufe0f'].map(cellsIn)).toEqual([3, 6, 1, 1, 2, 2, 4, 4, 5, 0, 2, 2, 2, 0])
   expect(['日本語', '日本', 'abc', 'abcd', ''].map(one => cutTo(one, 4))).toEqual(['日…', '日本', 'abc', 'abcd', ''])
-  expect([cutTo('abc', 1), cutTo('日本', 2), wideOf([{ text: '日本' }, { text: 'a' }])]).toEqual(['…', '…', 5])
+  expect([cutTo('⚠️⚠️', 3), cutTo('abc', 1), cutTo('日本', 2), wideOf([{ text: '日本' }, { text: 'a' }])]).toEqual(['⚠️…', '…', '…', 5])
   // Nothing gets too wide by them.
   const busy = started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: '全部のテストを実行する 😀 そして結果を見る' } }, T)
   const { left, right } = sorted(`~/仕事/プロジェクト名前 on ↱ main  2x usage (6d3h)`)
@@ -2145,6 +2145,11 @@ test('it says what runs in plain words, and what came of it when Claude is done'
   busy = started(busy, { id: 'c', tool: 'Edit', input: { file_path: '/a.ts' } }, T + 80 * S)
   expect(row(paused(busy, 'permission prompt', T + 80 * S), 90)).toBe('? Waiting for your OK: Editing a.ts 10s|▃✗▄|Read 1 · Bash 1')
   expect(row(paused(busy, 'input needed', T + 80 * S), 90).split('|')[0]).toBe('? Waiting for you: Editing a.ts 10s')
+  // The next call is no answer to it, nor is the end of a turn, as an agent may ask. Which of several calls it is about is not known.
+  const asked = paused(busy, 'permission prompt', T + 80 * S)
+  const two = started(asked, { id: 'q', tool: 'Read', input: { file_path: '/q.ts' } }, T + 81 * S)
+  expect([row(two, 90).split('|')[0], row(stopped(two, T + 82 * S), 90).split('|')[0]]).toEqual(['? Waiting for your OK 10s', '? Waiting for your OK 10s'])
+  expect(row(paused(busy, 'worker request', T + 80 * S), 90).split('|')[0]).toBe('? Waiting for your OK 10s')
   // It is the same turn after that, and the same file counts once.
   busy = begun(paused(busy, 'permission prompt', T + 80 * S), T + 90 * S)
   busy = ended(busy, 'c', false, T + 91 * S)
@@ -2160,6 +2165,9 @@ test('it says what runs in plain words, and what came of it when Claude is done'
   expect(ended(busy, 'z', false, T)).toBe(busy)
   const twice = started(started(IDLE, { id: 'a', tool: 'Bash', input: {} }, T), { id: 'a', tool: 'Bash', input: {} }, T)
   expect([twice.now.length, stopped(twice, T).now.length]).toEqual([1, 0])
+  // Esc counts also when the end was heard before it, and an end that says nothing new changes nothing.
+  const over = stopped(twice, T + 5 * S)
+  expect([stopped(over, T + 9 * S) === over, row(stopped(over, T + 9 * S, true), 20), row(stopped(stopped(over, T, true), T), 20)]).toEqual([true, '■ Stopped after 5s', '■ Stopped after 5s'])
   expect([0, 59_999, 60_000, 3_599_000, 3_600_000].map(lasted)).toEqual(['0s', '59s', '1m0s', '59m59s', '1h0m'])
 })
 
@@ -2241,6 +2249,8 @@ const append = ($: Engine, door: 'response' | 'tool-result', content: object[], 
 
 test('the tools are heard as they run, and until then the status bar\'s own line stands there', async ($, on) => {
   let agents: object[] = []
+  let now = 'busy'
+  on('session.info', () => ({ value: { state: { status: now } } }) as never)
   on('agent.list', () => ({ value: agents }) as never)
   on('agent.spawn', () => ({ model: 'x' }) as never)
   on('agent.report', (_, e) => ({ text: (e as { text: string }).text }) as never)
@@ -2256,7 +2266,8 @@ test('the tools are heard as they run, and until then the status bar\'s own line
     return live.length > 0 ? live.map(one => one.text).join('').replace(/ {2,}/g, '|') : ((await wordsAbove(ui)).at(-1) ?? '')
   }
   expect([await left(), await doing()]).toEqual(['', '⠸ Bash git log 3s|│|[Bash 2]'])
-  // Words alone, and what an agent does by itself, change nothing.
+  // Words alone, what an agent does by itself, and the end of a call that nobody heard of, change nothing.
+  await append($, 'tool-result', [answer('before')])
   await append($, 'response', [{ type: 'text', text: 'hi' }])
   await append($, 'response', [call('x', 'Grep', { pattern: 'y' })], 'agent-1')
   expect(await doing()).toBe('⠸ Bash git log 3s|│|[Bash 2]')
@@ -2272,6 +2283,9 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   await append($, 'response', [call('w', 'Bash', { command: 'rm x' })])
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
   expect(await doing()).toBe('? Waiting for your OK: Running rm x|▁✗▁|Bash 3 · Read 1')
+  // A dialog that the person opened meanwhile is none.
+  await $.session.state({ status: 'waiting', waitingFor: 'dialog open' } as never)
+  expect((await doing()).slice(2)).toBe('Running rm x|▁✗▁|Bash 3 · Read 1')
   await state($, 'busy')
   await append($, 'tool-result', [answer('w')])
   expect((await doing()).slice(2)).toBe('Thinking|▁✗▁|Bash 4 · Read 1')
@@ -2323,9 +2337,35 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   await state($, 'idle')
   expect((await doing()).startsWith('✓ Answered in ')).toBe(true)
 
+  // To say no is no failure, and ends the turn, unless Claude goes on.
+  const no = (id: string, content: unknown): object => ({ type: 'tool_result', tool_use_id: id, is_error: true, content })
+  for (const [content, more, says] of [
+    ["The user doesn't want to proceed with this tool use. STOP", null, '■ Stopped after'],
+    [[{ type: 'text', text: "The user doesn't want to take this action right now." }], null, '■ Stopped after'],
+    ["The user doesn't want to proceed with this tool use. STOP", { type: 'text', text: 'All right.' }, '✓ Answered in'],
+    ['exit code 1', null, '✓ 1 step in'],
+  ] as const) {
+    await $.turn.start({ turnId: 'n', text: 'hi' } as never)
+    await append($, 'response', [call('n', 'Edit', { file_path: '/n.ts' })])
+    await append($, 'tool-result', [no('n', content)])
+    if (more !== null) await append($, 'response', [more])
+    await $.turn.complete({ turnId: 'n', reason: 'answer', text: '' } as never)
+    const is = await doing()
+    expect([says, is.startsWith(says), is.includes('failed')]).toEqual([says, true, content === 'exit code 1'])
+  }
+
+  // A reload in the middle of a turn does not hear its end.
+  await append($, 'response', [call('h', 'Bash', { command: 'sleep 1' })])
+  expect((await doing()).slice(2).startsWith('Running sleep 1')).toBe(true)
+  for (const [status, isOver] of [['busy', false], ['idle', true]] as const) {
+    now = status
+    await $.session.start(start)
+    expect([status, (await doing()).startsWith('✓ ')]).toEqual([status, isOver])
+  }
+
   // All at once, and still one after the other.
   await Promise.all(['e', 'f', 'g'].flatMap(id => [append($, 'response', [call(id, 'Read', { file_path: '/a.ts' })]), append($, 'tool-result', [answer(id)])]))
-  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁▁▁▁▁|Bash 4 · Read 4')
+  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁▁✗▁▁▁|Bash 4 · Read 4')
   await ui.unmount()
   await line.unmount()
 })
@@ -2334,6 +2374,9 @@ test('the activity shows where the status bar would have it, and nowhere else', 
   for (const [conf, is] of [
     ['', true],
     ['show_activity=false', false],
+    ['show_activity=no', false],
+    ['show_activity=', false],
+    ['show_activity="true" # yes', true],
     ['show_activity=false\nshow_activity="true"', true],
     ['# show_activity=false', true],
     ['layout=three-line', true],
