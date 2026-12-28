@@ -223,15 +223,28 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 /** Whether the person has put the bars away with Claude Code's own `[-]`. */
 let isHidden = false
 
-let lastAbove: string | undefined
+/** What the status bar calls them. */
+const PARTS: Record<Gauge['kind'], string> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d' }
+let standing: Gauge['kind'][] = []
+/** What was written of it, or undefined when that is unsure. */
+let written: string | undefined
 /** A drawing may not write, so it is written right after. */
 function standAbove($: EngineInterface, kinds: Gauge['kind'][]): void {
-  if (kinds.join() === lastAbove) return
-  lastAbove = kinds.join()
-  $.clock.after(0, () => void update($, above, () => kinds).catch(() => undefined))
+  standing = kinds
+  if (kinds.join() === written) return
+  written = kinds.join()
+  $.clock.after(0, () => {
+    void update($, above, () => standing).catch(() => (written = undefined))
+    void tellBelow($).catch(() => undefined)
+  })
+}
+/** The status bar's script still writes all its parts, so that they are there at once when these bars go. But it needn't make room for them. */
+async function tellBelow($: EngineInterface): Promise<void> {
+  // A Claude Code started from this one gets the word too, so it says whose it is.
+  const id = await $.session.id()
+  await $.env.set('STATUSLINE_ABOVE', standing.length === 0 ? undefined : [id, ...standing.map(kind => PARTS[kind])].join(' '))
 }
 
-const ALL: Gauge['kind'][] = ['context', 'five_hour', 'seven_day']
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
 async function showing($: EngineInterface, now: number, canMove: boolean): Promise<{ gauges: Gauge[]; from: number; isDemo: boolean; picked: Mode; isOn: boolean }> {
   const [known, room, from, picked] = await Promise.all([read($, limits), read($, context), read($, demoFrom), modeNow($)])
@@ -312,6 +325,7 @@ export const register: Register = on => {
   // A `/clear` or a resume forgets every number here, and starts no session.
   on('session.load', async ($, e, next) => {
     const done = await next(e)
+    written = undefined
     void takeStock($).catch(() => undefined)
     return done
   })
@@ -408,9 +422,9 @@ export const register: Register = on => {
     const now = await $.clock.now()
     const { gauges, from, isDemo, picked, isOn } = await showing($, now, e.surface !== 'vscode')
     if (e.surface === 'terminal') {
-      const kinds = isDemo ? ALL : gauges.map(({ kind }) => kind)
-      const { bars } = fitting(kinds.map(kind => ({ kind })), e.props.bodyColumns)
-      standAbove($, isOn && !e.props.isCollapsed ? bars.map(({ bar }) => bar.kind) : [])
+      // The demo's numbers stand for nothing, so it changes nothing below.
+      const isThere = picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
+      standAbove($, isThere ? fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind) : [])
     }
     if (!isOn) {
       isWatched = undefined
@@ -463,8 +477,11 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
-    const [{ text }, kinds] = [e.props, await read($, above)]
-    return next(text === null || kinds.length === 0 ? e : { ...e, props: { ...e.props, text: withoutBars(text, kinds) } })
+    const kinds = await read($, above)
+    const text = withoutBars(e.props.text ?? '', kinds)
+    // Claude Code cuts a changed text where rows are short, and an unchanged one never.
+    if (e.props.text === null || text === e.props.text || text.split('\n').length > e.props.maxRows) return next(e)
+    return next({ ...e, props: { ...e.props, text } })
   })
 
   on('ui.message', async ($, e, next) => {

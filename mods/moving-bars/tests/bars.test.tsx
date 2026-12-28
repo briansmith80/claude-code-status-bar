@@ -1346,50 +1346,85 @@ test('of the status bar goes what stands above, and nothing else', () => {
   expect(withoutBars(`${CTX}  ${FIVE}`, ALL_THREE)).toBe('')
   expect(withoutBars(`${CTX}  ${FIVE}`, [])).toBe(`${CTX}  ${FIVE}`)
   // Somebody else's status line, and names that look a bit like a bar.
-  for (const other of ['ctx ███░░ 40%  $1.20', 'session 5h ██░ 42% | week █░░ 12%', '█ 40% done  main', 'wk 12%  5hr (2h)', '  indented  text  ']) expect(withoutBars(other, ALL_THREE)).toBe(other)
+  for (const other of ['Opus  ████░░ 40%  $1.20', 'CPU  ██░ 20%', '5h  ██░ 42%  7d  █░░ 20%', '███░ 50%', 'ctx ███░░ 40%  $1.20', 'session 5h ██░ 42% | week █░░ 12%', '█ 40% done  main', 'wk 12%  5hr (2h)', '  indented  text  ']) expect(withoutBars(other, ALL_THREE)).toBe(other)
 })
 
-test('the status bar leaves out what the terminal shows above, and gets it back when that goes', async ($, on) => {
+type Mounted = { unmount: () => Promise<void> }
+/** A terminal with the status bar below, one session of `warned`, and what is left of the status bar's text. */
+async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean } = {}) {
   const drawn: (string | null)[] = []
+  const word: { now?: string } = {}
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
-  const { clock, ui } = await warned($, on, { five: 42 })
-  const text = `${MODEL}  ${FIVE}  ${WEEK}`
-  const line = (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { text, isManaged: false, isWorking: false, maxRows: 5, columns: 110 } } as never)) as never as { unmount: () => Promise<void> }
-  const last = async (): Promise<string | null | undefined> => {
-    await clock.advance(1)
-    await clock.settle()
+  on('session.id', () => ({ value: 'me-1' }) as never)
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'above' }, (_, e, next) => (more.isBroken?.() ? ({ deny: 'not now' } as never) : next(e)))
+  on('env.set', (_, e) => {
+    const { name, value } = e as unknown as { name: string; value?: string }
+    if (name === 'STATUSLINE_ABOVE') word.now = value
+    return { value: {} } as never
+  })
+  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal' })
+  const props = { text, isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
+  const line = (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props } as never)) as never as Mounted
+  const left = async (): Promise<string | null | undefined> => {
+    await session.clock.advance(1)
+    await session.clock.settle()
     return drawn.at(-1)
   }
-  expect(await last()).toBe(MODEL)
-  await ui.unmount()
-  // The person put them away, a question took their place, or there is only room for one.
-  const cases = [
-    [band('terminal', { isCollapsed: true }), text],
-    [band('terminal'), MODEL],
-    [band('terminal', { hasSurvey: true }), text],
-    [band('terminal', { bodyColumns: 30 }), `${MODEL}  ${WEEK}`],
-  ] as const
-  for (const [input, want] of cases) {
-    const other = (await $.ui.mount(input)) as never as { unmount: () => Promise<void> }
-    expect(await last()).toBe(want)
+  /** Draws the band another way, and says what is left then. */
+  const leftUnder = async (props: Record<string, unknown>): Promise<string | null | undefined> => {
+    const other = (await $.ui.mount(band('terminal', props))) as never as Mounted
+    const is = await left()
     await other.unmount()
+    return is
   }
-  const back = (await $.ui.mount(band('terminal'))) as never as { unmount: () => Promise<void> }
-  expect(await last()).toBe(MODEL)
+  return { ...session, line, left, leftUnder, word }
+}
+
+test('the status bar leaves out what the terminal shows above, and gets it back when that goes', async ($, on) => {
+  const text = `${MODEL}  ${FIVE}  ${WEEK}`
+  const { ui, line, left, leftUnder, word } = await below($, on, text)
+  expect([await left(), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
+  await ui.unmount()
+  // Put away, back, a question in their place, room for one, and no row to spare.
+  expect([await leftUnder({ isCollapsed: true }), word.now]).toEqual([text, undefined])
+  expect(await leftUnder({})).toBe(MODEL)
+  expect([await leftUnder({ hasSurvey: true }), word.now]).toEqual([text, undefined])
+  expect([await leftUnder({ bodyColumns: 30 }), word.now]).toEqual([`${MODEL}  ${WEEK}`, 'me-1 usage_5h'])
+  expect(await leftUnder({ maxRows: 0 })).toBe(text)
+  const back = (await $.ui.mount(band('terminal'))) as never as Mounted
+  expect(await left()).toBe(MODEL)
   await $.command.run({ command: 'bars', args: 'off' } as never)
-  expect(await last()).toBe(text)
+  expect([await left(), word.now]).toEqual([text, undefined])
+  // The demo has no real numbers, so those stay below.
+  await $.command.run({ command: 'bars', args: 'demo' } as never)
+  expect(await left()).toBe(text)
   await back.unmount()
   await line.unmount()
 })
 
 test('what the desktop app shows says nothing about the terminal', async ($, on) => {
-  const drawn: (string | null)[] = []
-  on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
-  const { clock, ui } = await warned($, on, { five: 42, surface: 'desktop' })
-  const line = (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { text: FIVE, isManaged: false, isWorking: false, maxRows: 5, columns: 110 } } as never)) as never as { unmount: () => Promise<void> }
-  await clock.advance(1)
-  await clock.settle()
-  expect(drawn.at(-1)).toBe(FIVE)
+  const { ui, line, left } = await below($, on, FIVE, { surface: 'desktop' })
+  expect(await left()).toBe(FIVE)
   await line.unmount()
   await ui.unmount()
+})
+
+test('where rows are short the status bar stays as it is, as a changed one would lose a row', async ($, on) => {
+  const text = `${MODEL}  ${FIVE}\nmain\nEdit: a.ts`
+  const { ui, line, left } = await below($, on, text, { maxRows: 1 })
+  expect(await left()).toBe(text)
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('bars that went come back below, also when that could not be written at first', async ($, on) => {
+  let isBroken = false
+  const { ui, line, left, leftUnder } = await below($, on, FIVE, { isBroken: () => isBroken })
+  expect(await left()).toBe('')
+  await ui.unmount()
+  isBroken = true
+  expect(await leftUnder({ isCollapsed: true })).toBe('')
+  isBroken = false
+  expect(await leftUnder({ isCollapsed: true })).toBe(FIVE)
+  await line.unmount()
 })

@@ -958,6 +958,8 @@ subagent_rows=true
 # line setting STATUSLINE_THEME can't clobber the real env value. This is the
 # env-only knob --demo uses to preview a theme.
 _env_theme="${STATUSLINE_THEME:-}"
+# Set by the moving bars mod, never by a person (see mark_above).
+_env_above="${STATUSLINE_ABOVE:-}"
 STATUSLINE_CONF="${SCRIPT_DIR}/statusline.conf"
 # shellcheck disable=SC1090
 [ -f "$STATUSLINE_CONF" ] && . "$STATUSLINE_CONF"
@@ -2730,6 +2732,23 @@ add_seg() {
   seg_idx=$((seg_idx + 1))
 }
 
+# The moving bars mod (mods/moving-bars) shows some parts above the message box
+# and takes them out of this output before Claude Code draws it. They are still
+# printed, so they are there at once when the mod's bars go, but a line need not
+# make room for them: seg_above[N]=1 leaves a part out of the width sums.
+# STATUSLINE_ABOVE is "<session id> <segment name>...". Another Claude Code
+# started from that session inherits it, so it only counts for its own session.
+seg_above=()
+above_parts=""
+# The mod leaves grouped parts ([...]) alone.
+if [ -n "$_env_above" ] && [ -n "$session_id" ] && [ "${_env_above%% *}" = "$session_id" ] && [ "$use_groups" != "true" ]; then
+  above_parts=" ${_env_above#* } "
+fi
+# Call right before add_seg, and only for a form the mod knows (its below.ts).
+mark_above() {
+  case "$above_parts" in *" $1 "*) seg_above[$seg_idx]=1 ;; esac
+}
+
 # REPLY = index of the added segment named $1, or -1 if absent (i.e. its
 # show_* flag is false, so it was never added). Fork-free linear scan over the
 # ~20 segments. This is how a layout token resolves to a built segment, and it
@@ -3034,6 +3053,7 @@ if [ "$show_context_bar" = "true" ]; then
       ctx_suffix=" of $(( ctx_int / 1000 ))k"
     fi
   fi
+  if [ -n "$ctx_suffix" ]; then mark_above "context"; fi
   add_seg "${warn_prefix}${progress_bar} ${bar_clr}${pct_int}%${ctx_suffix}${CLR_RESET}" 2 "ctx" "context"
 fi
 
@@ -3089,6 +3109,7 @@ if [ "$show_usage_5h" = "true" ] && [ -n "$usage_5h" ]; then
   build_progress_bar "$u5_int" "$u5_target"; u5_bar_output="$REPLY_COLOUR"$'\n'"$REPLY"
   u5_bar_clr="${u5_bar_output%%$'\n'*}"
   u5_bar="${u5_bar_output#*$'\n'}"
+  mark_above "usage_5h"
   add_seg "5hr${u5_label:+ ${u5_label}} ${u5_bar} ${u5_bar_clr}${u5_int}%${CLR_RESET}${usage_stale_suffix}" 3 "usage" "usage_5h"
 fi
 
@@ -3134,6 +3155,7 @@ if [ "$show_usage_7d" = "true" ] && [ -n "$usage_7d" ]; then
   build_progress_bar "$u7_int" "$u7_target"; u7_bar_output="$REPLY_COLOUR"$'\n'"$REPLY"
   u7_bar_clr="${u7_bar_output%%$'\n'*}"
   u7_bar="${u7_bar_output#*$'\n'}"
+  if [ "$u7_prefix" = "wk" ]; then mark_above "usage_7d"; fi
   add_seg "${u7_prefix}${u7_label:+ ${u7_label}} ${u7_bar} ${u7_bar_clr}${u7_int}%${CLR_RESET}${u7_suffix}" 3 "usage" "usage_7d"
 fi
 
@@ -3413,6 +3435,7 @@ assemble_line() {
     local has_dir=0
     total=0; f=1; prev_idx=-1
     for ix in "${idxs[@]}"; do
+      [ -n "${seg_above[$ix]:-}" ] && continue
       [ "$ix" = "$dir_seg_idx" ] && has_dir=1
       if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
         total=$(( total + branch_attached_w ))
@@ -3435,8 +3458,8 @@ assemble_line() {
     while :; do
       total=0; f=1; prev_idx=-1
       for (( k=0; k<cnt; k++ )); do
-        [ "${af[$k]}" = "0" ] && continue
         ix="${idxs[$k]}"
+        if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[$ix]:-}" ]; then continue; fi
         if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
           total=$(( total + branch_attached_w ))
         else
@@ -3448,7 +3471,7 @@ assemble_line() {
       [ "$total" -le "$term_width" ] 2>/dev/null && break
       local worst=-1 worstp=0
       for (( k=0; k<cnt; k++ )); do
-        [ "${af[$k]}" = "0" ] && continue
+        if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[${idxs[$k]}]:-}" ]; then continue; fi
         if [ "${seg_pris[${idxs[$k]}]}" -gt "$worstp" ] 2>/dev/null; then
           worstp="${seg_pris[${idxs[$k]}]}"; worst=$k
         fi
@@ -3648,6 +3671,10 @@ for ln in 1 2 3; do
       case "${COLUMNS:-}" in
         ''|*[!0-9]*) act_str="$activity_line" ;;
         *) visible_width "$metric"; budget=$(( COLUMNS - REPLY - 2 ))
+           for ix in $line_plan; do
+             [ -n "${seg_above[$ix]:-}" ] || continue
+             visible_width "${seg_vals[$ix]}"; budget=$(( budget + REPLY + 2 ))
+           done
            [ "$budget" -lt 1 ] && budget=1
            trim_activity "$budget"; act_str="$REPLY" ;;
       esac

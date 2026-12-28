@@ -89,3 +89,86 @@ load_pacing_fns() {
     done
   done
 }
+
+# One line with more than fits in 80 columns, as Claude Code sends it. $1: the
+# window's size, or nothing for a Claude Code too old to say.
+full_json() {
+  local now; now=$(date +%s)
+  printf '{"session_id":"me-1","cwd":"/tmp","model":{"display_name":"Opus"},"effort":{"level":"high"},"context_window":{"used_percentage":50%s,"total_input_tokens":100000,"total_output_tokens":900},"cost":{"total_cost_usd":1.25,"total_duration_ms":7980000},"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":%s},"seven_day":{"used_percentage":3,"resets_at":%s}}}' \
+    "${1:+,\"context_window_size\":$1}" $((now + 7230)) $((now + 300030))
+}
+ABOVE="context usage_5h usage_7d"
+
+@test "parts that show above leave their room to the others, and are still there" {
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80"
+  local before; before="$(strip_ansi "$output")"
+  [[ "$before" != *'$1.25'* ]]
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  local after part rest; after="$(strip_ansi "$output")"
+  for part in 'eff:high' '$1.25' '2h13m' '50% of 200k' '5hr (' 'wk ('; do
+    [[ "$after" == *"$part"* ]] || { echo "no [$part] in [$after]"; return 1; }
+  done
+  # What the mod leaves of it fits.
+  rest="$(printf '%s' "$after" | awk '{gsub(/  +/, "\n"); print}' | grep -v '[█░│]' | awk '{n += length($0) + 2} END {print n - 2}')"
+  [ "$rest" -le 80 ] || { echo "$rest wide: [$after]"; return 1; }
+}
+
+@test "the word of another session, or none that is known, changes nothing" {
+  local before word
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80"; before="$output"
+  for word in "me-2 $ABOVE" "$ABOVE" "me-1" "me-1 " "me-1 cost_ dur" " " '*'; do
+    run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=$word"
+    [ "$output" = "$before" ] || { echo "[$word] changed it: $output"; return 1; }
+  done
+}
+
+@test "a form that the mod leaves in the status bar still takes its room" {
+  local before
+  # No window size, so no " of 200k" for the mod to know it by.
+  run_statusline_env "$(full_json)" "COLUMNS=60"; before="$output"
+  run_statusline_env "$(full_json)" "COLUMNS=60" "STATUSLINE_ABOVE=me-1 context"
+  [ "$output" = "$before" ]
+  # Parts in brackets.
+  write_conf 'use_groups=true'
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80"; before="$output"
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  [ "$output" = "$before" ]
+}
+
+@test "the weekly limit of one model still takes its room" {
+  local before now r7; now=$(date +%s); r7="$(date -u -d "@$((now + 300030))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r $((now + 300030)) +%Y-%m-%dT%H:%M:%SZ)"
+  printf '%s {"limits":[{"kind":"weekly_scoped","group":"weekly","percent":80,"severity":"normal","resets_at":"%s","scope":{"model":{"id":null,"display_name":"Opus"},"surface":null},"is_active":true}]}\n' "$now" "$r7" > "${TEST_HOME}/.claude/.statusline-usage-cache"
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80"; before="$output"
+  [[ "$(strip_ansi "$before")" == *"wk:Opus"* ]] || { echo "no wk:Opus in: $before"; return 1; }
+  run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=me-1 usage_7d"
+  [ "$output" = "$before" ]
+}
+
+@test "parts that show above are not dropped, and don't shorten the folder" {
+  local out json long="/home/me/some/long/folder/name"
+  # Nothing is won by dropping them, and the mod may need them back.
+  json="$(full_json 200000)"
+  run_statusline_env "${json/\/tmp//home/me/a-name-that-is-too-long}" "COLUMNS=12" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  out="$(strip_ansi "$output")"
+  [[ "$out" == *"50% of 200k"* && "$out" == *"5hr ("* && "$out" == *"wk ("* && "$out" != *"eff:high"* ]] || { echo "$out"; return 1; }
+  json="${json/\/tmp/$long}"
+  write_conf 'line1="dir context usage_5h usage_7d"' 'line2=""' 'line3=""'
+  run_statusline_env "$json" "COLUMNS=60"
+  [[ "$(strip_ansi "$output")" != *"$long"* ]]
+  run_statusline_env "$json" "COLUMNS=60" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  [[ "$(strip_ansi "$output")" == *"$long"* ]]
+}
+
+@test "parts that show above don't shorten the activity beside them" {
+  command -v node > /dev/null 2>&1 || skip "node not available"
+  local json tr="${TEST_HOME}/t.jsonl"
+  # A helper that writes nothing, so the line below stays as it is.
+  echo '' > "${TEST_HOME}/.claude/statusline-helper.js"; echo '{"x":1}' > "$tr"
+  printf '%s {"activity":"Edit: some/long/file-name.ts"}\n' "$(date +%s)" > "${TEST_HOME}/.claude/.statusline-activity-cache.me-1"
+  json="$(full_json 200000)"; json="{\"transcript_path\":\"${tr}\",${json#\{}"
+  write_conf 'line1="model context usage_5h usage_7d activity"' 'line2=""' 'line3=""'
+  run_statusline_env "$json" "COLUMNS=100"
+  [[ "$(strip_ansi "$output")" != *"file-name.ts"* ]]
+  run_statusline_env "$json" "COLUMNS=100" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  [[ "$(strip_ansi "$output")" == *"some/long/file-name.ts"* ]] || { strip_ansi "$output"; return 1; }
+}

@@ -26,6 +26,8 @@ It works with or without the status bar. If you have both, you don't see the sam
 - A weekly limit for one model (`wk:Opus`) stays in the status bar, because the moving bars don't have that one.
 - With `use_groups=true` the bars below stay too.
 
+The room they leave goes to the other parts of the status bar, such as the cost. That needs a status bar newer than 2.31.1.
+
 ## Where it shows
 
 | Where | What you get |
