@@ -20,6 +20,8 @@ All notable changes to this project will be documented in this file.
 
   At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
 
+  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice.
+
 ### Good to know
 
 - The moving bars hold still in the terminal's classic layout, and nothing shows in the desktop app's Chat and Cowork tabs, where add-ons can't draw.

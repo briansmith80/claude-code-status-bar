@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
 import type { Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part } from '../types'
+import { withoutBars } from './below'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
@@ -10,6 +11,7 @@ import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
 import { NAMES, readingOf } from './reading'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
+import { fitting } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
 
@@ -29,6 +31,9 @@ const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as con
 /** For the panel, and kept up only while it is open. */
 const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as const, null, { shape: 'filling-1' })
 const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
+
+/** The bars that stand above the terminal's message box, so the status bar below it need not have them too. */
+const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-1' })
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -218,6 +223,15 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 /** Whether the person has put the bars away with Claude Code's own `[-]`. */
 let isHidden = false
 
+let lastAbove: string | undefined
+/** A drawing may not write, so it is written right after. */
+function standAbove($: EngineInterface, kinds: Gauge['kind'][]): void {
+  if (kinds.join() === lastAbove) return
+  lastAbove = kinds.join()
+  $.clock.after(0, () => void update($, above, () => kinds).catch(() => undefined))
+}
+
+const ALL: Gauge['kind'][] = ['context', 'five_hour', 'seven_day']
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
 async function showing($: EngineInterface, now: number, canMove: boolean): Promise<{ gauges: Gauge[]; from: number; isDemo: boolean; picked: Mode; isOn: boolean }> {
   const [known, room, from, picked] = await Promise.all([read($, limits), read($, context), read($, demoFrom), modeNow($)])
@@ -388,10 +402,16 @@ export const register: Register = on => {
     isHidden = e.props.isCollapsed
     if (e.surface === 'mobile' || e.props.hasSurvey) {
       isWatched = undefined
+      if (e.surface === 'terminal') standAbove($, [])
       return next(e)
     }
     const now = await $.clock.now()
     const { gauges, from, isDemo, picked, isOn } = await showing($, now, e.surface !== 'vscode')
+    if (e.surface === 'terminal') {
+      const kinds = isDemo ? ALL : gauges.map(({ kind }) => kind)
+      const { bars } = fitting(kinds.map(kind => ({ kind })), e.props.bodyColumns)
+      standAbove($, isOn && !e.props.isCollapsed ? bars.map(({ bar }) => bar.kind) : [])
+    }
     if (!isOn) {
       isWatched = undefined
       return next(e)
@@ -440,6 +460,11 @@ export const register: Register = on => {
         />
       </Box>
     )
+  })
+
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    const [{ text }, kinds] = [e.props, await read($, above)]
+    return next(text === null || kinds.length === 0 ? e : { ...e, props: { ...e.props, text: withoutBars(text, kinds) } })
   })
 
   on('ui.message', async ($, e, next) => {

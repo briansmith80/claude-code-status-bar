@@ -1,0 +1,26 @@
+// The status bar under the message box has the same three bars. What already
+// stands above the box is taken out of it, and nothing else.
+
+import type { Gauge } from '../types'
+
+const STYLES = /\x1b\[[0-9;]*m/g
+/** How the status bar writes each. A weekly limit for one model has its name in front (`wk:Opus`) and stays: this mod doesn't know that one. tests/moving_bars.bats in the repo holds these against the script. */
+const WRITTEN: Record<Gauge['kind'], RegExp> = {
+  context: /^(▲ )?(█|░|│)+ [0-9]+%( of [0-9.]+[kM])?$/,
+  five_hour: /^5hr( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
+  seven_day: /^wk( \([^()]*\))? (█|░|│)+ [0-9]+%~?$/,
+}
+
+export function withoutBars(text: string, kinds: readonly Gauge['kind'][]): string {
+  const isDouble = (part: string): boolean => kinds.some(kind => WRITTEN[kind].test(part.replace(STYLES, '')))
+  const lines = text.split('\n').flatMap(line => {
+    // Two blanks stand between its parts: a part, the blanks after it, the next part, and so on.
+    const pieces = line.split(/( {2,})/)
+    const parts = pieces.flatMap((part, i) => (i % 2 === 1 ? [] : [{ part, before: pieces[i - 1] ?? '' }]))
+    const left = parts.filter(({ part }) => !isDouble(part))
+    if (left.length === parts.length) return [line]
+    // A line with nothing else on it goes too.
+    return left.every(({ part }) => part === '') ? [] : [left.map(({ part, before }, i) => (i === 0 ? '' : before) + part).join('')]
+  })
+  return lines.join('\n')
+}

@@ -8,6 +8,7 @@ import { rowOf } from '../hooks/cells'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { joined, renewed } from '../hooks/known'
+import { withoutBars } from '../hooks/below'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
@@ -1319,4 +1320,76 @@ test('hidden by the [-], /bars says how to get them back', async ($, on) => {
   const shown = (await $.ui.mount(band('terminal'))) as never as { unmount: () => Promise<void> }
   expect(await says()).toEqual([false, false, false, false, false, false])
   await shown.unmount()
+})
+
+// ---- The status bar below ----
+
+const E = '\x1b'
+/** As the status bar writes them, styles and all. */
+const CTX = `${E}[33m▲${E}[0m ${E}[31m${E}[38;2;46;204;64m█${E}[38;2;255;220;0m█${E}[35m│${E}[31m${E}[2m░${E}[31m${E}[0m ${E}[31m82% of 400k${E}[0m`
+const FIVE = `5hr (2h1m) ${E}[32m█${E}[2m░${E}[32m${E}[0m ${E}[32m42%${E}[0m`
+const WEEK = `wk (▲3d2h) ${E}[33m█${E}[35m│${E}[33m${E}[0m ${E}[33m71%${E}[0m~`
+const OPUS = `wk:Opus (3d2h) ${E}[33m█${E}[2m░${E}[33m${E}[0m ${E}[33m81%${E}[0m`
+const MODEL = `${E}[38;5;208m◆ Opus${E}[0m`
+const ALL_THREE = ['context', 'five_hour', 'seven_day'] as const
+
+test('of the status bar goes what stands above, and nothing else', () => {
+  const place = `${E}[36mC:/my  project${E}[0m`
+  expect(withoutBars(`${MODEL}  ${CTX}  ${FIVE}  ${WEEK}  2x usage (6d23h)  1m\n${place}`, ALL_THREE)).toBe(`${MODEL}  2x usage (6d23h)  1m\n${place}`)
+  // One at a time, in any place.
+  expect(withoutBars(`${CTX}  ${MODEL}  ${FIVE}`, ['context'])).toBe(`${MODEL}  ${FIVE}`)
+  expect(withoutBars(`${CTX}  ${MODEL}  ${FIVE}`, ['five_hour'])).toBe(`${CTX}  ${MODEL}`)
+  // The limit of one model shows nowhere else.
+  expect(withoutBars(`${FIVE}  ${OPUS}`, ALL_THREE)).toBe(OPUS)
+  // A line of its own leaves no gap, but a blank one stays as it was.
+  expect(withoutBars(`${MODEL}\n${CTX}  ${FIVE}  ${WEEK}\n\n${place}`, ALL_THREE)).toBe(`${MODEL}\n\n${place}`)
+  expect(withoutBars(`${CTX}  ${FIVE}`, ALL_THREE)).toBe('')
+  expect(withoutBars(`${CTX}  ${FIVE}`, [])).toBe(`${CTX}  ${FIVE}`)
+  // Somebody else's status line, and names that look a bit like a bar.
+  for (const other of ['ctx ███░░ 40%  $1.20', 'session 5h ██░ 42% | week █░░ 12%', '█ 40% done  main', 'wk 12%  5hr (2h)', '  indented  text  ']) expect(withoutBars(other, ALL_THREE)).toBe(other)
+})
+
+test('the status bar leaves out what the terminal shows above, and gets it back when that goes', async ($, on) => {
+  const drawn: (string | null)[] = []
+  on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
+  const { clock, ui } = await warned($, on, { five: 42 })
+  const text = `${MODEL}  ${FIVE}  ${WEEK}`
+  const line = (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { text, isManaged: false, isWorking: false, maxRows: 5, columns: 110 } } as never)) as never as { unmount: () => Promise<void> }
+  const last = async (): Promise<string | null | undefined> => {
+    await clock.advance(1)
+    await clock.settle()
+    return drawn.at(-1)
+  }
+  expect(await last()).toBe(MODEL)
+  await ui.unmount()
+  // The person put them away, a question took their place, or there is only room for one.
+  const cases = [
+    [band('terminal', { isCollapsed: true }), text],
+    [band('terminal'), MODEL],
+    [band('terminal', { hasSurvey: true }), text],
+    [band('terminal', { bodyColumns: 30 }), `${MODEL}  ${WEEK}`],
+  ] as const
+  for (const [input, want] of cases) {
+    const other = (await $.ui.mount(input)) as never as { unmount: () => Promise<void> }
+    expect(await last()).toBe(want)
+    await other.unmount()
+  }
+  const back = (await $.ui.mount(band('terminal'))) as never as { unmount: () => Promise<void> }
+  expect(await last()).toBe(MODEL)
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect(await last()).toBe(text)
+  await back.unmount()
+  await line.unmount()
+})
+
+test('what the desktop app shows says nothing about the terminal', async ($, on) => {
+  const drawn: (string | null)[] = []
+  on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
+  const { clock, ui } = await warned($, on, { five: 42, surface: 'desktop' })
+  const line = (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { text: FIVE, isManaged: false, isWorking: false, maxRows: 5, columns: 110 } } as never)) as never as { unmount: () => Promise<void> }
+  await clock.advance(1)
+  await clock.settle()
+  expect(drawn.at(-1)).toBe(FIVE)
+  await line.unmount()
+  await ui.unmount()
 })

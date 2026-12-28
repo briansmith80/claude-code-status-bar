@@ -63,3 +63,29 @@ load_pacing_fns() {
   done < <(sed -n "s/^ *\[\([0-9]*\), *\([0-9]*\), *'\([^']*\)', *\([a-z]*\)\].*/\1|\2|\3|\4/p" "$MOD/tests/vectors.ts")
   [ "$n" -ge 5 ]
 }
+
+@test "the bar writes its context and limits the way the mod looks for them" {
+  local ctx five week now extra out line part found
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW DISABLE_AUTO_COMPACT DISABLE_COMPACT
+  ctx="$(sed -n 's|^  context: /\(.*\)/,$|\1|p' "$MOD/hooks/below.ts")"
+  five="$(sed -n 's|^  five_hour: /\(.*\)/,$|\1|p' "$MOD/hooks/below.ts")"
+  week="$(sed -n 's|^  seven_day: /\(.*\)/,$|\1|p' "$MOD/hooks/below.ts")"
+  [ -n "$ctx" ] && [ -n "$five" ] && [ -n "$week" ]
+  now=$(date +%s)
+  # Calm, too fast with a full context, and with clock labels and wide bars.
+  for extra in "10 20000 5 3" "92 184000 95 97" "0 0 100 100"; do
+    set -- $extra
+    for conf in "" "usage_label=clock" "bar_width=25" "bar_gradient=false" "colour_theme=dracula"; do
+      echo "$conf" > "${TEST_HOME}/.claude/statusline.conf"
+      out="$(printf '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":%s,"context_window_size":200000,"total_input_tokens":%s},"rate_limits":{"five_hour":{"used_percentage":%s,"resets_at":%s},"seven_day":{"used_percentage":%s,"resets_at":%s}}}' \
+        "$1" "$2" "$3" $((now + 7200)) "$4" $((now + 300000)) | HOME="$TEST_HOME" COLUMNS=250 bash "$STATUSLINE_SCRIPT" | strip_ansi)"
+      found=""
+      while IFS= read -r part; do
+        [[ "$part" =~ $ctx ]] && found="${found}c"
+        [[ "$part" =~ $five ]] && found="${found}5"
+        [[ "$part" =~ $week ]] && found="${found}w"
+      done < <(printf '%s\n' "$out" | awk '{gsub(/  +/, "\n"); print}')
+      [ "$found" = "c5w" ] || { echo "[$extra] [$conf] found [$found] in: $out"; return 1; }
+    done
+  done
+}

@@ -21,13 +21,10 @@ In Claude Code:
 
 In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
 
-It works with or without the status bar. If you have both, you can hide the same numbers there, in `~/.claude/statusline.conf`:
+It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Hide the moving bars and the others come back. Nothing changes in your `statusline.conf`. Two things to know:
 
-```
-show_context_bar=false
-show_usage_5h=false
-show_usage_7d=false
-```
+- A weekly limit for one model (`wk:Opus`) stays in the status bar, because the moving bars don't have that one.
+- With `use_groups=true` the bars below stay too.
 
 ## Where it shows
 
