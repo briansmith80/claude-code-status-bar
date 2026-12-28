@@ -145,19 +145,26 @@ async function hear($: EngineInterface, heard: readonly Limit[], add = joined): 
 
 /** Long enough to read it on coming back to the window. */
 const WARNING_MS = 15_000
-/** Whether somebody looks at this window, or null where the terminal doesn't tell. */
-let isWatched: boolean | null = null
+/** Whether somebody looks at the bars, as far as they can tell: null where that is unknown, undefined until they said so. */
+let isWatched: boolean | null | undefined
+const focus = { plugin: 'engine', key: 'focus' } as const
+/** Whether somebody looks at this window. Claude Code knows it of a terminal that tells, once the focus has changed. */
+async function lookedAt($: EngineInterface): Promise<boolean | null | undefined> {
+  const known = await $.state.get(focus).catch(() => undefined)
+  return known?.value === 'focused' ? true : known?.value === 'blurred' ? false : isWatched
+}
 let toldHere: Told = {}
-/** The part of it that nobody may have seen. The other sessions don't know of it yet. */
+/** The part of it that isn't written down for the other sessions: nobody may have seen it, or the writing failed. */
 let unseen: Told = {}
 /** Tells of a limit that is nearly used up: once for each window of it, in the one session somebody looks at. */
 async function warn($: EngineInterface): Promise<void> {
-  if (isWatched === false || (await modeNow($)) === 'off') return
+  const isSeen = await lookedAt($)
+  if (isSeen === false || isSeen === undefined || (await modeNow($)) === 'off') return
   const now = await $.clock.now()
   for (const limit of await read($, limits)) {
     const { kind, resetAt } = limit
     const isHere = isTold(toldHere, limit)
-    if (!isClose(limit, now) || (isHere && !(isWatched && isTold(unseen, limit)))) continue
+    if (!isClose(limit, now) || (isHere && !(isSeen && isTold(unseen, limit)))) continue
     // At once, as this may be running twice.
     toldHere = { ...toldHere, [kind]: resetAt }
     const kept = await $.store.get('told', { isVersioned: true }).catch(() => undefined)
@@ -167,16 +174,13 @@ async function warn($: EngineInterface): Promise<void> {
       continue
     }
     // Where nobody may be looking it is told too, but another session may tell it again until somebody looks here.
-    if (!isWatched) unseen = { ...unseen, [kind]: resetAt }
-    else if (kept !== undefined) {
-      const done = await $.store.set('told', { ...told, [kind]: resetAt }, { ifVersion: kept.version }).catch(() => undefined)
-      if (done?.isSet === false) {
-        // Another session was first, with this limit or the other one. The next look tells.
-        if (!isHere) toldHere = without(toldHere, kind)
-        continue
-      }
-      unseen = without(unseen, kind)
+    const done = isSeen && kept !== undefined ? await $.store.set('told', { ...told, [kind]: resetAt }, { ifVersion: kept.version }).catch(() => undefined) : undefined
+    if (done?.isSet === false) {
+      // Another session was first, with this limit or the other one. The next look tells.
+      if (!isHere) toldHere = without(toldHere, kind)
+      continue
     }
+    unseen = done === undefined ? { ...unseen, [kind]: resetAt } : without(unseen, kind)
     if (!isHere) $.ui.toast(warningOf(limit, now), { timeoutMs: WARNING_MS })
   }
 }
@@ -279,7 +283,11 @@ export const register: Register = on => {
     // After a reload nobody would take the old one away.
     void update($, pointed, () => null).catch(() => undefined)
     everyMinute?.cancel()
-    everyMinute = $.clock.every(EVERY_MS, () => void lookRound($).catch(() => undefined))
+    everyMinute = $.clock.every(EVERY_MS, () => {
+      // Nothing is drawn that could tell.
+      isWatched ??= null
+      void lookRound($).catch(() => undefined)
+    })
 
     return next(e)
   })
@@ -328,6 +336,11 @@ export const register: Register = on => {
     weigh($)
     return done
   })
+  on('state.set', { plugin: 'engine', key: 'focus' }, async ($, e, next) => {
+    const done = await next(e)
+    void warn($).catch(() => undefined)
+    return done
+  })
   on('config.set', async ($, e, next) => {
     const done = await next(e)
     isUnsure = true
@@ -364,10 +377,16 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface === 'mobile' || e.props.hasSurvey) return next(e)
+    if (e.surface === 'mobile' || e.props.hasSurvey) {
+      isWatched = undefined
+      return next(e)
+    }
     const now = await $.clock.now()
     const { gauges, from, isDemo, picked, isOn } = await showing($, now, e.surface !== 'vscode')
-    if (!isOn) return next(e)
+    if (!isOn) {
+      isWatched = undefined
+      return next(e)
+    }
     const { look, isPlain } = await dressNow($, now)
 
     if (e.surface === 'vscode') {

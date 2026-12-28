@@ -47,7 +47,7 @@ All three fit in a terminal of 80 columns. In less room the weekly bar goes firs
 |---|---|
 | `/bars on` | Shows the bars |
 | `/bars still` | Shows them without the shine and the pulse |
-| `/bars off` | Hides them, also in your next sessions, and stops the message |
+| `/bars off` | Hides them and stops the message, here and in your next sessions |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
 

@@ -4,7 +4,7 @@
 import type { Limit } from '../types'
 import { momentOf, TITLES } from './card'
 import { isSameWindow } from './known'
-import { forecast, WINDOW_SECS } from './pacing'
+import { forecast, hasJustBegun, WINDOW_SECS } from './pacing'
 import { HIGH } from './reading'
 
 /** Per limit, the reset of the window it was last told for. */
@@ -23,6 +23,8 @@ export const isClose = ({ used, resetAt }: Limit, now: number): boolean => used 
 export function warningOf({ kind, used, resetAt }: Limit, now: number): string {
   const resets = `It resets ${momentOf(resetAt, now)}.`
   if (used >= 100) return `${TITLES[kind]} used up. ${resets}`
-  const runsOut = forecast(Math.floor(resetAt / 1000), WINDOW_SECS[kind], Math.floor(used), Math.floor(now / 1000))
-  return `${TITLES[kind]} at ${Math.floor(used)}%. ${runsOut === null ? 'It should last until it resets' : `At this speed it runs out in ${runsOut}`}. ${resets}`
+  const [reset, secs] = [Math.floor(resetAt / 1000), Math.floor(now / 1000)]
+  const runsOut = forecast(reset, WINDOW_SECS[kind], Math.floor(used), secs)
+  const speed = runsOut !== null ? ` At this speed it runs out in ${runsOut}.` : hasJustBegun(reset, WINDOW_SECS[kind], secs) ? '' : ' It should last until it resets.'
+  return `${TITLES[kind]} at ${Math.floor(used)}%.${speed} ${resets}`
 }

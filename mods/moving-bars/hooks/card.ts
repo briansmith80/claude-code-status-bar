@@ -2,7 +2,7 @@
 // no room for, in words. It reckons with the same maths as the bar.
 
 import type { Gauge } from '../types'
-import { duration, forecast, pacingTarget, WINDOW_SECS } from './pacing'
+import { duration, forecast, hasJustBegun, pacingTarget, WINDOW_SECS } from './pacing'
 import { NEAR, readingOf, size } from './reading'
 
 export type Line = { text: string; isAlarm: boolean }
@@ -45,8 +45,7 @@ function linesOf(gauge: Gauge, now: number): Line[] {
       ? alarm('Used up until it resets')
       : runsOut !== null
         ? alarm(`Runs out in ${runsOut} at this speed`)
-        : // The first two minutes say nothing about the speed.
-          line(secs - (reset - span) < 120 ? 'It has only just started' : 'Lasts until it resets at this speed')
+        : line(hasJustBegun(reset, span, secs) ? 'It has only just started' : 'Lasts until it resets at this speed')
   return [line(`Resets in ${duration(reset - secs)}, ${momentOf(gauge.resetAt, now)}`), line(`Even pace now: ${pacingTarget(reset, span, secs)}% (upright line)`), speed]
 }
 

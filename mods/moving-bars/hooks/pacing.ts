@@ -13,6 +13,9 @@ export function pacingTarget(resetEpoch: number, windowSecs: number, now: number
   return Math.floor((elapsed * 100 + Math.floor(windowSecs / 2)) / windowSecs)
 }
 
+/** The first two minutes say nothing about the speed. */
+export const hasJustBegun = (resetEpoch: number, windowSecs: number, now: number): boolean => now - (resetEpoch - windowSecs) < 120
+
 /** Time to 100% at this rate, only when that comes before the reset. */
 export function forecast(resetEpoch: number, windowSecs: number, usedPct: number, now: number): string | null {
   if (!Number.isInteger(usedPct) || usedPct <= 0) return null

@@ -13,15 +13,16 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
   if (known === undefined) {
     const life = begin(props, Date.now())
     let last = ''
-    let said = '[null,null]'
-    /** A terminal that doesn't tell when its window loses the focus looks as if it always had it. */
-    let isSure = false
+    let said = ''
+    /** Where nobody tells when a window loses the focus, it looks as if it always had it. */
+    let isTelling = false
     lives.set(surface, life)
     // What the hooks module can't know: a click, whether anybody looks at this window, and the words of the card, which it draws as there is no room here.
     const report = (isDown = false): void => {
-      isSure ||= life.pointer !== null || !surface.isWindowFocused
-      const isWatched = surface.isWindowFocused ? (isSure ? true : null) : false
+      isTelling ||= !surface.isWindowFocused
       const card = cardAt(life, surface.columns || life.props.columns, Date.now())
+      // A card shows for as long as the mouse was just here.
+      const isWatched = !surface.isWindowFocused ? false : isTelling || card !== null ? true : null
       const key = JSON.stringify([card, isWatched])
       const isClick = isDown && card !== null
       if (key !== said || isClick) surface.post({ card, isClick, isWatched })

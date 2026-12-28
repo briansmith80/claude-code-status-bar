@@ -1102,11 +1102,13 @@ test('the message says how full, when it runs out and when it resets', () => {
   expect(/^5-hour limit at 94%\. At this speed it runs out in 11m\. It resets at \d\d:\d\d\.$/.test(warningOf(five(94.6), T))).toBe(true)
   expect(/^5-hour limit at 92%\. It should last until it resets\. It resets at \d\d:\d\d\.$/.test(warningOf(five(92, 10 * 60e3), T))).toBe(true)
   expect(/^Weekly limit used up\. It resets [A-Z][a-z]{2} \d\d:\d\d\.$/.test(warningOf({ kind: 'seven_day', used: 100, resetAt: T + 90 * HOUR, at: T }, T))).toBe(true)
+  // In the first two minutes nobody can say.
+  expect(/^5-hour limit at 95%\. It resets at \d\d:\d\d\.$/.test(warningOf(five(95, 5 * HOUR - 60e3), T))).toBe(true)
   for (const kept of [undefined, null, 'x', 7, [], { five_hour: 'soon' }]) expect(toldFrom(kept)).toEqual({})
 })
 
 /** One session at 93% of the 5 hours, unless told otherwise, and what it told. */
-async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean } = {}) {
+async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal' }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop' } = {}) {
   const said: { text: string; timeoutMs?: number }[] = []
   // `isFirst` says no where another session wrote between the read and the write.
   on('store.get', (_, e) => {
@@ -1119,12 +1121,15 @@ async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst =
     if (isSet) kept[key] = value
     return { value: { isSet, version: 2 } } as never
   })
+  on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: focus(), version: 1 } }) as never)
   on('ui.toast', (_, e) => (said.push(e as never), { value: undefined }) as never)
   on('ui.panes', () => ({ value: [] }) as never)
   const clock = engine(on, { kept: null, five: used })
-  await $.session.start(start)
+  await $.session.start({ ...start, surface })
   await clock.settle()
-  const ui = (await $.ui.mount(band('terminal'))) as never as Ui & Point & { unmount: () => Promise<void> }
+  const ui = (await $.ui.mount(band(surface))) as never as Ui & Point & { unmount: () => Promise<void> }
+  if (surface !== 'vscode') await ui.advance(120)
+  await clock.settle()
   return { said, clock, ui, kept }
 }
 
@@ -1213,6 +1218,66 @@ test('where nobody knows if it was seen, the other sessions may still tell it', 
   await clock.settle()
   expect([said.length, Object.keys(kept.told as object)]).toEqual([1, ['five_hour']])
   await ui.unmount()
+})
+
+test('Claude Code knows best whether the window is in front', async ($, on) => {
+  let now = 'blurred'
+  const { said, clock, ui, kept } = await warned($, on, { focus: () => now })
+  await ui.pointer({ type: 'move', x: 3, y: 0 })
+  await clock.advance(61_000)
+  expect([said.length, kept.told]).toEqual([0, undefined])
+  now = 'focused'
+  await clock.advance(61_000)
+  expect([said.length, Object.keys(kept.told as object)]).toEqual([1, ['five_hour']])
+  await ui.unmount()
+})
+
+test('a mouse that was here before says nothing about now', async ($, on) => {
+  const { said, clock, ui, kept } = await warned($, on, { five: 80 })
+  await ui.pointer({ type: 'move', x: 3, y: 0 })
+  await ui.pointer({ type: 'leave', x: 3, y: 0 })
+  await $.session.state({ status: 'busy' } as never)
+  await measure($, windows(Date.now(), 95, 32))
+  await clock.settle()
+  expect([said.length, kept.told]).toEqual([1, undefined])
+  await ui.unmount()
+})
+
+test('what could not be written down is written at the next look, and not told again', async ($, on) => {
+  let isBroken = true
+  const { said, clock, ui, kept } = await warned($, on, {
+    focus: () => 'focused',
+    isFirst: () => {
+      if (isBroken) throw new Error('the store is busy')
+      return true
+    },
+  })
+  expect([said.length, kept.told]).toEqual([1, undefined])
+  isBroken = false
+  await clock.advance(61_000)
+  expect([said.length, Object.keys(kept.told as object)]).toEqual([1, ['five_hour']])
+  await ui.unmount()
+})
+
+test('where no bars are drawn that could tell, it comes within a minute', async ($, on) => {
+  const { said, clock, ui } = await warned($, on, { surface: 'vscode' })
+  expect(said.length).toBe(0)
+  await clock.advance(61_000)
+  expect(said.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a question in place of the bars does not hold the message back', async ($, on) => {
+  const { said, clock, ui } = await warned($, on, { five: 80, surface: 'desktop' })
+  await ui.setWindowFocused(false)
+  await ui.advance(1100)
+  await ui.unmount()
+  const other = (await $.ui.mount(band('desktop', { hasSurvey: true }))) as never as { unmount: () => Promise<void> }
+  await $.session.state({ status: 'busy' } as never)
+  await measure($, windows(Date.now(), 95, 32))
+  await clock.advance(61_000)
+  expect(said.length).toBe(1)
+  await other.unmount()
 })
 
 test('switched off, there is no message either', async ($, on) => {
