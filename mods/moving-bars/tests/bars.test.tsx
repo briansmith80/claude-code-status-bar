@@ -9,12 +9,13 @@ import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { placed } from '../hooks/frame'
 import { joined, renewed } from '../hooks/known'
-import { withoutBars } from '../hooks/below'
+import { raisedFrom, withoutBars, withoutRaised } from '../hooks/below'
 import { bonusOf, promoFrom } from '../hooks/promo'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
+import { styled, wideOf } from '../hooks/styled'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
@@ -1455,7 +1456,7 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
 }
 
 test('the status bar leaves out what the terminal shows above, and gets it back when that goes', async ($, on) => {
-  const text = `${MODEL}  ${FIVE}  ${WEEK}`
+  const text = `${FIVE}  ${WEEK}  ${MODEL}`
   const { ui, line, left, leftUnder, word } = await below($, on, text)
   expect([await left(), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
   await ui.unmount()
@@ -1463,7 +1464,7 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
   expect([await leftUnder({ isCollapsed: true }), word.now]).toEqual([text, undefined])
   expect(await leftUnder({})).toBe(MODEL)
   expect([await leftUnder({ hasSurvey: true }), word.now]).toEqual([text, undefined])
-  expect([await leftUnder({ bodyColumns: 30 }), word.now]).toEqual([`${MODEL}  ${WEEK}`, 'me-1 usage_5h'])
+  expect([await leftUnder({ bodyColumns: 30 }), word.now]).toEqual([`${WEEK}  ${MODEL}`, 'me-1 usage_5h'])
   expect(await leftUnder({ maxRows: 0 })).toBe(text)
   const back = (await $.ui.mount(band('terminal'))) as never as Mounted
   expect(await left()).toBe(MODEL)
@@ -1479,7 +1480,7 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
 test('the promotion leaves the status bar only where a card can tell it', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   const badge = '2x usage (6d12h)'
-  const text = `${MODEL}  ${FIVE}  ${WEEK}  ${badge}`
+  const text = `${FIVE}  ${WEEK}  ${MODEL}  ${badge}`
   const { ui, line, left, leftUnder, word } = await below($, on, text, { promo: () => promoLine(156) })
   const both = 'me-1 usage_5h usage_7d'
   // Nobody knows yet if there is room for a card.
@@ -1594,7 +1595,7 @@ test('what the desktop app shows says nothing about the terminal', async ($, on)
 })
 
 test('where rows are short the status bar stays as it is, as a changed one would lose a row', async ($, on) => {
-  const text = `${MODEL}  ${FIVE}\nmain\nEdit: a.ts`
+  const text = `main\nEdit: a.ts\n${MODEL}  ${FIVE}`
   const { ui, line, left } = await below($, on, text, { maxRows: 1 })
   expect(await left()).toBe(text)
   await line.unmount()
@@ -1792,3 +1793,120 @@ for (const [why, surface, promo, more, view] of [
     await ui.unmount()
   })
 }
+
+// ---- The status bar's own words beside the bars ----
+
+const PLACE = `${E}[0;36mC:/my  project${E}[0m${E}[0;35m on ↱ main${E}[0m  ${E}[0;33m≡ stash:1${E}[0m`
+const BUSY = `${E}[2m⠸ ${E}[0;33mBash${E}[0m${E}[2m git log 3s  │  [Bash 2]${E}[0m`
+const EFFORT = `${E}[0;36meff:xhigh${E}[0m`
+const plain = (runs: readonly { text: string }[]): string => runs.map(one => one.text).join('')
+
+test('what the status bar writes keeps its colours, and nothing in it can steer the terminal', () => {
+  expect(styled(`${MODEL}  ${EFFORT}`)).toEqual([{ text: '◆ Opus', color: '#ff8700' }, { text: '  ', dim: true }, { text: 'eff:xhigh', color: 'cyan' }])
+  expect(styled(BUSY)).toEqual([{ text: '⠸ ', dim: true }, { text: 'Bash', color: 'yellow' }, { text: ' git log 3s  │  [Bash 2]', dim: true }])
+  const one = (codes: string): object => styled(`${E}[${codes}mx`)[0]!
+  expect(['38;2;46;204;64', '1;31', '0;90', '38;5;9', '38;5;244', '31;39', '1;22', '48;5;31;32', '48;2;1;2;3;1', '38;5', ''].map(one)).toEqual([
+    { text: 'x', color: '#2ecc40' },
+    { text: 'x', color: 'red', bold: true },
+    { text: 'x', color: 'gray' },
+    { text: 'x', color: 'redBright' },
+    { text: 'x', color: '#808080' },
+    { text: 'x', dim: true },
+    { text: 'x', dim: true },
+    { text: 'x', color: 'green' },
+    { text: 'x', bold: true },
+    { text: 'x', dim: true },
+    { text: 'x', dim: true },
+  ])
+  for (const end of ['\x07', `${E}\\`]) expect(styled(`a ${E}]8;;https://x.y/1${end}#1${E}]8;;${end} b`)).toEqual([{ text: 'a ', dim: true }, { text: '#1', dim: true, href: 'https://x.y/1' }, { text: ' b', dim: true }])
+  expect(plain(styled(`a${E}]0;title\x07b${E}[2Jc${E}[?25ld\x07\x08\x9be${E}`))).toBe('abcde')
+  expect([wideOf(styled(PLACE)), wideOf(styled(''))]).toEqual([35, 0])
+})
+
+test('the words before the bars and the lines after theirs can go up, the rest stays', () => {
+  const text = `top\n${MODEL}  ${EFFORT}  ${CTX}  ${FIVE}  ${WEEK}  1m\n${PLACE}\n\n${BUSY}`
+  expect(raisedFrom(text)).toEqual({ lead: `${MODEL}  ${EFFORT}`, under: [PLACE, BUSY] })
+  expect(withoutRaised(text, [])).toBe(text)
+  expect(withoutRaised(text, ['lead'])).toBe(`top\n${CTX}  ${FIVE}  ${WEEK}  1m\n${PLACE}\n\n${BUSY}`)
+  expect(withoutRaised(text, ['under'])).toBe(`top\n${MODEL}  ${EFFORT}  ${CTX}  ${FIVE}  ${WEEK}  1m`)
+  expect(withoutBars(withoutRaised(text, [...ALL_THREE, 'lead', 'under']), [...ALL_THREE, 'lead', 'under'])).toBe('top\n1m')
+  expect(raisedFrom(`${FIVE}  ${MODEL}`)).toEqual({ lead: '', under: [] })
+  // Without a bar of ours it is somebody else's status line.
+  for (const other of ['', 'Opus  ████░░ 40%  $1.20\nmain', `${MODEL}\n${PLACE}`]) expect([raisedFrom(other), withoutRaised(other, ['lead', 'under'])]).toEqual([null, other])
+})
+
+/** The rows of the band that are not the bars. */
+async function wordsAbove(ui: unknown): Promise<string[]> {
+  const all = (await (ui as Ui).findAll({ type: 'Text' })) as unknown as { text: string; props: { wrap?: string } }[]
+  return all.filter(({ props }) => props.wrap === 'truncate-end').map(one => one.text)
+}
+
+test('they stand beside the bars where there is room, and are in one place only', async ($, on) => {
+  const text = `${MODEL}  ${EFFORT}  ${FIVE}  ${WEEK}  1m\n${PLACE}\n${BUSY}`
+  const { ui, line, left, word } = await below($, on, text)
+  expect([await left(), word.now]).toEqual(['1m', 'me-1 usage_5h usage_7d'])
+  const all = ['◆ Opus  eff:xhigh', 'C:/my  project on ↱ main  ≡ stash:1', '⠸ Bash git log 3s  │  [Bash 2]']
+  expect(await wordsAbove(ui)).toEqual(all)
+  await ui.unmount()
+  const [first, ...rest] = text.split('\n')
+  const bare = `${MODEL}  ${EFFORT}  1m`
+  for (const [props, up, stays] of [
+    [{}, all, '1m'],
+    // The last width where both limits still fit beside them, and one less.
+    [{ bodyColumns: 67 }, all, '1m'],
+    [{ bodyColumns: 66 }, all.slice(1), bare],
+    // A row for each, no gap, and one less.
+    [{ maxRows: 3 }, all, '1m'],
+    [{ maxRows: 2 }, all.slice(0, 1), ['1m', ...rest].join('\n')],
+    // Not even room for one bar.
+    [{ bodyColumns: 20 }, [], text],
+    [{ isCollapsed: true }, [], text],
+  ] as const) {
+    const other = await $.ui.mount(band('terminal', props))
+    expect([props, await left(), await wordsAbove(other)]).toEqual([props, stays, [...up]])
+    await other.unmount()
+  }
+  expect(first!.startsWith(MODEL)).toBe(true)
+  await line.unmount()
+})
+
+test('new words from the status bar show at once, and a line that is gone goes', async ($, on) => {
+  const props = (text: string | null): object => ({ text, isManaged: false, isWorking: false, maxRows: 5, columns: 110 })
+  const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}\n${BUSY}`)
+  await left()
+  const redraw = (text: string | null): Promise<void> => (line as unknown as Framed).redraw(props(text))
+  await redraw(`${EFFORT}  ${FIVE}\n${PLACE}`)
+  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['eff:xhigh', plain(styled(PLACE))]])
+  await redraw('no bars here')
+  expect([await left(), await wordsAbove(ui)]).toEqual(['no bars here', []])
+  await redraw(null)
+  expect([await left(), await wordsAbove(ui)]).toEqual([null, []])
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('a card still hangs from its bar when words stand on its left', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const seen: unknown[] = []
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'pointed' }, (_, e, next) => (seen.push(e), next(e)))
+  const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}  ${WEEK}`)
+  await left()
+  await (ui as never as Ui).advance(120)
+  await (ui as never as Point).pointer({ type: 'move', x: 1, y: 0 })
+  expect(/"left":8\b/.test(JSON.stringify(seen.at(-1)))).toBe(true)
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('the lines under the bars go before the frame where rows are short', async ($, on) => {
+  const { ui, line, left } = await below($, on, `${FIVE}\n${PLACE}\n${BUSY}\nthird`, { promo: () => promoLine(156) })
+  await left()
+  await ui.unmount()
+  for (const [maxRows, high] of [[10, 3], [6, 3], [5, 1]] as const) {
+    const other = (await $.ui.mount(band('terminal', { maxRows }))) as never as Framed
+    await other.advance(120)
+    expect([maxRows, (await highOf(other))[0], (await wordsAbove(other)).length]).toEqual([maxRows, high, 3])
+    await other.unmount()
+  }
+  await line.unmount()
+})

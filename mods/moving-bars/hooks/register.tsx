@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Above, Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part, Promo } from '../types'
-import { withoutBars } from './below'
+import type { Above, Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part, Promo, Raised } from '../types'
+import { raisedFrom, withoutBars, withoutRaised } from './below'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { FRAME_HIGH, placed } from './frame'
@@ -11,9 +11,11 @@ import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
 import { isRunning, promoFrom } from './promo'
 import { NAMES, readingOf } from './reading'
+import { styled, wideOf } from './styled'
+import type { Styled } from './styled'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
-import { fitting } from './view'
+import { fitting, GAP } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
 
@@ -35,7 +37,9 @@ const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as con
 const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
 
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
-const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-1' })
+const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-2' })
+/** What the status bar wrote beside its bars, to stand beside these. */
+const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-1' })
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -230,13 +234,18 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 let isHidden = false
 
 /** What the status bar calls them. */
-const PARTS: Record<Above, string> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d', promo: 'usage_promo' }
+const PARTS: Partial<Record<Above, string>> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d', promo: 'usage_promo' }
 /** Undefined until the terminal drew its row. */
 let barsAbove: Gauge['kind'][] | undefined
 /** Whether the terminal has room for a limit's card with the promotion in it, and a mouse to point with. */
 let hasCard = false
 /** The promotion that such a card tells: the row keeps the one it was drawn with. */
 let inCard: Promo | null = null
+/** Which of the status bar's own words stand beside the bars, and how many columns those on the left take. */
+let beside: Above[] = []
+let leadWide = 0
+/** The words as they were written down last, or undefined when that is unsure. */
+let raisedAs: string | undefined
 let standing: Above[] = []
 /** What was written of it, or undefined when that is unsure. */
 let written: string | undefined
@@ -248,7 +257,8 @@ function soon($: EngineInterface, write: () => Promise<unknown>, giveUp: () => v
 /** Called at each drawing, also to try again what could not be written. */
 function standAbove($: EngineInterface, now: number): void {
   if (barsAbove === undefined) return
-  standing = hasCard && isRunning(inCard, now) && barsAbove.some(kind => kind !== 'context') ? [...barsAbove, 'promo'] : barsAbove
+  const isTold = hasCard && isRunning(inCard, now) && barsAbove.some(kind => kind !== 'context')
+  standing = [...barsAbove, ...(isTold ? (['promo'] as const) : []), ...beside]
   if (standing.join() === written) return
   written = standing.join()
   soon($, () => update($, above, () => standing), () => (written = undefined))
@@ -258,7 +268,18 @@ function standAbove($: EngineInterface, now: number): void {
 async function tellBelow($: EngineInterface): Promise<void> {
   // A Claude Code started from this one gets the word too, so it says whose it is.
   const id = await $.session.id()
-  await $.env.set('STATUSLINE_ABOVE', standing.length === 0 ? undefined : [id, ...standing.map(kind => PARTS[kind])].join(' '))
+  const parts = standing.flatMap(kind => PARTS[kind] ?? [])
+  await $.env.set('STATUSLINE_ABOVE', parts.length === 0 ? undefined : [id, ...parts].join(' '))
+}
+
+/** What of the status bar's words fits beside so many bars: the bars go first, then the lines under them, then the frame. */
+function roomFor(words: Raised | null, gauges: readonly Gauge[], columns: number, maxRows: number, isApart: boolean): { lead: Styled[]; wide: number; under: Styled[][] } {
+  const bars = fitting(gauges, columns).bars.length
+  if (words === null || bars === 0) return { lead: [], wide: 0, under: [] }
+  const lead = styled(words.lead)
+  const wide = lead.length === 0 ? 0 : wideOf(lead) + GAP
+  const isBeside = wide > 0 && fitting(gauges, columns - wide).bars.length === bars
+  return { ...(isBeside ? { lead, wide } : { lead: [], wide: 0 }), under: maxRows >= (isApart ? 2 : 1) + words.under.length ? words.under.map(styled) : [] }
 }
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
@@ -346,6 +367,7 @@ export const register: Register = on => {
   on('session.load', async ($, e, next) => {
     const done = await next(e)
     written = undefined
+    raisedAs = undefined
     void takeStock($).catch(() => undefined)
     return done
   })
@@ -439,15 +461,21 @@ export const register: Register = on => {
       isWatched = undefined
       if (e.surface === 'terminal') {
         barsAbove = []
+        beside = []
         standAbove($, now)
       }
       return next(e)
     }
     const [{ gauges, from, isDemo, picked, isOn }, { look, isPlain, promo }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
+    // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
+    const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
+    // The demo's numbers stand for nothing, so it changes nothing below.
+    const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
+    const { lead, wide, under } = roomFor(isThere ? await read($, raised) : null, gauges, e.props.bodyColumns, e.props.maxRows, isApart)
     if (e.surface === 'terminal') {
-      // The demo's numbers stand for nothing, so it changes nothing below.
-      const isThere = picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
       barsAbove = isThere ? fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind) : []
+      beside = [...(wide > 0 ? (['lead'] as const) : []), ...(under.length > 0 ? (['under'] as const) : [])]
+      leadWide = wide
       inCard = promo
       wasRunning = isRunning(promo, now)
       await read($, minute)
@@ -485,23 +513,44 @@ export const register: Register = on => {
 
     // The classic layout writes over its last lines, so there they hold still.
     const isStill = e.props.isCollapsed || (!isDemo && (picked === 'still' || (e.surface === 'terminal' && e.viewport?.isFullscreen === false)))
-    const { Box, Client } = $.ui.resolve(e)
-    // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
-    const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
+    const { Box, Client, Link, Text } = $.ui.resolve(e)
     // The frame's own top row is gap enough.
-    const canFrame = isApart && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
-    const { isFramed } = placed(gauges, e.props.bodyColumns, undefined, canFrame)
+    const canFrame = isApart && e.props.maxRows >= FRAME_HIGH + under.length && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
+    const columns = e.props.bodyColumns - wide
+    const { isFramed } = placed(gauges, columns, undefined, canFrame)
     const height = isFramed ? FRAME_HIGH : 1
+    const written = (runs: readonly Styled[]) => (
+      <Text wrap="truncate-end">
+        {runs.map(({ text, color, dim, bold, href }) => {
+          const words = (
+            <Text {...(color !== undefined && !isPlain && { color })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
+              {text}
+            </Text>
+          )
+          return href === undefined ? words : <Link href={href}>{words}</Link>
+        })}
+      </Text>
+    )
 
     return (
-      <Box mono width="100%" height={height} {...(isApart && !isFramed && { marginTop: 1 })}>
-        <Client
-          key="bars"
-          module="./bars.tsx"
-          width="100%"
-          height={height}
-          props={{ gauges, promo, isFramed, demoFrom: from, isWorking: e.props.isWorking, columns: e.props.bodyColumns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
-        />
+      <Box mono flexDirection="column" width="100%" {...(isApart && !isFramed && { marginTop: 1 })}>
+        <Box width="100%" height={height}>
+          {wide > 0 && (
+            <Box width={wide} flexShrink={0} marginTop={(height - 1) / 2}>
+              {written(lead)}
+            </Box>
+          )}
+          <Client
+            key="bars"
+            module="./bars.tsx"
+            width={wide > 0 ? columns : '100%'}
+            height={height}
+            props={{ gauges, promo, isFramed, demoFrom: from, isWorking: e.props.isWorking, columns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
+          />
+        </Box>
+        {under.map(line => (
+          <Box height={1}>{written(line)}</Box>
+        ))}
       </Box>
     )
   })
@@ -512,7 +561,15 @@ export const register: Register = on => {
     const { promo } = await dressNow($, now)
     // Where the card's is over or another one by now, only the status bar tells it.
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
-    const text = withoutBars(e.props.text ?? '', kinds, isTheSame ? promo?.label : undefined)
+    const label = isTheSame ? promo?.label : undefined
+    const all = e.props.text ?? ''
+    const words = raisedFrom(all)
+    const up = words && { ...words, under: withoutBars(words.under.join('\n'), kinds, label).split('\n').filter(line => line !== '') }
+    if (JSON.stringify(up) !== raisedAs) {
+      raisedAs = JSON.stringify(up)
+      soon($, () => update($, raised, () => up), () => (raisedAs = undefined))
+    }
+    const text = withoutBars(withoutRaised(all, kinds), kinds, label)
     // Claude Code cuts a changed text where rows are short, and an unchanged one never.
     if (e.props.text === null || text === e.props.text || text.split('\n').length > e.props.maxRows) return next(e)
     return next({ ...e, props: { ...e.props, text } })
@@ -526,7 +583,7 @@ export const register: Register = on => {
         void warn($).catch(() => undefined)
       }
       const became = isClick ? await togglePanel($) : (await isPanelOpen($)) ? 'open' : 'closed'
-      await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, surface: e.surface }))
+      await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, left: card.left + (e.surface === 'terminal' ? leadWide : 0), surface: e.surface }))
       // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.
       if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
     }
