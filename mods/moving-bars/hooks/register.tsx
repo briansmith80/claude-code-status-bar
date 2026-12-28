@@ -213,7 +213,6 @@ async function lookRound($: EngineInterface): Promise<void> {
   const isOther = wasRunning !== undefined && isRunning((await dressNow($, now)).promo, now) !== wasRunning
   if (hasStill || isOther || (await isPanelOpen($))) await update($, minute, n => n + 1)
   weigh($)
-  if ((await read($, helpers)).length > 0) await lookAtHelpers($)
   // With an API key there are no limits, and another session's are not this one's.
   if ((await read($, limits)).length > 0) await hear($, shared(await $.store.get('limits')))
 }
@@ -225,6 +224,7 @@ async function takeStock($: EngineInterface): Promise<void> {
   const { rateLimits } = await $.session.usage()
   // How old these are is not said: they may be from before a reload.
   await hear($, limitsFrom(rateLimits, 0))
+  await lookAtHelpers($)
   await lookRound($)
 }
 
@@ -309,13 +309,17 @@ async function hearRow($: EngineInterface, content: readonly { type: string; [fi
     return is
   })
   hasHeard = true
-  if (calls.some(({ name }) => name === 'Agent') || (await read($, helpers)).length > 0) await lookAtHelpers($)
 }
 
+/** An agent mostly works on in the background, after its call was answered. While there is one it is looked again this often, should its end not be heard. */
+const HELPERS_MS = 5000
+let looking: Timer | undefined
 async function lookAtHelpers($: EngineInterface): Promise<void> {
   const all = await $.agent.list().catch(() => [])
   const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime }): Helper => ({ about: cut(description || type), at: startTime }))
   if (JSON.stringify(at) !== JSON.stringify(await read($, helpers))) await update($, helpers, () => at)
+  looking?.cancel()
+  looking = at.length === 0 ? undefined : $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined))
 }
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
@@ -425,9 +429,14 @@ export const register: Register = on => {
     if (e.agentId === undefined) void hearRow($, e.message.content).catch(() => undefined)
     return next(e)
   })
-  // Started is heard with the call. It may still count as running while this is told.
-  on('classic.SubagentStop', ($, e, next) => {
-    $.clock.after(500, () => void lookAtHelpers($).catch(() => undefined))
+  on('agent.spawn', async ($, e, next) => {
+    const done = await next(e)
+    void lookAtHelpers($).catch(() => undefined)
+    return done
+  })
+  // It still counts as running while its report is handed over.
+  on('agent.report', ($, e, next) => {
+    $.clock.after(300, () => void lookAtHelpers($).catch(() => undefined))
     return next(e)
   })
 

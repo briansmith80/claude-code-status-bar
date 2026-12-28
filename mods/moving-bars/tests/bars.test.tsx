@@ -2045,7 +2045,8 @@ const append = ($: Engine, door: 'response' | 'tool-result', content: object[], 
 test('the tools are heard as they run, and until then the status bar\'s own line stands there', async ($, on) => {
   let agents: object[] = []
   on('agent.list', () => ({ value: agents }) as never)
-  on('classic.SubagentStop', () => ({}) as never)
+  on('agent.spawn', () => ({ model: 'x' }) as never)
+  on('agent.report', (_, e) => ({ text: (e as { text: string }).text }) as never)
   const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${DOING}`)
   /** The line of what Claude is doing, wherever it comes from. */
   const doing = async (): Promise<string> => {
@@ -2071,11 +2072,23 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   // An agent shows from its call to its end.
   agents = [{ status: 'running', kind: 'local_agent', description: 'Look for bugs', type: 'reviewer', startTime: Date.now() }, { status: 'running', kind: 'local_bash', description: 'a server', type: '', startTime: 1 }, { status: 'completed', kind: 'local_agent', description: 'old', type: '', startTime: 1 }, { status: 'running', kind: 'local_agent', parentId: 'z', description: 'one of its own', type: '', startTime: 1 }]
   await append($, 'response', [call('c', 'Agent', { description: 'Look for bugs' })])
+  await $.agent.spawn({ description: 'Look for bugs', prompt: 'x', subagentType: 'reviewer' } as never)
   expect(await doing()).toBe('✗ Bash Run the tests failed|⚒ Look for bugs|Read 1 · Bash 1')
-  agents = []
-  await $.classic.SubagentStop({ agent_id: 'q' } as never)
-  await clock.advance(600)
+  // In the background it works on after its call was answered.
   await append($, 'tool-result', [answer('c')])
+  expect(await doing()).toBe('⚒ Look for bugs|Read 1 · Bash 1 · Agent 1')
+  const [gone, one] = [[] as object[], agents]
+  await $.agent.report({ agentId: 'q', text: 'none' } as never)
+  agents = gone
+  await clock.advance(400)
+  expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
+
+  // One whose end nobody tells goes too, a little later.
+  agents = one
+  await $.agent.spawn({ description: 'Look for bugs', prompt: 'x', subagentType: 'reviewer' } as never)
+  expect(await doing()).toBe('⚒ Look for bugs|Read 1 · Bash 1 · Agent 1')
+  agents = gone
+  await clock.advance(5000)
   expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
 
   // Stopped by Esc, there is no end to hear.
