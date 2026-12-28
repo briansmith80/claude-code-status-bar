@@ -7,7 +7,6 @@ import { WORDS_WIDE, wordsOf } from '../hooks/card'
 import { cellsIn, cutTo, rowOf, TRACK } from '../hooks/cells'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
-import { placed } from '../hooks/frame'
 import { joined, renewed } from '../hooks/known'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
 import { aboutOf, begun, busyRow, countsIn, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
@@ -397,7 +396,6 @@ function run(life: Life, ms: number, from: number, isStill = false): { changes: 
 const props = (five: number, more: Partial<Props> = {}): Props => ({
   gauges: [{ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }],
   promo: null,
-  isFramed: false,
   demoFrom: 0,
   isWorking: false,
   columns: 100,
@@ -893,7 +891,7 @@ test('it counts for both limits and not for the context, and fits in the card', 
 test('the card belongs to the bar under the pointer, all along the row', () => {
   const gauges: Gauge[] = [room(60_000), five(42), { kind: 'seven_day', used: 31, resetAt: T + 90 * HOUR, at: T }]
   for (const [columns, isSmooth] of [[100, false], [60, false], [200, true]] as const) {
-    const life = begin({ gauges, promo: null, isFramed: false, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
+    const life = begin({ gauges, promo: null, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
     const at = (x: number): string | undefined => ((life.pointer = { x, at: T }), cardAt(life, columns, T)?.title)
     const drawn = isSmooth ? boxesOf(scene(42, 31, columns)).map(({ name, left }) => ({ name, left })) : [...text(scene(42, 31, columns)).matchAll(/ctx |5h |wk /g)].map(one => ({ name: one[0].trim(), left: one.index }))
     const titles: Record<string, string> = { ctx: 'Context', '5h': '5-hour limit', wk: 'Weekly limit' }
@@ -907,7 +905,7 @@ test('the card belongs to the bar under the pointer, all along the row', () => {
 })
 
 test('the name of the bar under the pointer lights up, and no other', () => {
-  const life = begin({ gauges: [room(60_000), five(42)], promo: null, isFramed: false, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const life = begin({ gauges: [room(60_000), five(42)], promo: null, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   const lit = (): string[] => step(life, 100, true, T).drawn.runs.filter(({ text: one, bold }) => bold === true && /ctx|5h/.test(one)).map(one => one.text.trim())
   expect(lit()).toEqual([])
   life.pointer = { x: 1, at: T }
@@ -917,12 +915,12 @@ test('the name of the bar under the pointer lights up, and no other', () => {
 })
 
 test('a pointer that is gone without a word takes its card with it', () => {
-  const life = begin({ gauges: [five(42)], promo: null, isFramed: false, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const life = begin({ gauges: [five(42)], promo: null, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   life.pointer = { x: 5, at: T }
   expect(cardAt(life, 100, T + CARD_MS - 1) === null).toBe(false)
   expect(cardAt(life, 100, T + CARD_MS)).toBe(null)
   // In the demo it tells the demo's numbers.
-  const demo = begin({ gauges: [], promo: null, isFramed: false, demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const demo = begin({ gauges: [], promo: null, demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   demo.pointer = { x: 1, at: T }
   expect(cardAt(demo, 100, T)!.lines[0]!.text).toBe('38k of 200k tokens used')
   // Nor is there one for a limit that is over.
@@ -1711,38 +1709,8 @@ test('bars that went come back below, also when that could not be written at fir
   await line.unmount()
 })
 
-// ---- The frame round the limits ----
-
 const PROMO: Promo = { label: '2x', from: T - HOUR, to: T + 156 * HOUR }
 const three: Gauge[] = [room(60_000), five(42), { kind: 'seven_day', used: 31, resetAt: T + 90 * HOUR, at: T }]
-const lines = (rows: readonly { text: string }[][]): string[] => rows.map(row => row.map(one => one.text).join(''))
-
-test('the frame never costs a bar and never leaves its room', () => {
-  const life = (columns: number) => begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: true, columns, look: DEFAULT_LOOK, isSmooth: false, isPlain: columns % 2 === 0, isStill: false }, T)
-  let framed = 0
-  for (let columns = 1; columns < 220; columns += 1) {
-    const [bare, all] = [placed(readAll(three, T), columns, undefined, false), placed(readAll(three, T), columns, undefined, true)]
-    expect(all.bars.map(({ bar }) => bar.kind)).toEqual(bare.bars.map(({ bar }) => bar.kind))
-    if (!all.isFramed) {
-      expect(all).toEqual(bare)
-      continue
-    }
-    framed += 1
-    const rows = lines(step(life(columns), columns, false, T + columns * 91).drawn.rows!)
-    expect(rows.length).toBe(3)
-    // It closes at the same place in all three.
-    const ends = rows.map(row => [...row].length)
-    expect([new Set(ends).size, ends[0]! <= columns]).toEqual([1, true])
-    expect([/^ *╭.*╮$/, /│ 5h .* │$/, /^ *╰─+╯$/].map((like, i) => like.test(rows[i]!))).toEqual([true, true, true])
-    expect(rows[0]!.indexOf('╭')).toBe(rows[2]!.indexOf('╰'))
-    expect(rows[1]!.indexOf('│ 5h')).toBe(rows[2]!.indexOf('╰'))
-    // The context stands outside, where it was.
-    if (all.bars[0]!.bar.kind === 'context') expect(rows[1]!.startsWith('ctx ')).toBe(true)
-  }
-  expect(framed > 150).toBe(true)
-  // It is for the limits, so the context alone has none.
-  expect(placed(readAll([room(60_000)], T), 150, undefined, true).isFramed).toBe(false)
-})
 
 // ---- The weekly limit of one model ----
 
@@ -1766,18 +1734,15 @@ test('its bar costs the others nothing but length, and says no more than it must
   const four = readAll([...three, fable()], T)
   let [fewest, most] = [Infinity, 0]
   for (let columns = 1; columns < 260; columns += 1) {
-    for (const isWanted of [false, true]) {
-      const [without, all] = [placed(readAll(three, T), columns, undefined, isWanted), placed(four, columns, undefined, isWanted)]
-      const has = all.bars.some(({ bar }) => bar.kind === 'model_week')
-      const notes = (some: typeof all.bars | typeof without.bars): string => some.filter(({ bar }) => bar.kind !== 'model_week').map(({ bar, hasNote }) => `${bar.kind} ${hasNote}`).join()
-      expect([columns, all.isFramed, notes(all.bars)]).toEqual([columns, without.isFramed, notes(without.bars)])
-      expect([columns, (all.bars.at(-1)?.end ?? 0) <= columns, !has || all.width >= 10]).toEqual([columns, true, true])
-      if (has) fewest = Math.min(fewest, columns)
-      else most = Math.max(most, columns)
-    }
+    const [without, all] = [fitting(readAll(three, T), columns), fitting(four, columns)]
+    const has = all.bars.some(({ bar }) => bar.kind === 'model_week')
+    const notes = (some: typeof all.bars | typeof without.bars): string => some.filter(({ bar }) => bar.kind !== 'model_week').map(({ bar, hasNote }) => `${bar.kind} ${hasNote}`).join()
+    expect([columns, notes(all.bars)]).toEqual([columns, notes(without.bars)])
+    expect([columns, (all.bars.at(-1)?.end ?? 0) <= columns, !has || all.width >= 10]).toEqual([columns, true, true])
+    if (has) fewest = Math.min(fewest, columns)
+    else most = Math.max(most, columns)
   }
-  // The frame takes four more.
-  expect([fewest, most]).toEqual([102, 105])
+  expect([fewest, most]).toEqual([102, 101])
   const row = (gauge: Gauge): string => text({ ...scene(0, 0, 40), bars: [bar(gauge)] }).trimEnd()
   expect([/^fable .* 11%$/.test(row(fable())), /^fable .* 80% ▲ \S+$/.test(row(fable(80)))]).toEqual([true, true])
   expect(wordsOf(fable(), T, PROMO)).toEqual({ title: 'Weekly Fable limit', percent: '11%', isHigh: false, lines: wordsOf({ ...fable(), kind: 'seven_day' }, T, null).lines, bonus: null })
@@ -1802,140 +1767,40 @@ test('it stands above in place of the status bar\'s own, and goes with its file'
   await ui.unmount()
 })
 
-test('the lights go round the frame once, and then it stands still, also while Claude works', () => {
-  // At 0% there is no fill on its way.
-  const of = (more: Partial<Props>) => begin({ gauges: [five(0)], promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false, ...more }, T)
-  type Way = ReturnType<typeof of>
-  const colors = (life: Way, ms: number, isStill = false): string[] => {
-    const [top, , bottom] = step(life, 100, isStill, T + ms).drawn.rows!
-    // Clockwise, one for each cell, without the label, which is always green.
-    const cells = (row: typeof top): string[] => row!.flatMap(({ text: one, color, bold }) => [...one].map(() => (bold ? '' : color!)))
-    return [...cells(top), ...cells(bottom).reverse()]
-  }
-  const life = of({})
-  const all = Array.from({ length: 65 }, (_, i) => colors(life, i * 100))
-  const dull = colors(life, 6400)
-  const [ok, grey] = [DEFAULT_LOOK.theme.ok, dull.find(one => one !== '')!]
-  // Dull all round at both ends, and green, but no brighter than that, where a light is.
-  expect([new Set(dull).size, grey === ok, all[0]!.join()]).toEqual([2, false, dull.join()])
-  // It gets to every part of it, and there is always more dull than green.
-  expect(dull.every((one, i) => one === '' || all.some(now => now[i] !== grey))).toBe(true)
-  expect(all.every(now => now.filter(one => one === ok).length < now.length / 2) && all.some(now => now.includes(ok))).toBe(true)
-  // One light starts at the top left.
-  expect([all[4]![0] === grey, all[4]![40] === grey]).toEqual([false, true])
-
-  expect([6300, 6500].map(ms => step(life, 100, false, T + ms).isMoving)).toEqual([true, false])
-  const work = of({ isWorking: true })
-  step(work, 100, false, T)
-  for (const ms of [6400, 9000, 60_000]) expect(colors(work, ms)).toEqual(dull)
-  // The room for it went and came back: that is no news.
-  life.props = { ...life.props, isFramed: false }
-  step(life, 100, false, T + 20_100)
-  life.props = { ...life.props, isFramed: true }
-  expect([step(life, 100, false, T + 20_200).isMoving, colors(life, 22_000)]).toEqual([false, dull])
-  // Another promotion is.
-  life.props = { ...life.props, promo: { ...PROMO, from: T + 1 } }
-  expect([step(life, 100, false, T + 30_000).isMoving, colors(life, 33_000).includes(ok)]).toEqual([true, true])
-  // Asked to hold still.
-  const still = of({})
-  expect([step(still, 100, true, T).isMoving, colors(still, 3000, true)]).toEqual([false, dull])
-})
-
-test('the frame goes the moment the promotion ends, and the bars stay', () => {
-  const life = begin({ gauges: [five(42)], promo: { ...PROMO, to: T + HOUR }, isFramed: true, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
-  expect(lines(step(life, 100, false, T + HOUR - 1).drawn.rows!)[0]!.startsWith('╭─ 2x usage, <1m left ─')).toBe(true)
-  const [top, middle, bottom] = lines(step(life, 100, false, T + HOUR).drawn.rows!)
-  expect([top, middle!.startsWith('5h '), bottom]).toEqual(['', true, ''])
-})
-
-test('a card hangs from where its bar stands in the frame', () => {
-  const life = begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns: 150, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
-  for (const { bar, left, end } of placed(readAll(three, T), 150, undefined, true).bars) {
-    for (const x of [left, end - 1]) {
-      life.pointer = { x, at: T }
-      expect([cardAt(life, 150, T)!.left, cardAt(life, 150, T)!.title]).toEqual([left, wordsOf(bar, T, null).title])
-    }
-  }
-})
-
-test('pointing works in all three rows of the frame, and where the bars moved to', async ($, on) => {
-  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
-  const clock = engine(on, { promo: () => promoLine(156) })
-  await $.session.start(start)
-  await clock.settle()
-  const ui = await $.ui.mount(band('terminal'))
-  await (ui as never as Ui).advance(120)
-  expect(/╭─ 2x usage, 6d12h left ─+╮│ 5h .*wk .*│╰─+╯/.test(await said(ui))).toBe(true)
-  for (const y of [0, 1, 2]) {
-    await (ui as never as Point).pointer({ type: 'move', x: 5, y })
-    expect(/^5-hour/.test((await cardIn($, beside('terminal')))!.text)).toBe(true)
-    await (ui as never as Point).pointer({ type: 'leave', x: 5, y })
-  }
-  await ui.unmount()
-})
-
-type Framed = Ui & { redraw: (props: object) => Promise<void>; unmount: () => Promise<void> }
-/** How many rows it asks for, and how many it draws. */
-async function highOf(ui: Framed): Promise<[number, number]> {
-  const [client] = (await ui.findAll({ type: 'Client' })) as unknown as { props: { height: number } }[]
-  const rows = (await ui.findAll({ type: 'Box', in: 'bars' })) as unknown as { props: { height?: number } }[]
-  return [client!.props.height, rows.filter(({ props }) => props.height === 1).length]
-}
-
-test('the frame comes and goes together with its rows, also while nothing moves', async ($, on) => {
-  const clock = engine(on, { promo: () => promoLine(156) })
-  await $.session.start(start)
-  await clock.settle()
-  const ui = (await $.ui.mount(band('terminal'))) as never as Framed
-  await ui.advance(120)
-  await ui.advance(13_000)
-  const props = (band('terminal') as unknown as { props: object }).props
-  for (const [maxRows, high] of [[10, 3], [4, 1], [10, 3], [4, 1]] as const) {
-    await ui.redraw({ ...props, maxRows })
-    expect([maxRows, ...(await highOf(ui)), /5h/.test(await said(ui))]).toEqual([maxRows, high, high, true])
-  }
-  await ui.unmount()
-})
-
-for (const [why, promo, highs] of [
+for (const [why, promo, isTold] of [
   // Asked for in the test, as the seconds before it count.
-  ['ends', () => promoLine(0), [3, 1]],
-  ['starts', () => promoLine(9, '2x', 0.01), [1, 3]],
+  ['ends', () => promoLine(0), [true, false]],
+  ['starts', () => promoLine(9, '2x', 0.01), [false, true]],
 ] as const) {
   test(`a promotion that ${why} while nothing happens is seen within a minute`, async ($, on) => {
     const kept = promo()
-    const clock = engine(on, { promo: () => kept })
-    await $.session.start(start)
-    await clock.settle()
-    const ui = (await $.ui.mount(band('terminal'))) as never as Framed
-    await ui.advance(120)
-    const before = (await highOf(ui))[0]
+    on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+    const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}  2x usage (9h)\n${PLACE}`, { promo: () => kept })
+    const cell = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: 8 }))) as never as Mounted
+    // A limit's card tells it while it runs, so the row needn't.
+    const now = async (): Promise<boolean> => ((await left()), !(await wordsAbove(ui)).join().includes('2x usage'))
+    const before = await now()
     await clock.advance(61_000)
     await clock.settle()
-    expect([before, (await highOf(ui))[0]]).toEqual([...highs])
+    expect([before, await now()]).toEqual([...isTold])
+    await cell.unmount()
     await ui.unmount()
+    await line.unmount()
   })
 }
 
-for (const [why, surface, promo, more, view] of [
-  ['without a promotion', 'terminal', '', {}, {}],
-  ['before it starts', 'terminal', promoLine(9, '2x', 1), {}, {}],
-  ['where rows are short', 'terminal', promoLine(9), { maxRows: 4 }, {}],
-  ['while the bars are put away', 'terminal', promoLine(9), { isCollapsed: true }, {}],
-  ['in the classic layout', 'terminal', promoLine(9), {}, { isFullscreen: false }],
-  ['in the desktop app', 'desktop', promoLine(9), {}, {}],
-] as const) {
-  test(`there is no frame ${why}`, async ($, on) => {
-    const clock = engine(on, { promo: () => promo })
-    await $.session.start(start)
-    await clock.settle()
-    const at = band(surface, more) as unknown as { viewport?: object }
-    const ui = await $.ui.mount({ ...at, viewport: { ...at.viewport, ...view } } as never)
+test('the bars stand in one row without a line round them, also while a promotion runs', async ($, on) => {
+  const clock = engine(on, { promo: () => promoLine(156) })
+  await $.session.start(start)
+  await clock.settle()
+  for (const maxRows of [10, 4, 1]) {
+    const ui = await $.ui.mount(band('terminal', { maxRows }))
     await (ui as never as Ui).advance(120)
-    expect([/[╭│╰]/.test(await said(ui)), /5h/.test(await said(ui))]).toEqual([false, true])
+    const [client] = (await ui.findAll({ type: 'Client' })) as unknown as { props: { height: number } }[]
+    expect([maxRows, client!.props.height, /[╭│╰]/.test(await said(ui)), /5h/.test(await said(ui))]).toEqual([maxRows, 1, false, true])
     await ui.unmount()
-  })
-}
+  }
+})
 
 // ---- The status bar's own words beside and under the bars ----
 
@@ -2071,15 +1936,8 @@ test('letters that take two cells count as two', () => {
   }
 })
 
-test('the bars end where the row does, the frame as near to them on both sides', () => {
-  for (let columns = 90; columns < 220; columns += 1) {
-    const bars = readAll(three, T)
-    const bare = placed(bars, columns, undefined, false)
-    expect([columns, bare.bars.at(-1)!.end]).toEqual([columns, columns])
-    const life = begin({ gauges: three, promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
-    const middle = lines(step(life, columns, true, T).drawn.rows!)[1]!
-    expect([columns, /│ 5h.*[^ ] │$/.test(middle), [...middle].length]).toEqual([columns, true, columns])
-  }
+test('the bars end where the row does', () => {
+  for (let columns = 90; columns < 220; columns += 1) expect([columns, fitting(readAll(three, T), columns).bars.at(-1)!.end]).toEqual([columns, columns])
 })
 
 test('the line of an even pace is seen on the fill too', () => {
@@ -2121,13 +1979,13 @@ test('all the words stand above where there is room, and are in one place only',
   await line.unmount()
 })
 
-test('the promotion is told in the words row, unless the frame or a card tells it', async ($, on) => {
+test('the promotion is told in the words row, unless a card tells it', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   const text = `${MODEL}  ${FIVE}  ${WEEK}  2x usage (6d12h)\n${PLACE}`
-  const { ui, line, left } = await below($, on, text, { promo: () => promoLine(156), view: { maxRows: 4 } })
+  const { ui, line, left } = await below($, on, text, { promo: () => promoLine(156) })
   const hasBadge = async (one: unknown): Promise<boolean> => (await wordsAbove(one)).some(row => row.includes('2x usage (6d12h)'))
   const told = async (one: unknown): Promise<unknown[]> => [await left(), await hasBadge(one)]
-  // Too low for the frame, and nobody knows of a card yet.
+  // Nobody knows of a card yet.
   expect(await told(ui)).toEqual(['', true])
   for (const [rows, badge] of [[8, false], [6, true], [8, false]] as const) {
     const cell = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: rows }))) as never as Mounted
@@ -2137,12 +1995,6 @@ test('the promotion is told in the words row, unless the frame or a card tells i
   const low = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: 2 }))) as never as Mounted
   expect(await told(ui)).toEqual(['', true])
   await ui.unmount()
-  // The frame says it by itself, and stands only where the words have their row too.
-  for (const [maxRows, isFramed] of [[3, false], [4, false], [5, true], [10, true]] as const) {
-    const other = await $.ui.mount(band('terminal', { maxRows }))
-    expect([maxRows, ...(await told(other))]).toEqual([maxRows, '', !isFramed])
-    await other.unmount()
-  }
   await low.unmount()
   await line.unmount()
 })
@@ -2460,7 +2312,7 @@ for (const conf of ['show_activity=false\n', 'layout=three-line\nline3=""\n']) t
   await line.unmount()
 })
 
-test('every limit is in one place at any width, as a bar or in words, also with the frame and the model beside it', async ($, on) => {
+test('every limit is in one place at any width, as a bar or in words, also with the model beside it', async ($, on) => {
   const { ui, line, left } = await below($, on, `${MODEL}  ${EFFORT}  ${FIVE}  ${WEEK}\n~/x on ↱ main`, { promo: () => promoLine(156) })
   await left()
   await ui.unmount()
@@ -2471,14 +2323,14 @@ test('every limit is in one place at any width, as a bar or in words, also with 
     // The room that the row really has: a test draws it as wide as the window.
     const row = ((await (other as never as { drawn: () => Promise<unknown> }).drawn()) as { children: { children: { type: string; props: { props: Props } }[] }[] }).children[0]!
     const { props } = row.children.find(({ type }) => type === 'Client')!
-    const { bars, isFramed } = placed(readAll(props.props.gauges, T), props.props.columns, undefined, props.props.isFramed)
+    const { bars } = fitting(readAll(props.props.gauges, T), props.props.columns)
     const words = (await wordsAbove(other)).join('|')
     expect([bodyColumns, ...(['five_hour', 'seven_day'] as const).map((kind, i) => Number(bars.some(({ bar }) => bar.kind === kind)) + Number(words.includes(['5hr', 'wk'][i]!)))]).toEqual([bodyColumns, 1, 1])
-    seen.add(`${isFramed ? 'framed' : 'bare'} ${bars.length} ${bodyColumns - props.props.columns}`)
+    seen.add(`${bars.length} ${bodyColumns - props.props.columns}`)
     await other.unmount()
   }
-  // With the frame and without, one bar and two, and nothing, the model alone or more on their left.
-  expect([...seen].sort()).toEqual(['bare 2 0', 'framed 1 0', 'framed 2 0', 'framed 2 19', 'framed 2 8'])
+  // One bar and two, and nothing, the model alone or more on their left.
+  expect([...seen].sort()).toEqual(['1 0', '2 0', '2 19', '2 8'])
   await line.unmount()
 })
 

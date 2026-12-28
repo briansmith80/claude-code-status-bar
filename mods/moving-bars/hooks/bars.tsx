@@ -1,9 +1,7 @@
 import type { ClientModule } from 'claude-code'
 
-import { FRAME_HIGH } from './frame'
 import { begin, cardAt, keepUp, step } from './motion'
 import type { Drawn, Life, Props } from './motion'
-import type { Run } from './cells'
 import { MARKER } from './smooth'
 
 /** Beside the surface, as the state in it is only what was drawn last. */
@@ -43,26 +41,23 @@ const Bars: ClientModule<Props, Drawn> = (props, surface) => {
     }
     keepUp((ms, fn) => surface.every(ms, fn), look)
     surface.onPointer(({ type, x, y, button }) => {
-      life.pointer = type === 'leave' || y < 0 || y >= (life.props.isFramed ? FRAME_HIGH : 1) ? null : { x, at: Date.now() }
+      life.pointer = type === 'leave' || y !== 0 ? null : { x, at: Date.now() }
       if (type === 'down' && button === 'left') report(true)
       look()
     })
   } else known.props = props
 
-  const last: Drawn = surface.state ?? { runs: [], boxes: [] }
-  // The frame comes and goes with the height, and the next look may be a second away.
-  const { runs, rows, boxes } = known !== undefined && (last.rows !== undefined) !== props.isFramed ? stepOf(known).drawn : last
+  const { runs, boxes }: Drawn = surface.state ?? { runs: [], boxes: [] }
   if (!props.isSmooth) {
-    const row = (some: Run[]) => (
+    return (
       <Box height={1}>
-        {some.map(({ text, color, back, dim, bold }) => (
+        {runs.map(({ text, color, back, dim, bold }) => (
           <Text {...(color !== undefined && { color })} {...(back !== undefined && { backgroundColor: back })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
             {text}
           </Text>
         ))}
       </Box>
     )
-    return rows === undefined ? row(runs) : <Box flexDirection="column">{rows.map(row)}</Box>
   }
 
   return (

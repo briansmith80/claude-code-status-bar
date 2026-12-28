@@ -73,7 +73,7 @@ export function joined(runs: readonly Run[]): Run[] {
 }
 
 /** One bar with its name and its words. */
-export function runsOf({ bar, hasNote }: Pick<Place<Bar>, 'bar' | 'hasNote'>, width: number, scene: Scene, isPlain: boolean): Run[] {
+function runsOf({ bar, hasNote }: Pick<Place<Bar>, 'bar' | 'hasNote'>, width: number, scene: Scene, isPlain: boolean): Run[] {
   const view = viewOf(bar, width, hasNote, scene)
   return withWords(view, barOf(view, width, scene.look.theme.pace, isPlain), isPlain)
 }
