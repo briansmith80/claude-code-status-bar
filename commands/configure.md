@@ -26,6 +26,10 @@ conf_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf"
 if [ -f "$conf_file" ]; then echo "=== current statusline.conf ==="; cat "$conf_file"; else echo "No config yet — all defaults."; fi
 ```
 
+If the file ends with lines between `# >>> Picked in the settings tab` and
+`# <<<`, those come from the settings tab of the moving bars and win over
+everything above them. Read their values as the current ones.
+
 Summarise the current state in one or two plain sentences (theme, layout, and
 anything already non-default). Then offer to preview the themes live — this is
 the closest thing to a visual picker and it shows each theme's gradient bars:
@@ -117,6 +121,9 @@ Write ONLY the keys that differ from defaults to `~/.claude/statusline.conf`,
 one `key=value` per line with a short comment header. PRESERVE any existing keys
 the wizard didn't touch (read the file, merge, write back). Never write a key
 that equals its default — keep the file minimal so future defaults still apply.
+A key that also stands between `# >>> Picked in the settings tab` and `# <<<`
+must be changed there (or taken out there), as those lines win. Put nothing but
+`key=value` lines between the two, and leave the two comment lines as they are.
 
 ## Step 5 — refreshInterval offer (only if pulse/scanner enabled)
 

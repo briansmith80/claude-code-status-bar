@@ -10,7 +10,7 @@ import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { joined, renewed } from '../hooks/known'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
-import { aboutOf, begun, busyRow, countsIn, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
+import { aboutOf, begun, busyRow, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
@@ -200,13 +200,18 @@ const windows = (now: number, five: number | undefined, week: number | undefined
 const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: { window: 0 }, rateLimits, changed } as never)
 
 /** The files there are, by their path. `fails` names a call that is refused. */
-type Files = { all: Map<string, string>; fails?: string; said: string[] }
+/** `fails` names the calls that are refused, and `before` may do something first, as another chat would. */
+type Files = { all: Map<string, string>; fails?: RegExp; before?: (call: string) => void; said: string[] }
 function disk(on: On, files: Files): void {
   type Asked = { path: string; text: string; from: string; to: string }
   // On Windows the engine asks for `C:\home\me`.
   const plain = (path = ''): string => path.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
   const call = (name: string, by: (e: Asked) => unknown): void =>
-    void (on as unknown as (name: string, hook: (_: unknown, e: Asked) => unknown) => unknown)(name, (_, { path, text, from, to }) => (files.fails === name ? { deny: 'not allowed' } : by({ path: plain(path), text, from: plain(from), to: plain(to) })))
+    void (on as unknown as (name: string, hook: (_: unknown, e: Asked) => unknown) => unknown)(name, (_, { path, text, from, to }) => {
+      const is = `${name} ${plain(path ?? to)}`
+      files.before?.(is)
+      return files.fails?.test(is) ? { deny: 'not allowed' } : by({ path: plain(path), text, from: plain(from), to: plain(to) })
+    })
   const none = { deny: 'ENOENT' }
   const put = (word: string, path: string, text: string | undefined): object => {
     if (text === undefined) return none
@@ -1256,7 +1261,7 @@ test('the message says how full, when it runs out and when it resets', () => {
 })
 
 /** One session at 93% of the 5 hours, unless told otherwise, and what it told. */
-async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, usage, env, conf, view }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; usage?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
+async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, usage, env, conf, files, view }: { files?: Files; kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; usage?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
   const said: { text: string; timeoutMs?: number }[] = []
   // `isFirst` says no where another session wrote between the read and the write.
   on('store.get', (_, e) => {
@@ -1272,7 +1277,7 @@ async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst =
   on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: focus(), version: 1 } }) as never)
   on('ui.toast', (_, e) => (said.push(e as never), { value: undefined }) as never)
   on('ui.panes', () => ({ value: [] }) as never)
-  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(usage && { usage }), ...(env && { env }), ...(conf && { conf }) })
+  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(usage && { usage }), ...(env && { env }), ...(conf && { conf }), ...(files && { files }) })
   await $.session.start({ ...start, surface })
   await clock.settle()
   const ui = (await $.ui.mount(band(surface, view))) as never as Ui & Point & { unmount: () => Promise<void> }
@@ -1509,7 +1514,7 @@ type Mounted = { unmount: () => Promise<void> }
 /** So low that only the bars fit above, and the status bar keeps all its other words. */
 const LOW = { maxRows: 1 }
 /** A terminal with the status bar below, one session of `warned`, and what is left of the status bar's text. */
-async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; usage?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
+async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; usage?: () => string; env?: Record<string, string>; conf?: string; files?: Files; view?: Record<string, unknown> } = {}) {
   const drawn: (string | null)[] = []
   const word: { now?: string } = {}
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
@@ -1520,7 +1525,7 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
     if (name === 'STATUSLINE_ABOVE') word.now = value
     return { value: {} } as never
   })
-  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.usage && { usage: more.usage }), ...(more.env && { env: more.env }), ...(more.conf && { conf: more.conf }), ...(more.view && { view: more.view }) })
+  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.usage && { usage: more.usage }), ...(more.env && { env: more.env }), ...(more.conf && { conf: more.conf }), ...(more.files && { files: more.files }), ...(more.view && { view: more.view }) })
   const props = { isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
   const draw = async (said = text): Promise<Mounted> => (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...props, text: said } } as never)) as never as Mounted
   const line = await draw()
@@ -1925,9 +1930,10 @@ test('every part goes to its side, whatever line the status bar has it on', () =
     expect([lead, left, right].map(some => some.map(({ kind }) => kind))).toEqual([
       ['model', 'effort', 'fast'],
       ['place', 'lines', 'repo', 'repo', 'repo', 'other', 'status', 'update'],
-      ['promo', 'limit'],
+      ['tokens', 'time', 'time', 'time', 'cost', 'rate', 'promo', 'limit'],
     ])
   }
+  expect(sorted(words.join('  '), [], false).right.map(({ kind }) => kind)).toEqual(['promo', 'limit'])
   expect(plain(sideBySide(sorted(`${MODEL}  ${EFFORT}`).lead))).toBe('◆ Opus  eff:xhigh')
 })
 
@@ -1942,9 +1948,13 @@ test('when room gets short the folder does first, then the least needed goes', (
     if (words !== rows.at(-1)) rows.push(words)
   }
   expect(rows).toEqual([
-    'C:\\my\\project on ↱ main|+99 -2|≡ stash:1',
-    'project on ↱ main|+99 -2|≡ stash:1',
-    'project on ↱ main|+99 -2',
+    'C:\\my\\project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr',
+    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr',
+    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74',
+    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|$98.74',
+    'project on ↱ main|+99 -2|≡ stash:1|$98.74',
+    'project on ↱ main|+99 -2|$98.74',
+    'project on ↱ main|$98.74',
     'project on ↱ main',
   ])
   // A promotion that no card tells stays longer than most: here is all there is of it.
@@ -1974,13 +1984,14 @@ test('when room gets short the folder does first, then the least needed goes', (
   ])
 })
 
-test('the folder\'s name stands out of its path', () => {
+test('the folder\'s name stands out of its path, and what the chat has used is no alarm', () => {
   const styles = (line: string): object[] => wordsRow(sorted(line).left, sorted(line).right, 1000).filter(one => one.text.trim() !== '')
   expect(styles(PLACE)).toEqual([{ text: 'C:\\my\\', dim: true }, { text: 'project', color: 'cyan' }, { text: ' on ↱ main', color: 'magenta' }])
   // A folder without a path, the root, and one with the branch in the same words.
   expect(styles(`${E}[36mproject${E}[0m${E}[35m on ↱ main`)[0]).toEqual({ text: 'project', color: 'cyan' })
   expect([styles(`${E}[36m/`), styles(`${E}[36m/a/b/`)]).toEqual([[{ text: '/', color: 'cyan' }], [{ text: '/a/', dim: true }, { text: 'b/', color: 'cyan' }]])
   expect(plain(styles('~/a/b on ↱ fix/c') as { text: string }[])).toBe('~/a/b on ↱ fix/c')
+  for (const line of [TOKENS, TIME, `${E}[1;31m$98.74${E}[0m`, `${E}[31m$1.20/hr`]) expect(styles(line)).toEqual([{ text: plain(styled(line)), dim: true }])
   // A limit keeps its colours.
   expect((styles(OPUS) as { color?: string }[]).some(({ color }) => color !== undefined)).toBe(true)
 })
@@ -1988,8 +1999,8 @@ test('the folder\'s name stands out of its path', () => {
 test('the words are known with other icons, and with none', () => {
   const kinds = (line: string): string[] => Object.values(sorted(line)).flatMap(some => some.map(({ kind }) => kind))
   expect(['⏱ 1h2m', '1h2m', '7m', '0m'].map(one => chatIn(`◆ Opus  ${one}`).time)).toEqual(['1h2m', '1h2m', '7m', '0m'])
-  expect(kinds('◆ Opus 5.6  ↱ ~/my/project on ⑂ main  ⇄ +9 -2  ⏱ 1h2m')).toEqual(['model', 'place', 'lines'])
-  expect(kinds('Opus 5.6  ~/my/project on main  +9 -2  1h2m')).toEqual(['model', 'place', 'lines'])
+  expect(kinds('◆ Opus 5.6  ↱ ~/my/project on ⑂ main  ⇄ +9 -2  ⏱ 1h2m')).toEqual(['model', 'place', 'lines', 'time'])
+  expect(kinds('Opus 5.6  ~/my/project on main  +9 -2  1h2m')).toEqual(['model', 'place', 'lines', 'time'])
   expect(['Haiku 5.5', 'Claude Fable 5.2', 'Mythos', '● Claude: major outage', 'Claude: major outage', 'Opuses'].map(one => kinds(one)[0])).toEqual(['model', 'model', 'model', 'status', 'status', 'other'])
 })
 
@@ -2024,7 +2035,7 @@ async function wordsAbove(ui: unknown): Promise<string[]> {
 }
 
 test('all the words stand above where there is room, and are in one place only', async ($, on) => {
-  const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''))
+  const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'show_chat_above=false\n' })
   // The badge too: here it is told by the words above, or by nothing.
   expect([await left(), word.now]).toEqual(['', 'me-1 usage_5h usage_7d usage_promo'])
   const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s|│|[Bash 2]']
@@ -2476,19 +2487,16 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     const both = changed(changed(simple, {}, 'dracula'), { show_stash: true })
     expect([conf, lookOf(both), themeOf(both), isSet(both, 'show_stash'), both.split('# >>>').length]).toEqual([conf, 'own', 'dracula', true, 2])
     expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true' })
-    // By hand after the block, and it still has the last word.
-    expect(themeOf(changed(`${both}colour_theme=matrix\n`, { show_stash: false }))).toBe('dracula')
+    // By hand after the block, and it has the last word.
+    expect(themeOf(changed(`${both}colour_theme=matrix\n`, { show_stash: false }))).toBe('matrix')
   }
   expect(lookOf('')).toBe('own')
   expect(themeOf(changed('', {}, 'nope'))).toBe('default')
-  // Nothing in a line can get out of its quotes, or lose them.
-  const odd = changed(`line1='a $(b) "c"'\nline2="x"\n`, { show_cost: true })
-  expect(blockIn(odd)).toBe(`line1='a $(b) "c" cost'\n`)
   expect(valueIn("show_cost='false' # no\n", 'show_cost')).toBe('false')
 })
 
 /** The panel's settings, with files that can be looked at. */
-async function tabbed($: Engine, on: On, conf: string | null, { surface = 'terminal', env, fails, version = '2.31.1\n', usage }: { surface?: string; env?: Record<string, string>; fails?: string; version?: string; usage?: string } = {}) {
+async function tabbed($: Engine, on: On, conf: string | null, { surface = 'terminal', env, fails, version = '2.31.1\n', usage }: { surface?: string; env?: Record<string, string>; fails?: RegExp; version?: string; usage?: string } = {}) {
   const at = env?.CLAUDE_CONFIG_DIR ?? '/home/me/.claude'
   const files: Files = { all: new Map([...(conf === null ? [] : [[`${at}/statusline.conf`, conf] as const]), ...(version === '' ? [] : [[`${at}/.statusline-version`, version] as const]), ...(usage === undefined ? [] : [[`${at}/.statusline-usage-cache`, usage] as const])]), said: [], ...(fails && { fails }) }
   const was = { open: false }
@@ -2513,11 +2521,11 @@ async function tabbed($: Engine, on: On, conf: string | null, { surface = 'termi
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|● Claude's work|● Tool counts|● Time|● Cost|● Cost per hour|○ Last answer")
+  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|● Claude's work|● Tool counts|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
-  expect(files.said).toEqual([`copy ${at}/statusline.conf.before-settings`, `write ${at}/statusline.conf.me-1.new`, `rename ${at}/statusline.conf`])
+  expect(files.said).toEqual([`write ${at}/statusline.conf.me-1.new`, `write ${at}/statusline.conf.before-settings`, `rename ${at}/statusline.conf`])
   expect(files.all.size).toBe(3)
   await press('show_stash')
   expect([valueIn(now()!, 'line2'), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual(['dir branch dirty stash', MINE])
@@ -2562,21 +2570,22 @@ test('the bars and the panel follow at once', async ($, on) => {
 })
 
 for (const [why, conf, fails, said] of [
-  ['the copy is refused', MINE, 'fs.copy', /Not saved: .*not allowed/],
-  ['the file can\'t be read', MINE, 'fs.read', /Not saved: .*not allowed/],
-  ['it may not be written', MINE, 'fs.write', /Not saved: .*not allowed/],
+  ['the copy is refused', MINE, /write .*before-settings$/, /Not saved: .*not allowed/],
+  ['the file can\'t be read', MINE, /fs\.read/, /Not saved: .*not allowed/],
+  ['nothing may be written', MINE, /fs\.write/, /Not saved: .*not allowed/],
+  ['it may not be written', MINE, /fs\.rename|write .*statusline\.conf$/, /Not saved: .*not allowed/],
   ['it has signs that would get lost', `${MINE}# \ufffd\n`, undefined, /Not saved: .*get lost/],
 ] as const) {
   test(`where ${why}, the settings stay as they are, and it says so`, async ($, on) => {
-    const { ui, press, now } = await tabbed($, on, conf, { ...(fails && { fails }) })
+    const { ui, files, press, now } = await tabbed($, on, conf, { ...(fails && { fails }) })
     await press('show_cost')
-    expect([now(), said.test(await wordsIn(ui)), await ui.find({ key: 'undo' })]).toEqual([conf, true, undefined])
+    expect([now(), said.test(await wordsIn(ui)), await ui.find({ key: 'undo' }), [...files.all.keys()].some(name => /\.new$/.test(name))]).toEqual([conf, true, undefined, false])
     await ui.unmount()
   })
 }
 
 test('a file that can\'t be replaced, as a link can\'t, is written over', async ($, on) => {
-  const { ui, files, press, now, at } = await tabbed($, on, MINE, { fails: 'fs.rename' })
+  const { ui, files, press, now, at } = await tabbed($, on, MINE, { fails: /fs\.rename/ })
   await press('show_cost')
   expect([isSet(now()!, 'show_cost'), now()!.startsWith(MINE), files.said.at(-1)]).toEqual([false, true, `remove ${at}/statusline.conf.me-1.new`])
   await ui.unmount()
@@ -2586,7 +2595,7 @@ test('without the status bar there are only the switches that change something',
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
   expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Claude's work|● Tool counts|● Cost", undefined])
   await press('show_tool_counts')
-  expect([now()!.includes('show_tool_counts=false\n'), files.said.some(one => one.startsWith('copy'))]).toEqual([true, false])
+  expect([now()!.includes('show_tool_counts=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()
 })
 
@@ -2622,7 +2631,7 @@ for (const [why, has, isThere] of [['where the bar is', ['statusline-command.sh'
 }
 
 test('what is switched off goes from the words above before the status bar knows', async ($, on) => {
-  const files = `show_effort=false\nshow_lines_changed=false\nshow_stash=false\nshow_tool_counts=false\n`
+  const files = `show_effort=false\nshow_lines_changed=false\nshow_stash=false\nshow_tool_counts=false\nshow_duration=false\nshow_cost=false\n`
   const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: files })
   await left()
   expect(await wordsAbove(ui)).toEqual(['◆ Opus', 'C:\\my\\project on ↱ main', '⠸ Bash git log 3s'])
@@ -2655,9 +2664,133 @@ test('a bar that is switched off does not come back as words, and what comes bac
 
 test('it says when a part shows later', async ($, on) => {
   const { ui, press } = await tabbed($, on, MINE)
-  for (const [key, isLater] of [['show_stash', true], ['show_stash', false], ['show_usage_5h', false], ['show_usage_5h', false]] as const) {
+  for (const [key, isLater] of [['show_stash', true], ['show_stash', false], ['show_usage_5h', false], ['show_usage_5h', false], ['show_directory', true]] as const) {
     await press(key)
-    expect([key, /Saved\./.test(await wordsIn(ui)), /within a minute/.test(await wordsIn(ui))]).toEqual([key, true, isLater])
+    expect([key, /Saved\./.test(await wordsIn(ui)), /take a minute/.test(await wordsIn(ui))]).toEqual([key, true, isLater])
   }
   await ui.unmount()
 })
+
+test('what the chat has used stands on the right, in the panel, or nowhere', async ($, on) => {
+  const files: Files = { all: new Map([['/home/me/.claude/statusline.conf', 'show_cost_rate=true\nshow_tokens=true\n'], ['/home/me/.claude/.statusline-version', '2.31.1\n']]), said: [] }
+  const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { files })
+  await left()
+  const inPanel = async (): Promise<string> => {
+    const one = (await $.ui.mount(pane('terminal'))) as never as Panel
+    const words = await wordsIn(one)
+    await one.unmount()
+    return /This chat so far.*/.exec(words)?.[0] ?? ''
+  }
+  const press = async (key: string): Promise<string> => {
+    const one = (await $.ui.mount(pane('terminal'))) as never as Panel
+    await one.press({ key: 'tab-settings' })
+    await left()
+    await one.press({ key })
+    await left()
+    await one.press({ key: 'tab-usage' })
+    await one.unmount()
+    return (await wordsAbove(ui)).find(row => row.includes('↱ main'))!.replace(/ {2,}/g, '|')
+  }
+  const where = 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1'
+  expect(await press('show_duration')).toBe(`${where}|263k in 555 out|$98.74|$1.20/hr`)
+  expect(/Open for/.test(await inPanel())).toBe(false)
+  expect(await press('show_tokens')).toBe(`${where}|$98.74|$1.20/hr`)
+  expect(await press('show_chat_above')).toBe(where)
+  expect(await inPanel()).toBe('This chat so far|$98.74|Cost per hour, breaks too|$1.20|At API prices. It is not your bill.')
+  expect(await press('show_chat_above')).toBe(`${where}|$98.74|$1.20/hr`)
+  expect(await press('show_cost')).toBe(`${where}|$1.20/hr`)
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('a block that is not whole takes nothing of the person\'s with it', () => {
+  const block = changed('', { show_cost: false })
+  const half = `# mine\n${block.split('\n').slice(0, 2).join('\n')}\n\n# my notes\nif [ "$HOSTNAME" = work ]; then\n  show_branch=false\nfi\n`
+  const odd = `# mine\n${block.replace('show_cost=false\n', 'show_cost=false\n# a note\n')}`
+  const long = `# mine\n${block.replace('show_cost=false\n', 'line1="model effort \\\n  dir branch"\n')}`
+  for (const conf of [half, odd, long]) {
+    let is = conf
+    for (const [key, to] of [['show_context_bar', false], ['show_usage_5h', false], ['show_context_bar', true]] as const) {
+      is = changed(is, { [key]: to })
+      expect([key, is.startsWith(conf), isSet(is, key)]).toEqual([key, true, to])
+    }
+    expect(withBlock(is, '')).toBe(conf)
+  }
+  // After a backslash the next line would belong to that one.
+  for (const end of ['\\', '\\\n', '\\\r\n']) expect(/\\\r?\n\r?\n# >>>/.test(changed(`colour_theme=nord${end}`, { show_cost: false }))).toBe(true)
+})
+
+test('text that does nothing where it stands is not put where it does', () => {
+  for (const conf of ['if a; then\n  line1="model $(touch x) dir"\nfi\n', ': \'\nline1="model `touch x`"\n\'\n', `line1=model'$(touch x)'\n`, 'line1="model \\\n  dir"\n', 'line1="model dir"\nline1+=" effort"\n', 'if a; then\n  line1="model dir"\nfi\n']) {
+    let why = ''
+    try {
+      changed(conf, { show_cost_rate: true })
+    } catch (error) {
+      why = String(error)
+    }
+    expect([conf, /line1 in statusline\.conf is written in a way/.test(why)]).toEqual([conf, true])
+    // What needs no place is still picked.
+    expect(blockIn(changed(conf, { show_usage_5h: false }))).toBe('show_usage_5h=false\n')
+  }
+})
+
+test('what bash may read otherwise is said in so many words', () => {
+  const read = (conf: string): boolean => isSet(conf, 'show_cost')
+  // Read as bash does.
+  expect(['export show_cost=false', 'show_stash=false show_cost=false', 'use_icons=false; show_cost=false', '# x; show_cost=false', 'show_cost=true # show_cost=false', 'show_cost="false"'].map(read)).toEqual([false, false, false, true, true, false])
+  for (const conf of ['export show_cost=false\n', 'show_stash=false show_cost=false\n', 'if a; then\n  show_cost=false\nfi\n', 'if a; then\nshow_cost=false\nfi\n', 'x() {\nshow_cost=false\n}\n']) {
+    for (const to of [true, false]) expect([conf, blockIn(changed(changed(conf, { show_cost: !to }), { show_cost: to }))]).toEqual([conf, `show_cost=${to}\n`])
+  }
+  // The older name only counts with one of these two.
+  expect([['yes', true], ['false', false], ['true', true]].map(([word, is]) => isSet(`show_usage_weekly=${word}\n`, 'show_usage_7d') === is)).toEqual([true, true, true])
+  expect(blockIn(changed('show_usage_weekly=yes\n', { show_usage_7d: false }))).toBe('show_usage_7d=false\n')
+  // Names that every object has.
+  for (const name of ['constructor', 'toString']) expect([isSet(`layout=${name}\n`, 'show_cost'), themeOf(`colour_theme=${name}\n`)]).toEqual([true, 'default'])
+  // It means every part only where it stands alone.
+  const all = changed('line1=""\nline2="__ALL__"\n', { show_activity: false })
+  expect(blockIn(changed(all, { show_activity: true }))).toBe('line1="activity"\n')
+  expect(isSet('line1="__ALL__ activity"\n', 'show_cost')).toBe(false)
+})
+
+test('undo leaves alone what another chat picked after it', async ($, on) => {
+  const { ui, files, press, now, at } = await tabbed($, on, MINE)
+  await press('show_cost')
+  files.all.set(`${at}/statusline.conf`, changed(now()!, { show_dirty_count: false }))
+  await press('undo')
+  expect([isSet(now()!, 'show_cost'), isSet(now()!, 'show_dirty_count'), /Not saved: another chat/.test(await wordsIn(ui)), await ui.find({ key: 'undo' })]).toEqual([false, false, true, undefined])
+  await ui.unmount()
+})
+
+test('two chats at the same moment both get what they picked, and the copy is the old one', async ($, on) => {
+  const { ui, files, press, now, at } = await tabbed($, on, MINE)
+  files.before = call => {
+    if (!call.endsWith('.before-settings')) return
+    files.before = undefined!
+    files.all.set(`${at}/statusline.conf`, changed(MINE, { show_dirty_count: false }))
+  }
+  await press('show_cost')
+  expect([isSet(now()!, 'show_cost'), isSet(now()!, 'show_dirty_count'), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([false, false, MINE])
+  await ui.unmount()
+})
+
+test('counts are only what stands at the end of a part, under the names that are used here', () => {
+  const lines: [string, Record<string, number>, string][] = [
+    ['[mcp__playwright__browser_click 2 · Bash 1 · mcp__other__browser_click 3]', { browser_click: 5, Bash: 1 }, ''],
+    ['→ Read main.ts  [Bash 22 · Edit 9]  │  ⚒ research 12s', { Bash: 22, Edit: 9 }, '→ Read main.ts  │  ⚒ research 12s'],
+    ['⠸ Bash test[case 1]  │  [Bash 2]', { Bash: 2 }, '⠸ Bash test[case 1]'],
+    ['⚒ [PR 82] review the diff 12s', {}, '⚒ [PR 82] review the diff 12s'],
+    ['⚒ look at [PR 82]', {}, '⚒ look at [PR 82]'],
+    [`${E}[36m→${E}[2m Read main.ts  [Bash 22]${E}[0m`, { Bash: 22 }, `${E}[36m→${E}[2m Read main.ts${E}[0m`],
+  ]
+  for (const [line, counts, rest] of lines) expect([line, countsIn(line), uncounted(line)]).toEqual([line, counts, rest])
+})
+
+for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Bash 22 · Edit 9]', ['→ Read main.ts']]] as const) {
+  test(`counts that are switched off show nowhere, also before Claude does something: ${last}`, async ($, on) => {
+    const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}\n${E}[2m${last}${E}[0m`, { conf: 'show_tool_counts=false\n' })
+    await left()
+    expect([await left(), (await wordsAbove(ui)).slice(2)]).toEqual(['', [...rest]])
+    await line.unmount()
+    await ui.unmount()
+  })
+}

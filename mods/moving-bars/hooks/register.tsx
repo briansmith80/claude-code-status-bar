@@ -46,7 +46,7 @@ const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } 
 
 /** Which side of the panel shows, and what became of the last change in its settings. */
 const tab = atom({ plugin: 'status-bar-moving-bars', key: 'tab' } as const, 'usage')
-const saved = atom({ plugin: 'status-bar-moving-bars', key: 'saved' } as const, null, { shape: 'saved-1' })
+const saved = atom({ plugin: 'status-bar-moving-bars', key: 'saved' } as const, null, { shape: 'saved-2' })
 
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
 const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-3' })
@@ -99,11 +99,11 @@ async function readDress($: EngineInterface): Promise<Dress> {
 /** One change after the other, each on the file as it is by then. */
 let saving: Promise<void> = Promise.resolve()
 const COPY = '.before-settings'
-/** The words have to be written by the status bar first. */
-const savedOf = (conf: string, picks: Picks): string => (SETTINGS.some(({ key, where }) => where === 'words' && picks[key] === true && !isSet(conf, key)) ? 'Saved. What you switched on shows within a minute.' : 'Saved.')
+/** The words have to be written by the status bar first, and most of them can go before that. */
+const savedOf = (conf: string, picks: Picks): string => (SETTINGS.some(({ key, where, token, like }) => token !== undefined && where !== 'work' && picks[key] !== undefined && picks[key] !== isSet(conf, key) && (picks[key] || like === undefined)) ? 'Saved. It can take a minute to show.' : 'Saved.')
 function save($: EngineInterface, by: (conf: string) => string, text: string): void {
   saving = saving.then(async () => {
-    const done = await saveNow($, by, text).catch((error: unknown): Saved => ({ text: cut(`Not saved: ${error instanceof Error ? error.message : String(error)}`), isAlarm: true, undo: null }))
+    const done = await saveNow($, by, text).catch((error: unknown): Saved => ({ text: cut(`Not saved: ${error instanceof Error ? error.message : String(error)}`), isAlarm: true, undo: null, made: '' }))
     dress = undefined
     await update($, saved, () => done)
   }).catch(() => undefined)
@@ -111,22 +111,37 @@ function save($: EngineInterface, by: (conf: string) => string, text: string): v
 async function saveNow($: EngineInterface, by: (conf: string) => string, text: string): Promise<Saved> {
   const [at, id] = await Promise.all([folder($), $.session.id()])
   const path = `${at}/statusline.conf`
+  const next = `${path}.${id.slice(0, 8)}.new`
   // One that can't be read is not one that isn't there.
-  const isThere = await $.fs.exists(path)
-  const was = isThere ? await $.fs.read(path) : ''
-  if (was.includes('\ufffd')) throw new Error('statusline.conf has signs in it that would get lost.')
-  const to = by(was)
-  if (to !== was) {
-    if (isThere && blockIn(was) === '') await $.fs.copy(path, `${path}${COPY}`)
-    // The status bar may read it at any moment, so it changes in one step, or at least it changes: a link can't be replaced.
-    const next = `${path}.${id.slice(0, 8)}.new`
-    await $.fs.write(next, to)
-    await $.fs.rename(next, path).catch(async () => {
-      await $.fs.write(path, to)
-      await $.fs.remove(next).catch(() => undefined)
-    })
+  const look = async (): Promise<string | null> => ((await $.fs.exists(path)) ? await $.fs.read(path) : null)
+  try {
+    for (let times = 1; ; times += 1) {
+      const is = await look()
+      const was = is ?? ''
+      if (was.includes('\ufffd')) throw new Error('statusline.conf has signs in it that would get lost.')
+      const to = by(was)
+      const done = { text, isAlarm: false, undo: blockIn(was), made: blockIn(to) }
+      if (to === was) return done
+      await $.fs.write(next, to)
+      if (was !== '' && blockIn(was) === '') await $.fs.write(`${path}${COPY}`, was)
+      // Another chat may have changed it meanwhile. Then once more, with what it says now.
+      if (times < 3 && (await look()) !== is) continue
+      // The status bar may read it at any moment, so it changes in one step, or at least it changes: a link can't be replaced.
+      await $.fs.rename(next, path).catch(async () => {
+        await $.fs.write(path, to)
+        await $.fs.remove(next).catch(() => undefined)
+      })
+      return done
+    }
+  } catch (error) {
+    await $.fs.remove(next).catch(() => undefined)
+    throw error
   }
-  return { text, isAlarm: false, undo: blockIn(was) }
+}
+/** Only its own change: what another chat picked after it stays. */
+function undone(conf: string, last: Saved): string {
+  if (last === null || last.undo === null || blockIn(conf) !== last.made) throw new Error('another chat has changed the settings since.')
+  return withBlock(conf, last.undo)
 }
 
 // ---- The context ----
@@ -649,7 +664,7 @@ export const register: Register = on => {
     const hasBusy = (isLive || written !== '') && e.props.maxRows >= (hasWords ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
-      raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy ? (['busy'] as const) : [])]
+      raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy || (written === '' && words !== null && words.busy !== '') ? (['busy'] as const) : [])]
       inCard = promo
       wasRunning = isRunning(promo, now)
       // Drawn again too when there is a card for the promotion now, or none any more.
@@ -691,7 +706,7 @@ export const register: Register = on => {
     const { Box, Client, Link, Text } = $.ui.resolve(e)
     // Told by the card of a limit.
     const isTold = hasCard && isRunning(promo, now) && known.some(kind => kind !== 'context')
-    const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...hidden, ...(isTold ? (['promo'] as const) : [])], promo?.label), goneIn(conf)) : { lead: [], left: [], right: [] }
+    const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...hidden, ...(isTold ? (['promo'] as const) : [])], promo?.label), goneIn(conf), isSet(conf, 'show_chat_above')) : { lead: [], left: [], right: [] }
     const beside = leadFor(lead, told, wide)
     const taken = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
     if (e.surface === 'terminal') leadWide = taken
@@ -845,7 +860,7 @@ export const register: Register = on => {
               turns: {
                 pick: picks => save($, is => changed(is, picks), savedOf(conf, picks)),
                 theme: name => save($, is => changed(is, {}, name), 'Saved.'),
-                undo: () => save($, is => withBlock(is, said?.undo ?? ''), 'Undone.'),
+                undo: () => save($, is => undone(is, said), 'Undone.'),
                 back: () => save($, is => withBlock(is, ''), 'Your old settings are back.'),
               },
             })

@@ -34,7 +34,7 @@ export type Filling = { parts: Part[]; usd: number | null }
 /** Where the panel's button stands: at rest, asking if you are sure, at work, or with something to say about the last time. */
 export type Compacting = null | 'sure' | 'runs' | { text: string; isAlarm: boolean }
 /** What the settings tab says of the last change, and what stood in the file's block before it, or null where there is nothing to undo. */
-export type Saved = { text: string; isAlarm: boolean; undo: string | null } | null
+export type Saved = { text: string; isAlarm: boolean; undo: string | null; made: string } | null
 /** `still` keeps the bars and stops the shine and the pulse. */
 export type Mode = 'moving' | 'still' | 'off'
 

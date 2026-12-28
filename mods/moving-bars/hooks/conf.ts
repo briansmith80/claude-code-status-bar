@@ -7,8 +7,9 @@
 
 import type { Gauge } from '../types'
 import { THEME_NAMES } from './theme'
+import { likeOf } from './words'
 
-type Where = 'bar' | 'words' | 'work' | 'panel'
+type Where = 'bar' | 'words' | 'work' | 'chat'
 /** One switch. `token` is the status bar's word for its place in a line, and `like` how that part is written there. */
 export type Setting = { key: string; name: string; where: Where; isUsual: boolean; token?: string; like?: RegExp; kind?: Gauge['kind'] }
 
@@ -18,32 +19,42 @@ export const SETTINGS: readonly Setting[] = [
   one('bar', 'show_usage_5h', '5-hour limit', true, { kind: 'five_hour' }),
   one('bar', 'show_usage_7d', 'Weekly limit', true, { kind: 'seven_day' }),
   one('bar', 'usage_scoped', 'Model weekly', true, { kind: 'model_week' }),
-  one('words', 'show_model', 'Model', true, { token: 'model' }),
-  one('words', 'show_effort', 'Effort', true, { token: 'effort', like: /^eff:/ }),
+  one('words', 'show_model', 'Model', true, { token: 'model', like: likeOf('model') }),
+  one('words', 'show_effort', 'Effort', true, { token: 'effort', like: likeOf('effort') }),
   one('words', 'show_directory', 'Folder', true, { token: 'dir' }),
   one('words', 'show_branch', 'Git branch', true, { token: 'branch' }),
-  one('words', 'show_lines_changed', 'Lines changed', true, { token: 'lines_changed', like: /^\S* ?\+\d+ -\d+$/ }),
+  one('words', 'show_lines_changed', 'Lines changed', true, { token: 'lines_changed', like: likeOf('lines') }),
   one('words', 'show_dirty_count', 'Changed files', true, { token: 'dirty', like: /\d dirty$/ }),
   one('words', 'show_ahead_behind', 'Push and pull', true, { token: 'ahead_behind', like: /^[↓↑]\d+( ↑\d+)?$/ }),
   one('words', 'show_stash', 'Stashes', true, { token: 'stash', like: /stash:\d/ }),
-  one('words', 'show_pr', 'Pull request', true, { token: 'pr' }),
+  one('words', 'show_pr', 'Pull request', true, { token: 'pr', like: /^PR #\d/ }),
   one('work', 'show_activity', "Claude's work", true, { token: 'activity' }),
   one('work', 'show_tool_counts', 'Tool counts', true),
-  one('panel', 'show_duration', 'Time', true, { token: 'duration' }),
-  one('panel', 'show_cost', 'Cost', true, { token: 'cost' }),
-  one('panel', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate' }),
-  one('panel', 'show_tokens', 'Last answer', false, { token: 'tokens' }),
+  one('chat', 'show_tokens', 'Tokens', false, { token: 'tokens', like: likeOf('tokens') }),
+  one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time') }),
+  one('chat', 'show_cost', 'Cost', true, { token: 'cost', like: likeOf('cost') }),
+  one('chat', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate', like: likeOf('rate') }),
+  one('chat', 'show_chat_above', 'Also next to the folder', true),
 ]
 
 // ---- What it says ----
 
-const last = (text: string, key: string): string | undefined => [...text.matchAll(new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*("[^"\\n]*"|'[^'\\n]*'|[^\\s#;]*)`, 'gm'))].at(-1)?.[1]
+/** The last line that sets a key counts. What follows a `#` or a quote is no setting. */
+const last = (text: string, key: string): string | undefined => [...text.matchAll(new RegExp(`^(?:[^#\\n"']*[; \\t])?${key}=("[^"\\n]*"|'[^'\\n]*'|[^\\s#;]*)`, 'gm'))].at(-1)?.[1]
 const bare = (value: string): string => value.replace(/^["']|["']$/g, '')
-/** What a key is set to, where the last line wins. */
+/** What a key is set to. */
 export function valueIn(text: string, key: string): string | undefined {
   const value = last(text, key)
   return value === undefined ? undefined : bare(value)
 }
+
+/** Nothing in it for bash to work out, so its words can stand in another line without doing something there. */
+const PLAIN = `"[^"'\`$\\\\\\n]*"|'[^"'\`$\\\\\\n]*'|[\\w.-]*`
+const isPlain = (value: string): boolean => new RegExp(`^(?:${PLAIN})$`).test(value)
+/** Every line that names the key only sets it, and does nothing else. */
+const isListed = (text: string, key: string): boolean => (text.match(new RegExp(`^[^#\\n]*\\b${key}\\b.*$`, 'gm')) ?? []).every(line => new RegExp(`^${key}=(?:${PLAIN})(?:[ \\t]+#.*|[ \\t]*)$`).test(line))
+/** Whether what is read here is sure to be what bash makes of it: a person may have written an `if`, or text that only looks like a setting. */
+const isSure = (text: string, key: string): boolean => !/^[^#\n]*(?:\b(?:if|case|for|while|until)\b|<<|\(\)|\\\r?$)/m.test(text) && isListed(text, key)
 
 /** `__ALL__` is every part but the line of what Claude is doing. */
 const PRESETS: Record<string, readonly [string, string, string]> = {
@@ -51,21 +62,24 @@ const PRESETS: Record<string, readonly [string, string, string]> = {
   stacked: ['dir branch model context usage_5h usage_7d usage_promo claude_status cost', 'lines_changed dirty ahead_behind stash pr duration worktree update', 'activity'],
   classic: ['__ALL__', 'activity', ''],
 }
-/** Its three lines, as they are written, quotes and all. */
-function linesIn(text: string): string[] {
-  const preset = PRESETS[valueIn(text, 'layout') ?? ''] ?? PRESETS.classic!
-  return preset.map((usual, i) => last(text, `line${i + 1}`) ?? `"${usual}"`)
+function presetIn(text: string): readonly [string, string, string] {
+  const name = valueIn(text, 'layout') ?? ''
+  return Object.hasOwn(PRESETS, name) ? PRESETS[name]! : PRESETS.classic!
 }
+/** Its three lines, as they are written, quotes and all. */
+const linesIn = (text: string): string[] => presetIn(text).map((usual, i) => last(text, `line${i + 1}`) ?? `"${usual}"`)
 const wordsIn = (line: string): string[] => bare(line).split(/\s+/).filter(word => word !== '')
 /** Other words in the quotes that a line had. */
 function written(line: string, words: readonly string[]): string {
   const quote = line.startsWith("'") ? "'" : '"'
   return `${quote}${words.join(' ')}${quote}`
 }
-const has = (line: string, token: string): boolean => wordsIn(line).some(word => word === token || (word === '__ALL__' && token !== 'activity'))
+/** It only means that when it stands alone. */
+const isAll = (line: string): boolean => wordsIn(line).join(' ') === '__ALL__'
+const has = (line: string, token: string): boolean => wordsIn(line).includes(token) || (isAll(line) && token !== 'activity')
 
 /** The status bar still takes an older name for the weekly limit, over the new one. */
-const keyIn = (text: string, key: string): string => (key === 'show_usage_7d' && valueIn(text, 'show_usage_weekly') !== undefined ? 'show_usage_weekly' : key)
+const keyIn = (text: string, key: string): string => (key === 'show_usage_7d' && /^(true|false)$/.test(valueIn(text, 'show_usage_weekly') ?? '') ? 'show_usage_weekly' : key)
 /** A part shows when it is switched on and stands in one of the lines. */
 export const isOn = (text: string, { key, isUsual, token }: Setting): boolean => (valueIn(text, keyIn(text, key)) ?? String(isUsual)) === 'true' && (token === undefined || linesIn(text).some(line => has(line, token)))
 const settingOf = (key: string): Setting => SETTINGS.find(some => some.key === key)!
@@ -78,10 +92,10 @@ export const goneIn = (text: string): RegExp[] => SETTINGS.flatMap(some => (some
 // ---- What is picked ----
 
 export type Look = 'simple' | 'full' | 'own'
-/** What a clean row needs. The parts that only the panel tells are left as they are. */
+/** What a clean row needs. What the chat has used is then told in the panel alone, as much of it as before. */
 const SIMPLE: readonly string[] = ['show_context_bar', 'show_usage_5h', 'show_usage_7d', 'usage_scoped', 'show_model', 'show_directory', 'show_branch', 'show_activity']
 export type Picks = Readonly<Record<string, boolean>>
-export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where }) => look === 'full' || where !== 'panel').map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
+export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token }) => look === 'full' || where !== 'chat' || token === undefined).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
 export function lookOf(text: string): Look {
   const isLike = (look: 'simple' | 'full'): boolean => Object.entries(picksOf(look)).every(([key, is]) => isSet(text, key) === is)
   return isLike('simple') ? 'simple' : isLike('full') ? 'full' : 'own'
@@ -95,15 +109,16 @@ export const themeOf = (text: string): string => {
 
 const FROM = '# >>> Picked in the settings tab of the moving bars. It wins over the lines above.'
 const TO = '# <<< Without these lines everything is as it was.'
-const BLOCK = new RegExp(`(?:^|\\n)${FROM.replaceAll('.', '\\.')}\\r?\\n([\\s\\S]*?)${TO.replaceAll('.', '\\.')}(?:\\r?\\n|$)`)
-/** What stands in it, or nothing. */
+const BLOCK = new RegExp(`(?:^|\\n)${FROM.replaceAll('.', '\\.')}\\r?\\n((?:\\w+=[^\\n]*\\n)*)${TO.replaceAll('.', '\\.')}(?:\\r?\\n|$)`)
+/** What stands in it, or nothing. Anything else in there is a person's, and then it is none of ours. */
 export const blockIn = (text: string): string => BLOCK.exec(text)?.[1] ?? ''
 /** The file with other lines in it, or without it. */
 export function withBlock(text: string, lines: string): string {
   let own = text
   while (BLOCK.test(own)) own = own.replace(BLOCK, found => (found.startsWith('\n') ? '\n' : ''))
   if (lines === '') return own
-  return `${own}${own === '' || own.endsWith('\n') ? '' : '\n'}${FROM}\n${lines}${TO}\n`
+  // After a backslash the next line belongs to that one.
+  return `${own}${own === '' || own.endsWith('\n') ? '' : '\n'}${/\\\r?\n?$/.test(own) ? '\n' : ''}${FROM}\n${lines}${TO}\n`
 }
 
 /** A part that stands in no line can't show, so it gets a place in the one where it usually is. */
@@ -111,10 +126,11 @@ function placed(text: string, token: string): [key: string, line: string] | null
   const lines = linesIn(text)
   if (lines.some(line => has(line, token))) return null
   const isWork = token === 'activity'
-  const usual = isWork ? (PRESETS[valueIn(text, 'layout') ?? ''] ?? PRESETS.classic!).indexOf('activity') : PRESETS['three-line']!.findIndex(line => has(line, token))
+  const usual = isWork ? presetIn(text).indexOf('activity') : PRESETS['three-line']!.findIndex(line => has(line, token))
   const isFit = (line: string | undefined): boolean => line !== undefined && wordsIn(line).some(word => word !== 'activity')
-  const at = isWork || isFit(lines[usual]) ? usual : Math.max(0, lines.findIndex(isFit))
+  const at = isWork ? (isAll(lines[usual]!) ? lines.findIndex(line => !isAll(line)) : usual) : isFit(lines[usual]) ? usual : Math.max(0, lines.findIndex(isFit))
   const line = lines[at]!
+  if (!isPlain(line) || !isListed(text, `line${at + 1}`)) throw new Error(`line${at + 1} in statusline.conf is written in a way that this tab can't change.`)
   const words = wordsIn(line)
   // The line of what Claude is doing is the last on its line.
   const end = words.at(-1) === 'activity' ? words.length - 1 : words.length
@@ -124,7 +140,8 @@ function placed(text: string, token: string): [key: string, line: string] | null
 /** The file with these switched on or off, or with another theme. */
 export function changed(text: string, picks: Picks, theme?: string): string {
   const own = withBlock(text, '')
-  const kept = new Map([...blockIn(text).matchAll(/^(\w+)=(.*?)\r?$/gm)].map(([, key, value]) => [key!, value!]))
+  // What a person wrote below the block has the last word already.
+  const kept = new Map([...blockIn(text).matchAll(/^(\w+)=/gm)].map(([, key]) => [key!, last(blockIn(text), key!) ?? ''] as const).filter(([key, value]) => valueIn(text, key) === bare(value)))
   const now = (): string => withBlock(own, [...kept].map(([key, value]) => `${key}=${value}\n`).join(''))
   for (const [name, is] of Object.entries(picks)) {
     const [key, one] = [keyIn(own, name), settingOf(name)]
@@ -138,14 +155,14 @@ export function changed(text: string, picks: Picks, theme?: string): string {
     // The place it got here goes again, and it is only switched off if that is not enough.
     linesIn(own).forEach((line, i) => {
       const mine = kept.get(`line${i + 1}`)
-      if (token !== undefined && mine !== undefined && !has(line, token)) kept.set(`line${i + 1}`, written(mine, wordsIn(mine).filter(word => word !== token)))
+      if (token !== undefined && mine !== undefined && isPlain(mine) && !has(line, token)) kept.set(`line${i + 1}`, written(mine, wordsIn(mine).filter(word => word !== token)))
     })
     kept.delete(key)
-    if (isOn(now(), one)) kept.set(key, 'false')
+    if (isOn(now(), one) || !isSure(own, key)) kept.set(key, 'false')
   }
   if (theme !== undefined && THEME_NAMES.includes(theme)) kept.set('colour_theme', theme)
-  // What the lines above say too is not said again.
+  // What the lines above are sure to say too is not said again.
   const usual = (key: string): string | undefined => valueIn(own, key) ?? (key === 'colour_theme' ? 'default' : /^line[123]$/.test(key) ? bare(linesIn(own)[Number(key[4]) - 1]!) : SETTINGS.some(some => some.key === key) ? String(settingOf(key).isUsual) : undefined)
-  for (const [key, value] of kept) if (bare(value) === usual(key)) kept.delete(key)
+  for (const [key, value] of kept) if (bare(value) === usual(key) && isSure(own, key)) kept.delete(key)
   return now()
 }

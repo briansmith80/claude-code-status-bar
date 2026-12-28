@@ -20,7 +20,7 @@ const HEADS = [
   ['bar', 'Bars'],
   ['words', 'Beside and under them'],
   ['work', 'What Claude is doing'],
-  ['panel', 'In this panel'],
+  ['chat', 'What this chat used'],
 ] as const
 
 export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Select'>, { conf, hasBlock, hasWords, isTerminal, isPlain, modelName, saved, columns, turns }: Shown): RenderElement {
@@ -49,7 +49,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
         {rows.map(row => (
           <Box>
             {row.map(one => (
-              <Box width={Math.min(SWITCH_WIDE, Math.floor(width / each))}>{switchOf(one)}</Box>
+              <Box width={row.length === 1 ? width : Math.min(SWITCH_WIDE, Math.floor(width / each))}>{switchOf(one)}</Box>
             ))}
           </Box>
         ))}

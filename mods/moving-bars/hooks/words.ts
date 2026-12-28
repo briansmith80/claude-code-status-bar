@@ -1,7 +1,7 @@
 // The status bar's own words in the row under the moving bars: where you are on
-// the left, a limit without a bar on the right. In a narrow window the folder
-// gets short first, then the least needed goes, one at a time. What the chat has
-// used is told in the panel.
+// the left, what the chat has used and a limit without a bar on the right. In a
+// narrow window the folder gets short first, then the least needed goes, one at a
+// time. What the chat has used is told in the panel too.
 
 import { cutTo } from './cells'
 import { GAP } from './view'
@@ -31,8 +31,10 @@ const LIKE: readonly (readonly [Kind, RegExp])[] = [
   ['time', /^(\S ?)?(\d+h)?\d+m$/],
   ['update', /^(↑ |update )/],
 ]
-const ON_THE_RIGHT: readonly Kind[] = ['limit', 'promo']
-const IN_PANEL: readonly Kind[] = ['tokens', 'time', 'cost', 'rate']
+/** How one kind is written there. */
+export const likeOf = (kind: Kind): RegExp => LIKE.find(([one]) => one === kind)![1]
+const OF_CHAT: readonly Kind[] = ['tokens', 'time', 'cost', 'rate']
+const ON_THE_RIGHT: readonly Kind[] = ['limit', 'promo', ...OF_CHAT]
 const BESIDE_BARS: readonly Kind[] = ['model', 'effort', 'fast']
 
 const plain = (runs: readonly Styled[]): string => runs.map(({ text }) => text).join('')
@@ -54,14 +56,14 @@ function partsIn(line: string): Part[] {
     })
 }
 
-/** `lead` can stand beside the bars, the rest under them. What the panel tells is in none of them, nor what is like one of `gone`. */
-export function sorted(text: string, gone: readonly RegExp[] = []): { lead: Part[]; left: Part[]; right: Part[] } {
+/** `lead` can stand beside the bars, the rest under them. What is like one of `gone` is in none of them, nor what the chat has used without `hasChat`. */
+export function sorted(text: string, gone: readonly RegExp[] = [], hasChat = true): { lead: Part[]; left: Part[]; right: Part[] } {
   const all = text
     .split('\n')
     .flatMap(partsIn)
-    .filter(({ runs }) => !gone.some(like => like.test(plain(runs))))
+    .filter(({ kind, runs }) => (hasChat || !OF_CHAT.includes(kind)) && !gone.some(like => like.test(plain(runs))))
   const of = (kinds: readonly Kind[]): Part[] => all.filter(({ kind }) => kinds.includes(kind))
-  return { lead: of(BESIDE_BARS), left: all.filter(({ kind }) => ![BESIDE_BARS, ON_THE_RIGHT, IN_PANEL].some(some => some.includes(kind))), right: of(ON_THE_RIGHT) }
+  return { lead: of(BESIDE_BARS), left: all.filter(({ kind }) => !BESIDE_BARS.includes(kind) && !ON_THE_RIGHT.includes(kind)), right: of(ON_THE_RIGHT) }
 }
 
 /** What the status bar says of the chat, as it writes it. Each is null where it says nothing. */
@@ -100,8 +102,9 @@ const numberOnly: Shorter = part => {
   return { ...part, runs: [{ text: name, dim: true }, { ...part.runs.findLast(({ text }) => /\d%/.test(text))!, text: percent }] }
 }
 
-/** Where the folder lies is the same all day: so it is grey, and the folder's own name is not. */
+/** What the chat has used is no alarm, and where the folder lies is the same all day: so they are grey, and the folder's own name is not. */
 function calmed(part: Part): Part {
+  if (OF_CHAT.includes(part.kind)) return { ...part, runs: [{ text: plain(part.runs), dim: true }] }
   if (part.kind !== 'place') return part
   const [path] = splitPlace(part)
   const name = path.search(/[^\\/]+[\\/]*$/)
@@ -110,7 +113,7 @@ function calmed(part: Part): Part {
 }
 
 /** What happens when room is short, one after the other: a part gets shorter, or goes. The first of these is missed the least. */
-const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['limit', numberOnly], ['fast'], ['effort'], ['repo'], ['lines'], ['place', cutName], ['other'], ['promo'], ['model'], ['place'], ['limit']]
+const STEPS: readonly (readonly [Kind, Shorter?])[] = [['place', nameOnly], ['update'], ['rate'], ['time'], ['tokens'], ['limit', numberOnly], ['fast'], ['effort'], ['repo'], ['lines'], ['cost'], ['place', cutName], ['other'], ['promo'], ['model'], ['place'], ['limit']]
 
 /** One row of so many columns, the right part at its end. */
 export function wordsRow(left: readonly Part[], right: readonly Part[], columns: number): Styled[] {

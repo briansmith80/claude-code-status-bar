@@ -102,10 +102,15 @@ export function refused(busy: Busy, id: string, at: number): Busy {
 }
 /** Unless Claude says or does something after it. */
 export const wentOn = (busy: Busy): Busy => (busy.turn?.until === null && busy.turn.isCut ? { ...busy, turn: { ...busy.turn, isCut: false } } : busy)
-/** What the status bar counted before anything was heard here: `[Bash 22 · Edit 9]`. */
+/** The parts of the status bar's own line about it. Its counts are the end of one: `[Bash 22 · Edit 9]`, or `→ Read main.ts  [Bash 22 · Edit 9]`. */
+const COUNTS = /(^|^→ .*  )\[([^[\]]+ \d+)\]$/
+const partsOf = (line: string): { part: string; plain: string }[] => line.split('  │  ').map(part => ({ part, plain: part.replace(/\x1b\[[0-9;]*m/g, '') }))
+/** What the status bar counted, also before anything was heard here. */
 export function countsIn(line: string): Record<string, number> {
-  const list = /\[([^\]]+ \d+)\]/.exec(line.replace(/\x1b\[[0-9;]*m/g, ''))?.[1] ?? ''
-  return Object.fromEntries([...list.matchAll(/([^·\s][^·]*?) (\d+)(?= ·|$)/g)].map(([, name, times]) => [name!, Number(times)]))
+  const list = partsOf(line).flatMap(({ plain }) => COUNTS.exec(plain)?.[2] ?? [])[0] ?? ''
+  const counts: Record<string, number> = {}
+  for (const [, tool, times] of list.matchAll(/([^·\s][^·]*?) (\d+)(?= ·|$)/g)) counts[nameOf(tool!)] = (counts[nameOf(tool!)] ?? 0) + Number(times)
+  return counts
 }
 
 /** It counts since the chat began, so where it knows of more, it is right. */
@@ -114,7 +119,7 @@ export function recounted(busy: Busy, counts: Record<string, number>): Busy {
   return more.length === 0 ? busy : { ...busy, counts: { ...busy.counts, ...Object.fromEntries(more) } }
 }
 /** That line without its counts. */
-export const uncounted = (line: string): string => line.split('  │  ').filter(part => !/^\[.* \d+\]$/.test(part.replace(/\x1b\[[0-9;]*m/g, ''))).join('  │  ')
+export const uncounted = (line: string): string => partsOf(line).flatMap(({ part, plain }) => (!COUNTS.test(plain) ? [part] : COUNTS.exec(plain)![1] === '' ? [] : [part.replace(/  (?:\x1b\[[0-9;]*m)*\[[^[\]]+ \d+\](?=(?:\x1b\[[0-9;]*m)*$)/, '')])).join('  │  ')
 
 /** `4s`, `2m5s`, `1h3m`. */
 export function lasted(ms: number): string {

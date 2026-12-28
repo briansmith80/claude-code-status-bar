@@ -212,13 +212,13 @@ seed_promo() {
   local n=0 key usual token got
   while read -r key usual token; do
     n=$((n + 1))
-    # The one that only the mod reads.
-    [ "$key" = "show_tool_counts" ] && { ! grep -q "^${key}=" "$STATUSLINE_SCRIPT" || return 1; continue; }
+    # Those that only the mod reads.
+    case "$key" in show_tool_counts|show_chat_above) ! grep -q "^${key}=" "$STATUSLINE_SCRIPT" || return 1; continue ;; esac
     got="$(sed -n "s/^${key}=\([a-z]*\).*/\1/p" "$STATUSLINE_SCRIPT" | head -1)"
     [ "$got" = "$usual" ] || { echo "$key: bash [$got] mod [$usual]"; return 1; }
     [ -z "$token" ] || [ "$token" = "activity" ] || grep -q "add_seg .* \"${token}\"" "$STATUSLINE_SCRIPT" || { echo "$key: no part is called $token"; return 1; }
   done < <(sed -n "s/^  one('[a-z]*', '\([a-z_0-9]*\)', ['\"].*['\"], \(true\|false\).*/\1 \2 &/p" "$MOD/hooks/conf.ts" | sed "s/^\([^ ]* [^ ]*\) .*token: '\([a-z_]*\)'.*/\1 \2/; t; s/^\([^ ]* [^ ]*\) .*/\1/")
-  [ "$n" -ge 19 ]
+  [ "$n" -ge 20 ]
 }
 
 @test "settings tab: the lines of each layout are the bar's" {
@@ -232,11 +232,11 @@ seed_promo() {
   done
 }
 
-@test "settings tab: the key that only the mod reads changes nothing in the bar" {
+@test "settings tab: the keys that only the mod reads change nothing in the bar" {
   local one two json='{"cwd":"/tmp","display_name":"Opus","used_percentage":12}'
   one="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   mkdir -p "$TEST_HOME/.claude"
-  echo 'show_tool_counts=false' >> "$TEST_HOME/.claude/statusline.conf"
+  printf 'show_tool_counts=false\nshow_chat_above=false\n' >> "$TEST_HOME/.claude/statusline.conf"
   two="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   [ -n "$one" ] && [ "$one" = "$two" ]
 }
