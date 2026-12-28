@@ -1419,12 +1419,26 @@ test('where rows are short the status bar stays as it is, as a changed one would
 
 test('bars that went come back below, also when that could not be written at first', async ($, on) => {
   let isBroken = false
-  const { ui, line, left, leftUnder } = await below($, on, FIVE, { isBroken: () => isBroken })
+  const { ui, clock, line, left, leftUnder } = await below($, on, FIVE, { isBroken: () => isBroken })
   expect(await left()).toBe('')
   await ui.unmount()
   isBroken = true
-  expect(await leftUnder({ isCollapsed: true })).toBe('')
+  const away = (await $.ui.mount(band('terminal', { isCollapsed: true }))) as never as Mounted
+  expect(await left()).toBe('')
+  // Refused while something is still drawn. Nothing is drawn again after that, so it has to come by itself.
+  await clock.advance(500)
   isBroken = false
+  await clock.advance(60)
+  expect(await left()).toBe(FIVE)
+  await away.unmount()
+  // And if it takes too long, the next drawing sees to it.
+  expect(await leftUnder({})).toBe('')
+  isBroken = true
+  expect(await leftUnder({ isCollapsed: true })).toBe('')
+  await clock.advance(5000)
+  isBroken = false
+  await clock.advance(5000)
+  expect(await left()).toBe('')
   expect(await leftUnder({ isCollapsed: true })).toBe(FIVE)
   await line.unmount()
 })

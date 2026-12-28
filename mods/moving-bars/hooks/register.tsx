@@ -228,15 +228,17 @@ const PARTS: Record<Gauge['kind'], string> = { context: 'context', five_hour: 'u
 let standing: Gauge['kind'][] = []
 /** What was written of it, or undefined when that is unsure. */
 let written: string | undefined
-/** A drawing may not write, so it is written right after. */
+const AGAIN_MS = 50
+/** A drawing may not write, so it is done right after. The drawing may still be at it then and the write refused, so it is tried again, for two seconds. */
+function soon($: EngineInterface, write: () => Promise<unknown>, giveUp: () => void, wait = 0, left = 40): void {
+  $.clock.after(wait, () => void write().catch(() => (left > 0 ? soon($, write, giveUp, AGAIN_MS, left - 1) : giveUp())))
+}
 function standAbove($: EngineInterface, kinds: Gauge['kind'][]): void {
   standing = kinds
   if (kinds.join() === written) return
   written = kinds.join()
-  $.clock.after(0, () => {
-    void update($, above, () => standing).catch(() => (written = undefined))
-    void tellBelow($).catch(() => undefined)
-  })
+  soon($, () => update($, above, () => standing), () => (written = undefined))
+  soon($, () => tellBelow($), () => undefined)
 }
 /** The status bar's script still writes all its parts, so that they are there at once when these bars go. But it needn't make room for them. */
 async function tellBelow($: EngineInterface): Promise<void> {
