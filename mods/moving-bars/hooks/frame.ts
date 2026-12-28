@@ -6,6 +6,7 @@ import type { Promo } from '../types'
 import { joined, runsOf } from './cells'
 import type { Run } from './cells'
 import { bonusOf, isRunning } from './promo'
+import type { Look } from './theme'
 import { fitting, GOOD, hex, mix, rgb } from './view'
 import type { Fit, Place, Rgb, Scene } from './view'
 
@@ -38,6 +39,20 @@ function glow(cell: number, all: number, lap: number): number {
   }
   // In steps, so that neighbours can be drawn as one.
   return Math.round(Math.max(from(head), from(head + all / 2)) * 12) / 12
+}
+
+/** What the border round all the rows takes: a line and a blank on each side, and a row above and below. */
+export const BORDER = { sides: 2 * SIDE, rows: 2 }
+/** The rows above and below, and what stands at the sides. A promotion is told in the upper one, which is green then. */
+export function borderOf(columns: number, look: Look, promo: Promo | null, now: number, isPlain: boolean): { top: Run[]; bottom: Run; side: Run } {
+  const isOn = isRunning(promo, now)
+  const paint = (text: string): Run => ({ text, ...(isPlain || !isOn ? { dim: true } : { color: hex(mix(rgb(look.theme.ok), GREY, DULL)) }) })
+  const label = isOn ? ([bonusOf(promo, now)!, promo.label].map(one => ` ${one} `).find(one => one.length + 4 <= columns) ?? '') : ''
+  return {
+    top: [paint('╭─'), ...(label === '' ? [] : [{ text: label, bold: true, ...(!isPlain && { color: look.theme.ok }) }]), paint(`${'─'.repeat(Math.max(0, columns - 3 - label.length))}╮`)],
+    bottom: paint(`╰${'─'.repeat(Math.max(0, columns - 2))}╯`),
+    side: paint('│'),
+  }
 }
 
 /** The three rows. `lap` is how far round the lights are and `lit` how bright, both from 0 to 1. */

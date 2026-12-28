@@ -6,7 +6,7 @@ import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, refused, resumed, started, stopped, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
-import { FRAME_HIGH, placed } from './frame'
+import { BORDER, borderOf, FRAME_HIGH, placed } from './frame'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
@@ -29,6 +29,8 @@ import type { Part as Word } from './words'
 
 const limits = atom({ plugin: 'status-bar-moving-bars', key: 'limits' } as const, [], { shape: 'limits-1' })
 const context = atom({ plugin: 'status-bar-moving-bars', key: 'context' } as const, null, { shape: 'context-1' })
+/** A test: one border round all the rows, in place of the frame round the limits. */
+const hasBorder = atom({ plugin: 'status-bar-moving-bars', key: 'hasBorder' } as const, false)
 const demoFrom = atom({ plugin: 'status-bar-moving-bars', key: 'demoFrom' } as const, 0)
 const mode = atom({ plugin: 'status-bar-moving-bars', key: 'mode' } as const, null)
 /** Goes up once a minute while a panel shows a still bar, so that its countdown is right, and when a promotion started or ended. */
@@ -254,6 +256,8 @@ let inCard: Promo | null = null
 /** Which of the status bar's own words stand above, and how many columns those left of the bars take. */
 let raisedAbove: Above[] = []
 let leadWide = 0
+/** And how many the border takes on the left. */
+let borderWide = 0
 /** Whether this mod hears the tools itself. */
 let hasHeard = false
 /** The words to stand above, and as they were written down last, or undefined when that is unsure. */
@@ -529,6 +533,11 @@ export const register: Register = on => {
       const became = await togglePanel($)
       return { text: became === 'open' ? 'Panel opened. /bars panel closes it.' : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
+    if (word === 'border') {
+      const isOn = !(await read($, hasBorder))
+      await update($, hasBorder, () => isOn)
+      return { text: isOn ? 'Border on. /bars border takes it away.' : 'Border off. /bars border brings it back.', isTextDisplayOnly: true }
+    }
     if (word !== 'demo') {
       const now = await modeNow($)
       return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, panel or demo.'}`, isTextDisplayOnly: true }
@@ -563,7 +572,9 @@ export const register: Register = on => {
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
     const told = readAll(gauges, now)
-    const known = fitting(told, e.props.bodyColumns).bars.map(({ bar }) => bar.kind)
+    const wantsBorder = isThere && isApart && e.viewport?.isFullscreen !== false && (await read($, hasBorder)) && fitting(told, e.props.bodyColumns - BORDER.sides).bars.length === fitting(told, e.props.bodyColumns).bars.length
+    const all = e.props.bodyColumns - (wantsBorder ? BORDER.sides : 0)
+    const known = fitting(told, all).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, a gap, and the frame last.
@@ -571,8 +582,9 @@ export const register: Register = on => {
     const isLive = doing !== null && hasActivity
     const hasBusy = (isLive || (words !== null && words.busy !== '')) && e.props.maxRows >= (hasWords ? 3 : 2)
     const rows = (hasWords ? 1 : 0) + (hasBusy ? 1 : 0)
+    const isBoxed = wantsBorder && known.length > 0 && e.props.maxRows >= 1 + rows + BORDER.rows
     // The frame's own top row is gap enough.
-    const canFrame = isApart && e.props.maxRows >= FRAME_HIGH + rows && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
+    const canFrame = !isBoxed && isApart && e.props.maxRows >= FRAME_HIGH + rows && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
       raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy ? (['busy'] as const) : [])]
@@ -615,13 +627,15 @@ export const register: Register = on => {
     // The classic layout writes over its last lines, so there they hold still.
     const isStill = e.props.isCollapsed || (!isDemo && (picked === 'still' || (e.surface === 'terminal' && e.viewport?.isFullscreen === false)))
     const { Box, Client, Link, Text } = $.ui.resolve(e)
-    const all = e.props.bodyColumns
     // Told by the frame, or by the card of a limit.
-    const isTold = (hasCard || placed(told, all, undefined, canFrame).isFramed) && isRunning(promo, now) && known.some(kind => kind !== 'context')
+    const isTold = (hasCard || isBoxed || placed(told, all, undefined, canFrame).isFramed) && isRunning(promo, now) && known.some(kind => kind !== 'context')
     const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...(isTold ? (['promo'] as const) : [])], promo?.label)) : { lead: [], left: [], right: [] }
     const beside = leadFor(lead, told, all, canFrame)
     const wide = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
-    if (e.surface === 'terminal') leadWide = wide
+    if (e.surface === 'terminal') {
+      leadWide = wide
+      borderWide = isBoxed ? BORDER.sides / 2 : 0
+    }
     const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, all)
     const columns = all - wide
     const { isFramed } = placed(told, columns, undefined, canFrame)
@@ -639,8 +653,8 @@ export const register: Register = on => {
       </Text>
     )
 
-    return (
-      <Box mono flexDirection="column" width="100%" {...(isApart && !isFramed && { marginTop: 1 })}>
+    const body = (
+      <Box mono flexDirection="column" width={isBoxed ? all : '100%'} {...(isApart && !isFramed && !isBoxed && { marginTop: 1 })}>
         <Box width="100%" height={height}>
           {wide > 0 && (
             <Box width={wide} flexShrink={0} marginTop={(height - 1) / 2}>
@@ -662,6 +676,22 @@ export const register: Register = on => {
           ) : (
             <Box height={1}>{written(styled(words!.busy))}</Box>
           ))}
+      </Box>
+    )
+    if (!isBoxed) return body
+
+    const { top, bottom, side } = borderOf(e.props.bodyColumns, look, promo, now, isPlain)
+    const high = 1 + (under.length > 0 ? 1 : 0) + (hasBusy ? 1 : 0)
+    const edge = <Box width={1} flexShrink={0} flexDirection="column">{Array.from({ length: high }, () => written([side]))}</Box>
+    return (
+      <Box flexDirection="column" width="100%">
+        <Box height={1}>{written(top)}</Box>
+        <Box gap={1}>
+          {edge}
+          {body}
+          {edge}
+        </Box>
+        <Box height={1}>{written([bottom])}</Box>
       </Box>
     )
   })
@@ -698,14 +728,14 @@ export const register: Register = on => {
         void warn($).catch(() => undefined)
       }
       const became = isClick ? await togglePanel($) : (await isPanelOpen($)) ? 'open' : 'closed'
-      await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, left: card.left + (e.surface === 'terminal' ? leadWide : 0), surface: e.surface }))
+      await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, left: card.left + (e.surface === 'terminal' ? leadWide + borderWide : 0), surface: e.surface }))
       // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.
       if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
     }
     if (e.element === 'activity') {
       const { card } = e.data as { card: Card | null }
       const isOpen = await isPanelOpen($)
-      await update($, pointed, () => (card === null || isOpen ? null : { ...card, surface: e.surface }))
+      await update($, pointed, () => (card === null || isOpen ? null : { ...card, left: card.left + borderWide, surface: e.surface }))
     }
     return next(e)
   })
