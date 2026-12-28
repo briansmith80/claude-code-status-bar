@@ -1,6 +1,6 @@
 // What moves, and until when. Told the time, so that it can be tested without one.
 
-import type { Card, Gauge } from '../types'
+import type { Card, Gauge, Promo } from '../types'
 import { wordsOf } from './card'
 import { rowOf } from './cells'
 import type { Run } from './cells'
@@ -13,7 +13,7 @@ import { fitting } from './view'
 import type { Bar } from './view'
 
 /** `isSmooth` where parts of a cell can be drawn, `isPlain` where there are no colours. */
-export type Props = { gauges: Gauge[]; demoFrom: number; isWorking: boolean; columns: number; look: Look; isSmooth: boolean; isPlain: boolean; isStill: boolean }
+export type Props = { gauges: Gauge[]; promo: Promo | null; demoFrom: number; isWorking: boolean; columns: number; look: Look; isSmooth: boolean; isPlain: boolean; isStill: boolean }
 export type Drawn = { runs: Run[]; boxes: Smooth[] }
 
 /** About sixteen a second. Fewer, or fewer colours, made no difference to the load that could be measured. */
@@ -67,7 +67,7 @@ function pointedAt(life: Life, columns: number, now: number): { bar: Gauge; left
 }
 export function cardAt(life: Life, columns: number, now: number): Card | null {
   const on = pointedAt(life, columns, now)
-  return on && { ...wordsOf(on.bar, now), left: on.left, columns }
+  return on && { ...wordsOf(on.bar, now, life.props.promo), left: on.left, columns }
 }
 
 /** Moves everything on to now. Says what there is to draw, and whether anything still moves. */

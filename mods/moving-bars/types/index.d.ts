@@ -6,8 +6,12 @@ export type Limit = { kind: 'five_hour' | 'seven_day'; used: number; resetAt: nu
  */
 export type Context = { kind: 'context'; tokens: number | null; window: number; compactAt: number | null }
 export type Gauge = Context | Limit
-/** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. */
-export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; left: number; columns: number }
+/** A usage promotion: what the status bar calls it (`2x`), and from when to when it runs, in milliseconds. */
+export type Promo = { label: string; from: number; to: number }
+/** What can stand above the message box in place of the status bar. The promotion does so in the card of a limit. */
+export type Above = Gauge['kind'] | 'promo'
+/** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `bonus` is the promotion's line. */
+export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; bonus: string | null; left: number; columns: number }
 /** What the panel tells beside the bars: what the context is filled with, by Claude Code's own estimate, and what the chat cost. */
 export type Part = { name: string; tokens: number; color: string }
 export type Filling = { parts: Part[]; usd: number | null }
@@ -18,6 +22,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Gauge['kind'][]> }
+    'status-bar-moving-bars': { limits: Shaped<Limit[]>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]> }
   }
 }

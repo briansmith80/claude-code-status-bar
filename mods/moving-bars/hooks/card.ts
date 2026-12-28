@@ -1,12 +1,13 @@
 // What the card says while the pointer rests on a bar: the numbers the row has
 // no room for, in words. It reckons with the same maths as the bar.
 
-import type { Gauge } from '../types'
+import type { Gauge, Promo } from '../types'
 import { duration, forecast, hasJustBegun, pacingTarget, WINDOW_SECS } from './pacing'
+import { bonusOf } from './promo'
 import { NEAR, readingOf, size } from './reading'
 
 export type Line = { text: string; isAlarm: boolean }
-export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[] }
+export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[]; bonus: string | null }
 
 export const TITLES: Record<Gauge['kind'], string> = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -49,7 +50,8 @@ function linesOf(gauge: Gauge, now: number): Line[] {
   return [line(`Resets in ${duration(reset - secs)}, ${momentOf(gauge.resetAt, now)}`), line(`Even pace now: ${pacingTarget(reset, span, secs)}% (upright line)`), speed]
 }
 
-export function wordsOf(gauge: Gauge, now: number): Words {
+/** A promotion counts for both limits, and says nothing of the context. */
+export function wordsOf(gauge: Gauge, now: number, promo: Promo | null): Words {
   const { percent, isHigh } = readingOf(gauge, now)
-  return { title: TITLES[gauge.kind], percent, isHigh, lines: linesOf(gauge, now) }
+  return { title: TITLES[gauge.kind], percent, isHigh, lines: linesOf(gauge, now), bonus: gauge.kind === 'context' ? null : bonusOf(promo, now) }
 }

@@ -6,7 +6,7 @@ Three moving bars just above Claude Code's message box: how full the conversatio
 - **A shine runs along them** while Claude works.
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
-- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
+- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
 - **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each 5 hours and once for each week, not in every window you have open. If your terminal says which window is in front, it waits until you look.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
@@ -21,8 +21,9 @@ In Claude Code:
 
 In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
 
-It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Hide the moving bars and the others come back. Nothing changes in your `statusline.conf`. Two things to know:
+It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Hide the moving bars and the others come back. Nothing changes in your `statusline.conf`. Three things to know:
 
+- The `2x usage` badge moves to the card of the two limits, and to the panel. In a small window, in the classic layout or with Claude Code's mouse switched off there is no card for it, so there it stays in the status bar.
 - A weekly limit for one model (`wk:Opus`) stays in the status bar, because the moving bars don't have that one.
 - With `use_groups=true` the bars below stay too.
 
@@ -61,6 +62,7 @@ From Claude Code itself, so there is no extra login and nothing is sent anywhere
 ## What it doesn't do
 
 - Some plans have a weekly limit for one model. The status bar shows that one when it runs out first. This one only knows the weekly limit for all models, so there the two can differ.
+- It knows of extra usage from the status bar, so without that installed it can't tell you. `show_usage_promo=false` turns it off in both.
 - `usage_label`, `usage_forecast` and `context_warn_threshold` in `statusline.conf` have no effect here.
 
 ## Try a copy from disk

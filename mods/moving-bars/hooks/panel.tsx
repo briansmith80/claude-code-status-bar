@@ -4,9 +4,10 @@
 
 import type { ElementTable, RenderElement } from 'claude-code'
 
-import type { Compacting, Filling, Gauge } from '../types'
+import type { Compacting, Filling, Gauge, Promo } from '../types'
 import { wordsOf } from './card'
 import { barOf } from './cells'
+import { bonusOf } from './promo'
 import { readingOf, size } from './reading'
 import type { Look } from './theme'
 import { viewOf } from './view'
@@ -21,9 +22,9 @@ const STROKE = 10
 const NAME = 24
 
 export type Presses = { ask: () => void; go: () => void; leave: () => void }
-type Shown = { gauges: readonly Gauge[]; filling: Filling | null; compacting: Compacting; look: Look; isPlain: boolean; now: number; columns: number; isTerminal: boolean; presses: Presses }
+type Shown = { gauges: readonly Gauge[]; promo: Promo | null; filling: Filling | null; compacting: Compacting; look: Look; isPlain: boolean; now: number; columns: number; isTerminal: boolean; presses: Presses }
 
-export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text' | 'Button'>, { gauges, filling, compacting, look, isPlain, now, columns, isTerminal, presses }: Shown): RenderElement {
+export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text' | 'Button'>, { gauges, promo, filling, compacting, look, isPlain, now, columns, isTerminal, presses }: Shown): RenderElement {
   // One blank on each side, off the edge of the chat.
   const width = Math.max(1, Math.min(MOST, columns - 2))
 
@@ -67,8 +68,10 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
     </Box>
   )
 
+  // Once for both limits.
+  const bonus = gauges.some(({ kind }) => kind !== 'context') ? bonusOf(promo, now) : null
   const sections = gauges.map(gauge => {
-    const { title, percent, isHigh, lines } = wordsOf(gauge, now)
+    const { title, percent, isHigh, lines } = wordsOf(gauge, now, null)
     return (
       <Box flexDirection="column">
         <Box width={width} justifyContent="space-between">
@@ -116,6 +119,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
     <Box flexDirection="column" gap={1} paddingX={1}>
       {sections.length === 0 && <Text dimColor>Nothing to show yet. Ask Claude something first.</Text>}
       {sections}
+      {bonus !== null && <Text color="success">{bonus}</Text>}
       {typeof filling?.usd === 'number' && (
         <Box flexDirection="column">
           <Box width={width} justifyContent="space-between">

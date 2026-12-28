@@ -3163,6 +3163,7 @@ fi
 # Bedrock and other pay-per-token sessions have none, so there is nothing to double.
 if [ -n "$promo_label" ] && [ -n "${usage_5h}${usage_7d}" ]; then
   format_reset_label "$promo_end" "countdown" || true
+  mark_above "usage_promo"
   add_seg "${CLR_ADD}${promo_label} usage${REPLY:+ (${REPLY})}${CLR_RESET}" 5 "usage" "usage_promo"
 fi
 

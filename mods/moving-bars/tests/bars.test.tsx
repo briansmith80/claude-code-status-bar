@@ -9,6 +9,7 @@ import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { joined, renewed } from '../hooks/known'
 import { withoutBars } from '../hooks/below'
+import { bonusOf, promoFrom } from '../hooks/promo'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
@@ -16,7 +17,7 @@ import { boxesOf } from '../hooks/smooth'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
-import type { Context, Gauge, Limit } from '../types'
+import type { Context, Gauge, Limit, Promo } from '../types'
 import { CONTEXTS, VECTORS } from './vectors'
 
 const HOUR = 3600e3
@@ -169,7 +170,7 @@ const windows = (now: number, five: number | undefined, week: number | undefined
   ].filter(one => one.percentUsed !== undefined)
 const measure = ($: Engine, rateLimits: object[], changed = ['rateLimits']): Promise<unknown> => $.session.measure({ context: { window: 0 }, rateLimits, changed } as never)
 
-function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true, model = () => 'opus', clock: given }: { conf?: string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object | Promise<object>; clock?: ReturnType<typeof mock.clock>; hasLimits?: () => boolean; model?: () => string } = {}) {
+function engine(on: On, { conf = '', promo = () => '', kept = {}, five = 42, weekHours = 90, env = {}, room = () => ({ window: 0 }), hasLimits = () => true, model = () => 'opus', clock: given }: { conf?: string; promo?: () => string; kept?: Record<string, unknown> | null; five?: number; weekHours?: number; env?: Record<string, string>; room?: (isAsked: boolean) => object | Promise<object>; clock?: ReturnType<typeof mock.clock>; hasLimits?: () => boolean; model?: () => string } = {}) {
   const now = Date.now()
   const clock = given ?? mock.clock(on, { now })
   if (kept !== null) mock.store(on, kept)
@@ -178,7 +179,7 @@ function engine(on: On, { conf = '', kept = {}, five = 42, weekHours = 90, env =
     { kind: 'seven_day', percentUsed: 31.9, resetsAt: new Date(now + weekHours * HOUR).toISOString() },
   ]
   on('env.get', (_, e) => ({ value: ({ HOME: '/home/me', ...env } as Record<string, string>)[(e as unknown as { name: string }).name] }) as never)
-  on('fs.read', () => ({ value: conf }) as never)
+  on('fs.read', (_, e) => ({ value: /promo-cache$/.test((e as unknown as { path: string }).path) ? promo() : conf }) as never)
   on('command.register', () => ({ value: { command: 'bars' } }) as never)
   on('session.usage', async (_, e) => ({ value: { startedAt: 0, context: await room((e as { breakdown?: string }).breakdown === 'summary'), rateLimits: hasLimits() ? rateLimits : [] } }) as never)
   on('session.model', () => ({ value: model() }) as never)
@@ -366,6 +367,7 @@ function run(life: Life, ms: number, from: number, isStill = false): { changes: 
 }
 const props = (five: number, more: Partial<Props> = {}): Props => ({
   gauges: [{ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }],
+  promo: null,
   demoFrom: 0,
   isWorking: false,
   columns: 100,
@@ -801,7 +803,7 @@ test('after a clear the row is back at once', async ($, on) => {
 
 // ---- The card on a bar ----
 
-const linesOf = (gauge: Gauge): string[] => wordsOf(gauge, T).lines.map(({ text: one }) => one)
+const linesOf = (gauge: Gauge): string[] => wordsOf(gauge, T, null).lines.map(({ text: one }) => one)
 const five = (used: number, left = 2 * HOUR): Limit => ({ kind: 'five_hour', used, resetAt: T + left, at: T })
 
 test('the card says in words what the bar shows', () => {
@@ -827,10 +829,41 @@ test('no line of the card is too long for it', () => {
   }
 })
 
+// ---- The usage promotion ----
+
+/** As the status bar's script writes it down, running for so many hours more. */
+const promoLine = (hours: number, label = '2x', from = -24): string => {
+  const now = Math.floor(Date.now() / 1000)
+  return `${now} ${now + from * 3600} ${now + hours * 3600 + 30} ${label}\n`
+}
+
+test('the promotion is what the status bar wrote down, while it runs and is wanted', () => {
+  const kept = `${T / 1000 - 90} ${T / 1000 - 3600} ${T / 1000 + 6 * 86400 + 12 * 3600} 2x`
+  const promo = promoFrom(kept, '')!
+  expect(bonusOf(promo, T)).toBe('2x usage, 6d12h left')
+  expect([bonusOf(promo, promo.from - 1), bonusOf(promo, promo.to), bonusOf(null, T)]).toEqual([null, null, null])
+  expect([bonusOf(promo, promo.from), bonusOf(promo, promo.to - 1)]).toEqual(['2x usage, 6d13h left', '2x usage, <1m left'])
+  // None is running, or it is not the script's line.
+  for (const bad of ['', `${T / 1000}`, `${kept} and quite a lot more`, `${T / 1000} soon later 2x`, `${T / 1000} 1 2 2x`, kept.replace('2x', '\x1b[31m')]) expect(promoFrom(bad, '')).toBe(null)
+  // The last word in statusline.conf counts, and a comment doesn't.
+  expect(promoFrom(kept, 'show_usage_promo=true\nshow_usage_promo="false"')).toBe(null)
+  expect(promoFrom(`${kept}\r\n`, 'show_usage_promo=false\nshow_usage_promo=true\n# show_usage_promo=false')).toEqual(promo)
+})
+
+test('it counts for both limits and not for the context, and fits in the card', () => {
+  const promo: Promo = { label: 'sixteen letters!', from: 0, to: T + 99 * 24 * HOUR }
+  expect(wordsOf(room(60_000), T, promo).bonus).toBe(null)
+  for (const gauge of [five(42), { kind: 'seven_day', used: 10, resetAt: T + 96 * HOUR, at: T } as Limit]) {
+    expect(wordsOf(gauge, T, promo).bonus).toBe('sixteen letters! usage, 99d0h left')
+    expect(wordsOf(gauge, T, promo).bonus!.length <= WORDS_WIDE).toBe(true)
+    expect(wordsOf(gauge, T, null).bonus).toBe(null)
+  }
+})
+
 test('the card belongs to the bar under the pointer, all along the row', () => {
   const gauges: Gauge[] = [room(60_000), five(42), { kind: 'seven_day', used: 31, resetAt: T + 90 * HOUR, at: T }]
   for (const [columns, isSmooth] of [[100, false], [60, false], [200, true]] as const) {
-    const life = begin({ gauges, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
+    const life = begin({ gauges, promo: null, demoFrom: 0, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth, isPlain: false, isStill: false }, T)
     const at = (x: number): string | undefined => ((life.pointer = { x, at: T }), cardAt(life, columns, T)?.title)
     const drawn = isSmooth ? boxesOf(scene(42, 31, columns)).map(({ name, left }) => ({ name, left })) : [...text(scene(42, 31, columns)).matchAll(/ctx |5h |wk /g)].map(one => ({ name: one[0].trim(), left: one.index }))
     const titles: Record<string, string> = { ctx: 'Context', '5h': '5-hour limit', wk: 'Weekly limit' }
@@ -844,7 +877,7 @@ test('the card belongs to the bar under the pointer, all along the row', () => {
 })
 
 test('the name of the bar under the pointer lights up, and no other', () => {
-  const life = begin({ gauges: [room(60_000), five(42)], demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const life = begin({ gauges: [room(60_000), five(42)], promo: null, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   const lit = (): string[] => step(life, 100, true, T).drawn.runs.filter(({ text: one, bold }) => bold === true && /ctx|5h/.test(one)).map(one => one.text.trim())
   expect(lit()).toEqual([])
   life.pointer = { x: 1, at: T }
@@ -854,12 +887,12 @@ test('the name of the bar under the pointer lights up, and no other', () => {
 })
 
 test('a pointer that is gone without a word takes its card with it', () => {
-  const life = begin({ gauges: [five(42)], demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const life = begin({ gauges: [five(42)], promo: null, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   life.pointer = { x: 5, at: T }
   expect(cardAt(life, 100, T + CARD_MS - 1) === null).toBe(false)
   expect(cardAt(life, 100, T + CARD_MS)).toBe(null)
   // In the demo it tells the demo's numbers.
-  const demo = begin({ gauges: [], demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
+  const demo = begin({ gauges: [], promo: null, demoFrom: T, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, T)
   demo.pointer = { x: 1, at: T }
   expect(cardAt(demo, 100, T)!.lines[0]!.text).toBe('38k of 200k tokens used')
   // Nor is there one for a limit that is over.
@@ -918,6 +951,26 @@ test('pointing at a bar floats its card, and moving away takes it back', async (
   }
 })
 
+test('a limit\'s card tells the promotion where there is a row for it', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on, { promo: () => promoLine(156), room: () => ({ tokens: 60_000, window: 200_000 }) })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await (ui as never as Ui).advance(120)
+  const at = async (x: number, more = {}): Promise<string> => {
+    await (ui as never as Point).pointer({ type: 'move', x, y: 0 })
+    return (await cardIn($, beside('terminal', { floatColumns: 40, floatRows: 8, ...more })))!.text
+  }
+  expect(/^Context\|((?!usage).)*$/.test(await at(3))).toBe(true)
+  expect(/^5-hour limit\|.*\|Lasts until[^|]*\|2x usage, 6d12h left$/.test(await at(45))).toBe(true)
+  expect(/^Weekly limit\|.*\|2x usage, 6d12h left$/.test(await at(90))).toBe(true)
+  expect(/2x usage/.test(await at(90, { floatRows: 7 }))).toBe(true)
+  // One row less, and the rest still shows.
+  expect(/^Weekly limit\|31%\|Resets in [^|]*\|Even pace[^|]*\|Lasts until[^|]*$/.test(await at(90, { floatRows: 6 }))).toBe(true)
+  await ui.unmount()
+})
+
 test('with the bars switched off no card stays behind', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   const clock = engine(on)
@@ -947,7 +1000,7 @@ const PARTS = [
 const pane = (surface: string, more: Record<string, unknown> = {}): never =>
   ({ plugin: 'status-bar-moving-bars', component: 'Pane', requestId: 'usage', surface, viewport: { columns: 180, rows: 46, isFullscreen: true }, props: { title: 'Usage', isFocused: false, bodyColumns: 46, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {}, ...more } }) as never
 /** An engine that seats panes, unless the window is too narrow, and counts how often it is asked for the parts. */
-function paned(on: On, { isWide = () => true, compact = async () => ({ messages: [{ role: 'user', text: 'summary' }] }) }: { isWide?: () => boolean; compact?: () => Promise<object> } = {}) {
+function paned(on: On, { isWide = () => true, compact = async () => ({ messages: [{ role: 'user', text: 'summary' }] }), promo = () => '' }: { isWide?: () => boolean; compact?: () => Promise<object>; promo?: () => string } = {}) {
   const was = { open: false, asked: 0, toasts: [] as string[], tokens: 108_000 }
   on('ui.panes', () => ({ value: was.open ? [{ id: 'usage', title: 'Usage', isPlaced: isWide() }] : [] }) as never)
   on('ui.open', () => ((was.open = true), { value: isWide() ? { isPlaced: true } : { isPlaced: false, reason: 'narrow' } }) as never)
@@ -959,7 +1012,7 @@ function paned(on: On, { isWide = () => true, compact = async () => ({ messages:
     if (isAsked) was.asked += 1
     return { tokens: was.tokens, window: 1_000_000, ...(isAsked && { breakdown: { rawMaxTokens: 400_000, autoCompactThreshold: 367_000, categories: PARTS } }) }
   }
-  return { was, clock: engine(on, { room }) }
+  return { was, clock: engine(on, { room, promo }) }
 }
 type Panel = { find: (q: object) => Promise<{ text: string } | null>; findAll: (q: object) => Promise<{ text: string }[]>; press: (q: object) => Promise<void>; unmount: () => Promise<void> }
 const wordsIn = async (ui: Panel): Promise<string> => (await ui.findAll({ type: 'Text' })).map(one => one.text).join('|')
@@ -1019,6 +1072,15 @@ test('the panel tells what fills the context, on every surface', async ($, on) =
   }
   await $.command.run({ command: 'bars', args: 'panel' } as never)
   expect(was.open).toBe(false)
+})
+
+test('the panel tells the promotion once', async ($, on) => {
+  const { clock } = paned(on, { promo: () => promoLine(156) })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = (await $.ui.mount(pane('terminal'))) as never as Panel
+  expect((await wordsIn(ui)).match(/2x usage, 6d12h left/g)?.length).toBe(1)
+  await ui.unmount()
 })
 
 test('no line of the panel is wider than the panel', async ($, on) => {
@@ -1109,7 +1171,7 @@ test('the message says how full, when it runs out and when it resets', () => {
 })
 
 /** One session at 93% of the 5 hours, unless told otherwise, and what it told. */
-async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal' }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop' } = {}) {
+async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, env }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; env?: Record<string, string> } = {}) {
   const said: { text: string; timeoutMs?: number }[] = []
   // `isFirst` says no where another session wrote between the read and the write.
   on('store.get', (_, e) => {
@@ -1125,7 +1187,7 @@ async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst =
   on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: focus(), version: 1 } }) as never)
   on('ui.toast', (_, e) => (said.push(e as never), { value: undefined }) as never)
   on('ui.panes', () => ({ value: [] }) as never)
-  const clock = engine(on, { kept: null, five: used })
+  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(env && { env }) })
   await $.session.start({ ...start, surface })
   await clock.settle()
   const ui = (await $.ui.mount(band(surface))) as never as Ui & Point & { unmount: () => Promise<void> }
@@ -1349,9 +1411,18 @@ test('of the status bar goes what stands above, and nothing else', () => {
   for (const other of ['Opus  ████░░ 40%  $1.20', 'CPU  ██░ 20%', '5h  ██░ 42%  7d  █░░ 20%', '███░ 50%', 'ctx ███░░ 40%  $1.20', 'session 5h ██░ 42% | week █░░ 12%', '█ 40% done  main', 'wk 12%  5hr (2h)', '  indented  text  ']) expect(withoutBars(other, ALL_THREE)).toBe(other)
 })
 
+test('the promotion goes from the status bar by its own label', () => {
+  const badge = `${E}[32m2x usage (6d12h)${E}[0m`
+  expect(withoutBars(`${MODEL}  ${badge}  1m`, ['promo'], '2x')).toBe(`${MODEL}  1m`)
+  expect(withoutBars(`${MODEL}  2x usage`, ['promo'], '2x')).toBe(MODEL)
+  expect(withoutBars(`${MODEL}  1.5x more usage (<1m)`, ['promo'], '1.5x more')).toBe(MODEL)
+  // Another one, no label, not asked for, or other words about usage.
+  for (const [text, kinds, label] of [[badge, ['promo'], '3x'], [badge, ['promo'], undefined], [badge, ALL_THREE, '2x'], ['Monthly usage (3d)  12x usage (3d)  2x usage 40%  2x usage (3d) left  2x usage (a) (b)', ['promo'], '2x']] as const) expect(withoutBars(text, kinds, label)).toBe(text)
+})
+
 type Mounted = { unmount: () => Promise<void> }
 /** A terminal with the status bar below, one session of `warned`, and what is left of the status bar's text. */
-async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean } = {}) {
+async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; env?: Record<string, string> } = {}) {
   const drawn: (string | null)[] = []
   const word: { now?: string } = {}
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
@@ -1362,9 +1433,10 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
     if (name === 'STATUSLINE_ABOVE') word.now = value
     return { value: {} } as never
   })
-  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal' })
+  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.env && { env: more.env }) })
   const props = { text, isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
-  const line = (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props } as never)) as never as Mounted
+  const draw = async (): Promise<Mounted> => (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props } as never)) as never as Mounted
+  const line = await draw()
   const left = async (): Promise<string | null | undefined> => {
     await session.clock.advance(1)
     await session.clock.settle()
@@ -1377,7 +1449,7 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
     await other.unmount()
     return is
   }
-  return { ...session, line, left, leftUnder, word }
+  return { ...session, line, draw, left, leftUnder, word }
 }
 
 test('the status bar leaves out what the terminal shows above, and gets it back when that goes', async ($, on) => {
@@ -1400,6 +1472,116 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
   expect(await left()).toBe(text)
   await back.unmount()
   await line.unmount()
+})
+
+test('the promotion leaves the status bar only where a card can tell it', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const badge = '2x usage (6d12h)'
+  const text = `${MODEL}  ${FIVE}  ${WEEK}  ${badge}`
+  const { ui, line, left, leftUnder, word } = await below($, on, text, { promo: () => promoLine(156) })
+  const both = 'me-1 usage_5h usage_7d'
+  // Nobody knows yet if there is room for a card.
+  expect([await left(), word.now]).toEqual([`${MODEL}  ${badge}`, both])
+  const with_ = async (props: object): Promise<unknown[]> => {
+    const cell = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: 8, ...props }))) as never as Mounted
+    const is = await left()
+    await cell.unmount()
+    return [is, word.now]
+  }
+  const away = [MODEL, `${both} usage_promo`]
+  const stays = [`${MODEL}  ${badge}`, both]
+  expect(await with_({})).toEqual(away)
+  // Too low and too narrow.
+  expect(await with_({ floatRows: 6 })).toEqual(stays)
+  expect(await with_({ floatRows: 7 })).toEqual(away)
+  expect(await with_({ floatColumns: 39 })).toEqual(stays)
+  expect(await with_({})).toEqual(away)
+  // The desktop app has its own room.
+  const other = (await $.ui.mount(beside('desktop', { floatRows: 2 }))) as never as Mounted
+  expect(await left()).toBe(MODEL)
+  await other.unmount()
+  await ui.unmount()
+  // Put away, everything is back, and a survey does the same.
+  expect(await leftUnder({ isCollapsed: true })).toBe(text)
+  expect(await leftUnder({})).toBe(MODEL)
+  expect(await leftUnder({ hasSurvey: true })).toBe(text)
+  await line.unmount()
+})
+
+/** The cell the card hangs from, in a window with room for it. */
+const roomy = beside('terminal', { floatColumns: 40, floatRows: 8 })
+
+for (const [why, promo, env] of [
+  ['that is still to come', promoLine(9, '2x', 1), {}],
+  ['that is over', promoLine(-1), {}],
+  ['without a mouse to point with', promoLine(9), { CLAUDE_CODE_DISABLE_MOUSE: '1' }],
+  ['without a mouse that clicks', promoLine(9), { CLAUDE_CODE_DISABLE_MOUSE_CLICKS: 'true' }],
+] as const) {
+  test(`a promotion ${why} is left to the status bar`, async ($, on) => {
+    on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+    const { ui, line, left, word } = await below($, on, `${FIVE}  2x usage (1h0m)`, { promo: () => promo, env })
+    const cell = (await $.ui.mount(roomy)) as never as Mounted
+    expect([await left(), word.now]).toEqual(['2x usage (1h0m)', 'me-1 usage_5h usage_7d'])
+    await cell.unmount()
+    await line.unmount()
+    await ui.unmount()
+  })
+}
+
+test('a promotion made longer while nothing is drawn above shows in the status bar', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  let promo = promoLine(1)
+  const { ui, clock, line, draw, left } = await below($, on, `${FIVE}  2x usage (1h0m)`, { promo: () => promo })
+  const cell = (await $.ui.mount(roomy)) as never as Mounted
+  expect(await left()).toBe('')
+  // The card goes on with the old end, and would say nothing after it.
+  promo = promoLine(50)
+  await clock.advance(6000)
+  await line.unmount()
+  const again = await draw()
+  expect(await left()).toBe('2x usage (1h0m)')
+  await again.unmount()
+  // The next drawing tells the card.
+  await ui.unmount()
+  const next = (await $.ui.mount(band('terminal'))) as never as Mounted
+  const last = await draw()
+  expect(await left()).toBe('')
+  for (const one of [last, cell, next]) await one.unmount()
+})
+
+test('the cell alone says nothing of the bars, as it may be drawn before them', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on, { promo: () => promoLine(9) })
+  let times = 0
+  on('env.set', () => ((times += 1), { value: {} }) as never)
+  on('session.id', () => ({ value: 'me-1' }) as never)
+  await $.session.start(start)
+  const cell = (await $.ui.mount(roomy)) as never as Mounted
+  await clock.advance(100)
+  expect(times).toBe(0)
+  const ui = (await $.ui.mount(band('terminal'))) as never as Mounted
+  await clock.advance(100)
+  expect(times).toBe(1)
+  for (const one of [ui, cell]) await one.unmount()
+})
+
+test('a badge that could not be given back at once is so at the next drawing of either', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  let isBroken = false
+  const { ui, clock, line, left } = await below($, on, `${FIVE}  2x usage (9h0m)`, { promo: () => promoLine(9), isBroken: () => isBroken })
+  const cell = (await $.ui.mount(roomy)) as never as Mounted
+  expect(await left()).toBe('')
+  await cell.unmount()
+  isBroken = true
+  const low = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: 5 }))) as never as Mounted
+  await clock.advance(5000)
+  expect(await left()).toBe('')
+  await low.unmount()
+  isBroken = false
+  // Only the cell is drawn again, as low as it was.
+  const still = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: 5 }))) as never as Mounted
+  expect(await left()).toBe('2x usage (9h0m)')
+  for (const one of [still, line, ui]) await one.unmount()
 })
 
 test('what the desktop app shows says nothing about the terminal', async ($, on) => {

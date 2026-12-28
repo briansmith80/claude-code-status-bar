@@ -113,6 +113,37 @@ ABOVE="context usage_5h usage_7d"
   [ "$rest" -le 80 ] || { echo "$rest wide: [$after]"; return 1; }
 }
 
+# A promotion called $1 that runs for another 6 and a half days.
+seed_promo() {
+  local now; now=$(date +%s)
+  printf '%s %s %s %s\n' "$now" $((now - 60)) $((now + 561630)) "$1" > "${TEST_HOME}/.claude/.statusline-promo-cache"
+}
+
+@test "the promotion is kept and written the way the mod looks for it" {
+  local bash_re mod_re label
+  bash_re="$(sed -n "s/^PROMO_CACHE_RE='\(.*\)'$/\1/p" "$STATUSLINE_SCRIPT" | tr -d '()?')"
+  mod_re="$(sed -n 's|^const KEPT = /\(.*\)/$|\1|p' "$MOD/hooks/promo.ts" | tr -d '()?')"
+  [ -n "$bash_re" ] && [ "$bash_re" = "$mod_re" ] || { echo "bash [$bash_re] mod [$mod_re]"; return 1; }
+  # `<label> usage (<time left>)`, two blanks from the next part.
+  for label in "2x" "1.5x more"; do
+    seed_promo "$label"
+    run_statusline_env "$(full_json 200000)" "COLUMNS=250"
+    strip_ansi "$output" | awk '{gsub(/  +/, "\n"); print}' | grep -Fxq "${label} usage (6d12h)" || { strip_ansi "$output"; return 1; }
+  done
+}
+
+@test "the promotion leaves its room too when a card tells it" {
+  local before after
+  seed_promo "2x"
+  run_statusline_env "$(full_json 200000)" "COLUMNS=45" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  before="$(strip_ansi "$output")"
+  run_statusline_env "$(full_json 200000)" "COLUMNS=45" "STATUSLINE_ABOVE=me-1 $ABOVE usage_promo"
+  after="$(strip_ansi "$output")"
+  # Still printed, and something else has its place.
+  [[ "$after" == *"2x usage (6d12h)"* ]] || { echo "$after"; return 1; }
+  [ "${#after}" -gt "${#before}" ] || { echo "[$before] [$after]"; return 1; }
+}
+
 @test "the word of another session, or none that is known, changes nothing" {
   local before word
   run_statusline_env "$(full_json 200000)" "COLUMNS=80"; before="$output"

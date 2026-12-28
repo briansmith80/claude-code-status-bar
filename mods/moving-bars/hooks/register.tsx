@@ -1,13 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part } from '../types'
+import type { Above, Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part, Promo } from '../types'
 import { withoutBars } from './below'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
+import { isRunning, promoFrom } from './promo'
 import { NAMES, readingOf } from './reading'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
@@ -27,12 +28,12 @@ const mode = atom({ plugin: 'status-bar-moving-bars', key: 'mode' } as const, nu
 const minute = atom({ plugin: 'status-bar-moving-bars', key: 'minute' } as const, 0)
 
 /** The bar under the pointer, as `bars.tsx` tells it. */
-const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as const, null, { shape: 'card-1' })
+const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as const, null, { shape: 'card-2' })
 /** For the panel, and kept up only while it is open. */
 const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as const, null, { shape: 'filling-1' })
 const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
 
-/** The bars that stand above the terminal's message box, so the status bar below it need not have them too. */
+/** What stands above the terminal's message box, so the status bar below it need not have it too. */
 const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-1' })
 
 /** What `/bars` takes, and what it says then. */
@@ -42,22 +43,22 @@ const SAYS: Record<string, readonly [Mode, string]> = {
   off: ['off', 'Moving bars off. /bars on brings them back.'],
 }
 
-// ---- The status bar's look ----
+// ---- What the settings say ----
 
 /** statusline.conf is read again at most this often, so an edit shows without a restart. */
 const CONF_MS = 5000
-type Dress = { look: Look; isPlain: boolean }
+type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean }
 let dress: { at: number; is: Promise<Dress> } | undefined
 /** Two drawings at once wait for the same read. */
 function dressNow($: EngineInterface, now: number): Promise<Dress> {
-  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false })) }
+  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true })) }
   return dress.is
 }
 async function readDress($: EngineInterface): Promise<Dress> {
-  const [home, profile, config, noColor] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR'), $.env.get('NO_COLOR')])
-  if (noColor) return { look: { theme: THEMES.mono!, gradient: 'false' }, isPlain: true }
-  const text = await $.fs.read(`${config || `${home || profile}/.claude`}/statusline.conf`).catch(() => '')
-  return { look: parseConf(text), isPlain: false }
+  const [home, profile, config, noColor, ...off] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR'), $.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
+  const [text, kept] = await Promise.all(['statusline.conf', '.statusline-promo-cache'].map(name => $.fs.read(`${config || `${home || profile}/.claude`}/${name}`).catch(() => '')))
+  const look: Look = noColor ? { theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')) }
 }
 
 // ---- The context ----
@@ -224,8 +225,14 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 let isHidden = false
 
 /** What the status bar calls them. */
-const PARTS: Record<Gauge['kind'], string> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d' }
-let standing: Gauge['kind'][] = []
+const PARTS: Record<Above, string> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d', promo: 'usage_promo' }
+/** Undefined until the terminal drew its row. */
+let barsAbove: Gauge['kind'][] | undefined
+/** Whether the terminal has room for a limit's card with the promotion in it, and a mouse to point with. */
+let hasCard = false
+/** The promotion that such a card tells: the row keeps the one it was drawn with. */
+let inCard: Promo | null = null
+let standing: Above[] = []
 /** What was written of it, or undefined when that is unsure. */
 let written: string | undefined
 const AGAIN_MS = 50
@@ -233,10 +240,12 @@ const AGAIN_MS = 50
 function soon($: EngineInterface, write: () => Promise<unknown>, giveUp: () => void, wait = 0, left = 40): void {
   $.clock.after(wait, () => void write().catch(() => (left > 0 ? soon($, write, giveUp, AGAIN_MS, left - 1) : giveUp())))
 }
-function standAbove($: EngineInterface, kinds: Gauge['kind'][]): void {
-  standing = kinds
-  if (kinds.join() === written) return
-  written = kinds.join()
+/** Called at each drawing, also to try again what could not be written. */
+function standAbove($: EngineInterface, now: number): void {
+  if (barsAbove === undefined) return
+  standing = hasCard && isRunning(inCard, now) && barsAbove.some(kind => kind !== 'context') ? [...barsAbove, 'promo'] : barsAbove
+  if (standing.join() === written) return
+  written = standing.join()
   soon($, () => update($, above, () => standing), () => (written = undefined))
   soon($, () => tellBelow($), () => undefined)
 }
@@ -300,6 +309,10 @@ async function compactNow($: EngineInterface): Promise<void> {
 
 /** The card with its border and a blank on each side. */
 const CARD_WIDE = WORDS_WIDE + 4
+/** The border and the title. */
+const FRAME_ROWS = 3
+/** A limit's three lines, and the promotion's. In less the promotion stays in the status bar. */
+const CARD_ROWS = FRAME_ROWS + 4
 
 /** So many rows for the band leave one for a gap. */
 const ROOMY = 5
@@ -416,23 +429,27 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     isHidden = e.props.isCollapsed
+    const now = await $.clock.now()
     if (e.surface === 'mobile' || e.props.hasSurvey) {
       isWatched = undefined
-      if (e.surface === 'terminal') standAbove($, [])
+      if (e.surface === 'terminal') {
+        barsAbove = []
+        standAbove($, now)
+      }
       return next(e)
     }
-    const now = await $.clock.now()
-    const { gauges, from, isDemo, picked, isOn } = await showing($, now, e.surface !== 'vscode')
+    const [{ gauges, from, isDemo, picked, isOn }, { look, isPlain, promo }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
     if (e.surface === 'terminal') {
       // The demo's numbers stand for nothing, so it changes nothing below.
       const isThere = picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
-      standAbove($, isThere ? fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind) : [])
+      barsAbove = isThere ? fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind) : []
+      inCard = promo
+      standAbove($, now)
     }
     if (!isOn) {
       isWatched = undefined
       return next(e)
     }
-    const { look, isPlain } = await dressNow($, now)
 
     if (e.surface === 'vscode') {
       await read($, minute)
@@ -472,7 +489,7 @@ export const register: Register = on => {
           module="./bars.tsx"
           width="100%"
           height={1}
-          props={{ gauges, demoFrom: from, isWorking: e.props.isWorking, columns: e.props.bodyColumns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
+          props={{ gauges, promo, demoFrom: from, isWorking: e.props.isWorking, columns: e.props.bodyColumns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
         />
       </Box>
     )
@@ -480,7 +497,11 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     const kinds = await read($, above)
-    const text = withoutBars(e.props.text ?? '', kinds)
+    const now = await $.clock.now()
+    const { promo } = await dressNow($, now)
+    // Where the card's is over or another one by now, only the status bar tells it.
+    const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
+    const text = withoutBars(e.props.text ?? '', kinds, isTheSame ? promo?.label : undefined)
     // Claude Code cuts a changed text where rows are short, and an unchanged one never.
     if (e.props.text === null || text === e.props.text || text.split('\n').length > e.props.maxRows) return next(e)
     return next({ ...e, props: { ...e.props, text } })
@@ -503,10 +524,15 @@ export const register: Register = on => {
 
   // The row above is cut at its own edges, so the card hangs from a cell of no width at the prompt's right end, which moves nothing.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    const { floatColumns, floatRows } = e.props
+    if (e.surface === 'terminal') {
+      const now = await $.clock.now()
+      hasCard = floatColumns >= CARD_WIDE && floatRows >= CARD_ROWS && (await dressNow($, now)).hasMouse
+      standAbove($, now)
+    }
     const card = await read($, pointed)
     if (card === null || card.surface !== e.surface) return next(e)
-    const { floatColumns, floatRows } = e.props
-    if (floatColumns < CARD_WIDE || floatRows < card.lines.length + 3 || !(await showing($, await $.clock.now(), true)).isOn) return next(e)
+    if (floatColumns < CARD_WIDE || floatRows < card.lines.length + FRAME_ROWS || !(await showing($, await $.clock.now(), true)).isOn) return next(e)
     // It starts where its bar starts, or as near to that as it may. The terminal keeps it to the 40 columns on the right.
     const row = e.surface === 'terminal' ? (e.viewport?.columns ?? card.columns) : card.columns
     const right = Math.max(0, Math.min(floatColumns, Math.round(row - card.left)) - CARD_WIDE)
@@ -524,6 +550,7 @@ export const register: Register = on => {
           {card.lines.map(({ text, isAlarm }) => (
             <Text {...(isAlarm && { color: 'error' })}>{text}</Text>
           ))}
+          {card.bonus !== null && floatRows > card.lines.length + FRAME_ROWS && <Text color="success">{card.bonus}</Text>}
         </Box>
       </Box>
     )
@@ -531,11 +558,12 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const now = await $.clock.now()
-    const [{ gauges }, known, stands, { look, isPlain }] = await Promise.all([showing($, now, false), read($, filling), read($, compacting), dressNow($, now), read($, minute)])
+    const [{ gauges }, known, stands, { look, isPlain, promo }] = await Promise.all([showing($, now, false), read($, filling), read($, compacting), dressNow($, now), read($, minute)])
     const put = (to: Compacting) => (): void => void update($, compacting, was => (was === 'runs' ? was : to)).catch(() => undefined)
 
     return panelOf($.ui.resolve(e), {
       gauges,
+      promo,
       filling: known,
       compacting: stands,
       look,
