@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Above, Card, Compacting, Context, Filling, Gauge, Limit, Mode, Part, Promo, Raised } from '../types'
-import { raisedFrom, withoutBars, withoutRaised } from './below'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, Part, Promo } from '../types'
+import { leftBelow, saidBy, todoOf, withoutBars } from './below'
+import { ended, IDLE, started } from './busy'
 import { WORDS_WIDE } from './card'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { FRAME_HIGH, placed } from './frame'
@@ -18,6 +19,8 @@ import type { Look } from './theme'
 import { fitting, GAP } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
+import { sideBySide, sorted, wordsRow } from './words'
+import type { Part as Word } from './words'
 
 // Moving bars above the message box: the context and the two usage limits. This
 // module knows the numbers and where they go; `bars.tsx` runs where they are
@@ -37,9 +40,12 @@ const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as con
 const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
 
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
-const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-2' })
+const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-3' })
 /** What the status bar wrote beside its bars, to stand beside these. */
-const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-1' })
+const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
+/** Null until a tool was heard: then the status bar's own line tells what it knows. */
+const busy = atom({ plugin: 'status-bar-moving-bars', key: 'busy' } as const, null, { shape: 'busy-1' })
+const helpers = atom({ plugin: 'status-bar-moving-bars', key: 'helpers' } as const, [], { shape: 'helpers-1' })
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -52,18 +58,18 @@ const SAYS: Record<string, readonly [Mode, string]> = {
 
 /** statusline.conf is read again at most this often, so an edit shows without a restart. */
 const CONF_MS = 5000
-type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean }
+type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; hasActivity: boolean }
 let dress: { at: number; is: Promise<Dress> } | undefined
 /** Two drawings at once wait for the same read. */
 function dressNow($: EngineInterface, now: number): Promise<Dress> {
-  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true })) }
+  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, hasActivity: true })) }
   return dress.is
 }
 async function readDress($: EngineInterface): Promise<Dress> {
   const [home, profile, config, noColor, ...off] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR'), $.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
   const [text, kept] = await Promise.all(['statusline.conf', '.statusline-promo-cache'].map(name => $.fs.read(`${config || `${home || profile}/.claude`}/${name}`).catch(() => '')))
   const look: Look = noColor ? { theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
-  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')) }
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), hasActivity: [...text!.matchAll(/^\s*show_activity\s*=\s*["']?(\w+)/gm)].at(-1)?.[1] !== 'false' }
 }
 
 // ---- The context ----
@@ -207,6 +213,7 @@ async function lookRound($: EngineInterface): Promise<void> {
   const isOther = wasRunning !== undefined && isRunning((await dressNow($, now)).promo, now) !== wasRunning
   if (hasStill || isOther || (await isPanelOpen($))) await update($, minute, n => n + 1)
   weigh($)
+  if ((await read($, helpers)).length > 0) await lookAtHelpers($)
   // With an API key there are no limits, and another session's are not this one's.
   if ((await read($, limits)).length > 0) await hear($, shared(await $.store.get('limits')))
 }
@@ -241,9 +248,11 @@ let barsAbove: Gauge['kind'][] | undefined
 let hasCard = false
 /** The promotion that such a card tells: the row keeps the one it was drawn with. */
 let inCard: Promo | null = null
-/** Which of the status bar's own words stand beside the bars, and how many columns those on the left take. */
-let beside: Above[] = []
+/** Which of the status bar's own words stand above, and how many columns those left of the bars take. */
+let raisedAbove: Above[] = []
 let leadWide = 0
+/** Whether this mod hears the tools itself. */
+let hasHeard = false
 /** The words as they were written down last, or undefined when that is unsure. */
 let raisedAs: string | undefined
 let standing: Above[] = []
@@ -258,7 +267,7 @@ function soon($: EngineInterface, write: () => Promise<unknown>, giveUp: () => v
 function standAbove($: EngineInterface, now: number): void {
   if (barsAbove === undefined) return
   const isTold = hasCard && isRunning(inCard, now) && barsAbove.some(kind => kind !== 'context')
-  standing = [...barsAbove, ...(isTold ? (['promo'] as const) : []), ...beside]
+  standing = [...barsAbove, ...(isTold ? (['promo'] as const) : []), ...raisedAbove]
   if (standing.join() === written) return
   written = standing.join()
   soon($, () => update($, above, () => standing), () => (written = undefined))
@@ -272,14 +281,41 @@ async function tellBelow($: EngineInterface): Promise<void> {
   await $.env.set('STATUSLINE_ABOVE', parts.length === 0 ? undefined : [id, ...parts].join(' '))
 }
 
-/** What of the status bar's words fits beside so many bars: the bars go first, then the lines under them, then the frame. */
-function roomFor(words: Raised | null, gauges: readonly Gauge[], columns: number, maxRows: number, isApart: boolean): { lead: Styled[]; wide: number; under: Styled[][] } {
+/** How wide a bar has to stay with the model alone on its left, and with more. */
+const [ROOM_FOR_ONE, ROOM_FOR_MORE] = [8, 10]
+/** As many of the words as leave the bars their room, the first ones first. */
+function leadFor(words: readonly Word[], gauges: readonly Gauge[], columns: number): Word[] {
   const bars = fitting(gauges, columns).bars.length
-  if (words === null || bars === 0) return { lead: [], wide: 0, under: [] }
-  const lead = styled(words.lead)
-  const wide = lead.length === 0 ? 0 : wideOf(lead) + GAP
-  const isBeside = wide > 0 && fitting(gauges, columns - wide).bars.length === bars
-  return { ...(isBeside ? { lead, wide } : { lead: [], wide: 0 }), under: maxRows >= (isApart ? 2 : 1) + words.under.length ? words.under.map(styled) : [] }
+  for (let n = words.length; n > 0; n -= 1) {
+    const some = words.slice(0, n)
+    const { bars: left, width } = fitting(gauges, columns - wideOf(sideBySide(some)) - GAP)
+    if (left.length === bars && width >= (n === 1 ? ROOM_FOR_ONE : ROOM_FOR_MORE)) return some
+  }
+  return []
+}
+
+// ---- What Claude is doing ----
+
+/** Heard as each row of the chat is kept: a call when Claude makes it, and its end when the answer is there. */
+async function hearRow($: EngineInterface, content: readonly { type: string; [field: string]: unknown }[]): Promise<void> {
+  const calls = content.filter(({ type }) => type === 'tool_use')
+  const ends = content.filter(({ type }) => type === 'tool_result')
+  if (calls.length === 0 && ends.length === 0) return
+  const now = await $.clock.now()
+  await update($, busy, (was): Busy => {
+    let is = was ?? IDLE
+    for (const { id, name, input } of calls) is = started(is, { id: String(id), tool: String(name), input }, now)
+    for (const { tool_use_id: id, is_error: isError } of ends) is = ended(is, String(id), isError === true, now)
+    return is
+  })
+  hasHeard = true
+  if (calls.some(({ name }) => name === 'Agent') || (await read($, helpers)).length > 0) await lookAtHelpers($)
+}
+
+async function lookAtHelpers($: EngineInterface): Promise<void> {
+  const all = await $.agent.list().catch(() => [])
+  const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime }): Helper => ({ about: cut(description || type), at: startTime }))
+  if (JSON.stringify(at) !== JSON.stringify(await read($, helpers))) await update($, helpers, () => at)
 }
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
@@ -377,8 +413,21 @@ export const register: Register = on => {
     watching?.cancel()
     watching = e.status === 'busy' ? $.clock.every(WATCH_MS, () => weigh($)) : undefined
     if (e.status === 'busy') hasWorked = true
+    // An end that was never heard, as after Esc.
+    else void read($, busy).then(is => (is !== null && is.now.length > 0 ? update($, busy, was => was && { ...was, now: [] }) : undefined)).catch(() => undefined)
     weigh($)
 
+    return next(e)
+  })
+
+  on('session.append', { door: ['response', 'tool-result'] }, ($, e, next) => {
+    // An agent's own tools are its own.
+    if (e.agentId === undefined) void hearRow($, e.message.content).catch(() => undefined)
+    return next(e)
+  })
+  // Started is heard with the call. It may still count as running while this is told.
+  on('classic.SubagentStop', ($, e, next) => {
+    $.clock.after(500, () => void lookAtHelpers($).catch(() => undefined))
     return next(e)
   })
 
@@ -461,24 +510,33 @@ export const register: Register = on => {
       isWatched = undefined
       if (e.surface === 'terminal') {
         barsAbove = []
-        beside = []
+        raisedAbove = []
         standAbove($, now)
       }
       return next(e)
     }
-    const [{ gauges, from, isDemo, picked, isOn }, { look, isPlain, promo }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
+    const [{ gauges, from, isDemo, picked, isOn }, { look, isPlain, promo, hasActivity }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
     // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
     const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
-    const { lead, wide, under } = roomFor(isThere ? await read($, raised) : null, gauges, e.props.bodyColumns, e.props.maxRows, isApart)
+    const known = fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind)
+    const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
+    hasHeard = doing !== null
+    // A row each while there are any: the bars, the words, what Claude is doing, a gap, and the frame last.
+    const hasWords = words !== null && e.props.maxRows >= 2
+    const isLive = doing !== null && hasActivity
+    const hasBusy = (isLive || (words !== null && words.busy !== '')) && e.props.maxRows >= (hasWords ? 3 : 2)
+    const rows = (hasWords ? 1 : 0) + (hasBusy ? 1 : 0)
+    // The frame's own top row is gap enough.
+    const canFrame = isApart && e.props.maxRows >= FRAME_HIGH + rows && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
     if (e.surface === 'terminal') {
-      barsAbove = isThere ? fitting(gauges, e.props.bodyColumns).bars.map(({ bar }) => bar.kind) : []
-      beside = [...(wide > 0 ? (['lead'] as const) : []), ...(under.length > 0 ? (['under'] as const) : [])]
-      leadWide = wide
+      barsAbove = isThere ? known : []
+      raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy ? (['busy'] as const) : [])]
       inCard = promo
       wasRunning = isRunning(promo, now)
-      await read($, minute)
+      // Drawn again too when there is a card for the promotion now, or none any more.
+      await Promise.all([read($, minute), read($, above)])
       standAbove($, now)
     }
     if (!isOn) {
@@ -514,20 +572,26 @@ export const register: Register = on => {
     // The classic layout writes over its last lines, so there they hold still.
     const isStill = e.props.isCollapsed || (!isDemo && (picked === 'still' || (e.surface === 'terminal' && e.viewport?.isFullscreen === false)))
     const { Box, Client, Link, Text } = $.ui.resolve(e)
-    // The frame's own top row is gap enough.
-    const canFrame = isApart && e.props.maxRows >= FRAME_HIGH + under.length && e.viewport?.isFullscreen !== false && !e.props.isCollapsed && isRunning(promo, now)
-    const columns = e.props.bodyColumns - wide
+    const all = e.props.bodyColumns
+    // Told by the frame, or by the card of a limit.
+    const isTold = (hasCard || placed(gauges, all, undefined, canFrame).isFramed) && isRunning(promo, now) && known.some(kind => kind !== 'context')
+    const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...(isTold ? (['promo'] as const) : [])], promo?.label)) : { lead: [], left: [], right: [] }
+    const beside = leadFor(lead, gauges, all - (canFrame ? 4 : 0))
+    const wide = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
+    if (e.surface === 'terminal') leadWide = wide
+    const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, all)
+    const columns = all - wide
     const { isFramed } = placed(gauges, columns, undefined, canFrame)
     const height = isFramed ? FRAME_HIGH : 1
     const written = (runs: readonly Styled[]) => (
       <Text wrap="truncate-end">
         {runs.map(({ text, color, dim, bold, href }) => {
-          const words = (
+          const one = (
             <Text {...(color !== undefined && !isPlain && { color })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
               {text}
             </Text>
           )
-          return href === undefined ? words : <Link href={href}>{words}</Link>
+          return href === undefined ? one : <Link href={href}>{one}</Link>
         })}
       </Text>
     )
@@ -537,7 +601,7 @@ export const register: Register = on => {
         <Box width="100%" height={height}>
           {wide > 0 && (
             <Box width={wide} flexShrink={0} marginTop={(height - 1) / 2}>
-              {written(lead)}
+              {written(sideBySide(beside))}
             </Box>
           )}
           <Client
@@ -548,9 +612,13 @@ export const register: Register = on => {
             props={{ gauges, promo, isFramed, demoFrom: from, isWorking: e.props.isWorking, columns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
           />
         </Box>
-        {under.map(line => (
-          <Box height={1}>{written(line)}</Box>
-        ))}
+        {under.length > 0 && <Box height={1}>{written(under)}</Box>}
+        {hasBusy &&
+          (isLive ? (
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: all, look, isPlain, isStill }} />
+          ) : (
+            <Box height={1}>{written(styled(words!.busy))}</Box>
+          ))}
       </Box>
     )
   })
@@ -561,17 +629,17 @@ export const register: Register = on => {
     const { promo } = await dressNow($, now)
     // Where the card's is over or another one by now, only the status bar tells it.
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
-    const label = isTheSame ? promo?.label : undefined
     const all = e.props.text ?? ''
-    const words = raisedFrom(all)
-    const up = words && { ...words, under: withoutBars(words.under.join('\n'), kinds, label).split('\n').filter(line => line !== '') }
+    const said = saidBy(all)
+    // Where the tools are heard here, its own line about them would only be written down for nothing.
+    const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
     if (JSON.stringify(up) !== raisedAs) {
       raisedAs = JSON.stringify(up)
       soon($, () => update($, raised, () => up), () => (raisedAs = undefined))
     }
-    const text = withoutBars(withoutRaised(all, kinds), kinds, label)
+    const text = leftBelow(all, kinds, isTheSame ? promo?.label : undefined)
     // Claude Code cuts a changed text where rows are short, and an unchanged one never.
-    if (e.props.text === null || text === e.props.text || text.split('\n').length > e.props.maxRows) return next(e)
+    if (e.props.text === null || text === e.props.text || (text !== '' && text.split('\n').length > e.props.maxRows)) return next(e)
     return next({ ...e, props: { ...e.props, text } })
   })
 

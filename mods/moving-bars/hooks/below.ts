@@ -1,7 +1,7 @@
 // The status bar under the message box has the same three bars, and the usage
 // promotion that a limit's card tells. What already stands above the box is
-// taken out of it, and nothing else. The words before the bars and the lines
-// after them can go up too, just as they are written.
+// taken out of it, and nothing else. All its other words can go up too, and the
+// line of what Claude is doing.
 
 import type { Above, Gauge, Raised } from '../types'
 
@@ -19,41 +19,33 @@ function isPromo(part: string, label: string): boolean {
   return part === name || (part.startsWith(`${name} (`) && /^\([^()]*\)$/.test(part.slice(name.length + 1)))
 }
 
-const isBar = (part: string): boolean => Object.values(WRITTEN).some(like => like.test(part.replace(STYLES, '')))
-/** The first line with a bar on it, and where on that line the first one starts. */
-function firstBar(lines: readonly string[]): { line: number; at: number } | null {
-  for (const [line, text] of lines.entries()) {
-    let at = 0
-    for (const piece of text.split(/( {2,})/)) {
-      if (isBar(piece)) return { line, at }
-      at += piece.length
-    }
-  }
-  return null
+/** What Claude is doing: a wheel or a mark and a tool's name, how often each was used, or how far the list of tasks is. */
+const ACTIVITY = /^([\u2800-\u28ff▶→✗⚒] \S|\[[^\]]+ \d+\]|[█░]+ \d+\/\d+)/
+
+/** What the status bar says beside its bars: the line of what Claude is doing, and all the others. Null where there is no bar of ours, as that is somebody else's status line. */
+export function saidBy(text: string): Raised | null {
+  const lines = text.split('\n')
+  if (!lines.some(line => line.split(/ {2,}/).some(part => Object.values(WRITTEN).some(like => like.test(part.replace(STYLES, '')))))) return null
+  const busy = lines.findIndex(line => ACTIVITY.test(line.replace(STYLES, '')))
+  return { words: lines.filter((_, i) => i !== busy).join('\n'), busy: lines[busy] ?? '' }
 }
 
-/** What can stand beside the bars: the words before them, and each line after theirs. Null where there are no bars to stand beside. */
-export function raisedFrom(text: string): Raised | null {
-  const lines = text.split('\n')
-  const first = firstBar(lines)
-  return first && { lead: lines[first.line]!.slice(0, first.at).trimEnd(), under: lines.slice(first.line + 1).filter(line => line.trim() !== '') }
-}
+/** How far the list of tasks is, from that line. */
+export const todoOf = (busy: string): string => busy.split('  │  ').find(part => /^[█░]+ \d+\/\d+/.test(part.replace(STYLES, ''))) ?? ''
 
-/** Without what stands beside the bars. */
-export function withoutRaised(text: string, kinds: readonly Above[]): string {
-  const lines = text.split('\n')
-  const first = firstBar(lines)
-  if (first === null) return text
-  if (kinds.includes('under')) lines.length = first.line + 1
-  if (kinds.includes('lead')) lines[first.line] = lines[first.line]!.slice(first.at)
-  return lines.join('\n')
+/** What stays in the status bar under the message box. */
+export function leftBelow(text: string, kinds: readonly Above[], label?: string): string {
+  const said = saidBy(text)
+  if (said === null || !(kinds.includes('words') || kinds.includes('busy'))) return withoutBars(text, kinds, label)
+  if (kinds.includes('words')) return kinds.includes('busy') ? '' : said.busy
+  return withoutBars(said.words, kinds, label)
 }
 
 /** `label` is that of the promotion, if there is one. */
 export function withoutBars(text: string, kinds: readonly Above[], label?: string): string {
   const isDouble = (part: string): boolean => {
     const plain = part.replace(STYLES, '')
-    return kinds.some(kind => (kind === 'promo' ? label !== undefined && isPromo(plain, label) : kind !== 'lead' && kind !== 'under' && WRITTEN[kind].test(plain)))
+    return kinds.some(kind => (kind === 'promo' ? label !== undefined && isPromo(plain, label) : kind !== 'words' && kind !== 'busy' && WRITTEN[kind].test(plain)))
   }
   const lines = text.split('\n').flatMap(line => {
     // Two blanks stand between its parts: a part, the blanks after it, the next part, and so on.

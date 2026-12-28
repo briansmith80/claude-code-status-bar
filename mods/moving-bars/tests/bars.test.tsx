@@ -9,17 +9,20 @@ import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { placed } from '../hooks/frame'
 import { joined, renewed } from '../hooks/known'
-import { raisedFrom, withoutBars, withoutRaised } from '../hooks/below'
+import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
+import { aboutOf, busyRow, ended, IDLE, lasted, started } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
 import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
 import { styled, wideOf } from '../hooks/styled'
+import type { Styled } from '../hooks/styled'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
-import type { Context, Gauge, Limit, Promo } from '../types'
+import { sideBySide, sorted, wordsRow } from '../hooks/words'
+import type { Busy, Context, Gauge, Helper, Limit, Promo } from '../types'
 import { CONTEXTS, VECTORS } from './vectors'
 
 const HOUR = 3600e3
@@ -1174,7 +1177,7 @@ test('the message says how full, when it runs out and when it resets', () => {
 })
 
 /** One session at 93% of the 5 hours, unless told otherwise, and what it told. */
-async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, env }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; env?: Record<string, string> } = {}) {
+async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst = () => true, focus = () => undefined, surface = 'terminal', promo, env, conf, view }: { kept?: Record<string, unknown>; five?: number; isFirst?: () => boolean; focus?: () => string | undefined; surface?: 'terminal' | 'vscode' | 'desktop'; promo?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
   const said: { text: string; timeoutMs?: number }[] = []
   // `isFirst` says no where another session wrote between the read and the write.
   on('store.get', (_, e) => {
@@ -1190,10 +1193,10 @@ async function warned($: Engine, on: On, { kept = {}, five: used = 93, isFirst =
   on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: focus(), version: 1 } }) as never)
   on('ui.toast', (_, e) => (said.push(e as never), { value: undefined }) as never)
   on('ui.panes', () => ({ value: [] }) as never)
-  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(env && { env }) })
+  const clock = engine(on, { kept: null, five: used, ...(promo && { promo }), ...(env && { env }), ...(conf && { conf }) })
   await $.session.start({ ...start, surface })
   await clock.settle()
-  const ui = (await $.ui.mount(band(surface))) as never as Ui & Point & { unmount: () => Promise<void> }
+  const ui = (await $.ui.mount(band(surface, view))) as never as Ui & Point & { unmount: () => Promise<void> }
   if (surface !== 'vscode') await ui.advance(120)
   await clock.settle()
   return { said, clock, ui, kept }
@@ -1424,8 +1427,10 @@ test('the promotion goes from the status bar by its own label', () => {
 })
 
 type Mounted = { unmount: () => Promise<void> }
+/** So low that only the bars fit above, and the status bar keeps all its other words. */
+const LOW = { maxRows: 1 }
 /** A terminal with the status bar below, one session of `warned`, and what is left of the status bar's text. */
-async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; env?: Record<string, string> } = {}) {
+async function below($: Engine, on: On, text: string, more: { surface?: 'terminal' | 'desktop'; maxRows?: number; isBroken?: () => boolean; promo?: () => string; env?: Record<string, string>; conf?: string; view?: Record<string, unknown> } = {}) {
   const drawn: (string | null)[] = []
   const word: { now?: string } = {}
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
@@ -1436,9 +1441,9 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
     if (name === 'STATUSLINE_ABOVE') word.now = value
     return { value: {} } as never
   })
-  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.env && { env: more.env }) })
-  const props = { text, isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
-  const draw = async (): Promise<Mounted> => (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props } as never)) as never as Mounted
+  const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.env && { env: more.env }), ...(more.conf && { conf: more.conf }), ...(more.view && { view: more.view }) })
+  const props = { isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
+  const draw = async (said = text): Promise<Mounted> => (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...props, text: said } } as never)) as never as Mounted
   const line = await draw()
   const left = async (): Promise<string | null | undefined> => {
     await session.clock.advance(1)
@@ -1447,7 +1452,7 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
   }
   /** Draws the band another way, and says what is left then. */
   const leftUnder = async (props: Record<string, unknown>): Promise<string | null | undefined> => {
-    const other = (await $.ui.mount(band('terminal', props))) as never as Mounted
+    const other = (await $.ui.mount(band('terminal', { ...more.view, ...props }))) as never as Mounted
     const is = await left()
     await other.unmount()
     return is
@@ -1457,7 +1462,7 @@ async function below($: Engine, on: On, text: string, more: { surface?: 'termina
 
 test('the status bar leaves out what the terminal shows above, and gets it back when that goes', async ($, on) => {
   const text = `${FIVE}  ${WEEK}  ${MODEL}`
-  const { ui, line, left, leftUnder, word } = await below($, on, text)
+  const { ui, line, left, leftUnder, word } = await below($, on, text, { view: LOW })
   expect([await left(), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
   await ui.unmount()
   // Put away, back, a question in their place, room for one, and no row to spare.
@@ -1466,7 +1471,7 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
   expect([await leftUnder({ hasSurvey: true }), word.now]).toEqual([text, undefined])
   expect([await leftUnder({ bodyColumns: 30 }), word.now]).toEqual([`${WEEK}  ${MODEL}`, 'me-1 usage_5h'])
   expect(await leftUnder({ maxRows: 0 })).toBe(text)
-  const back = (await $.ui.mount(band('terminal'))) as never as Mounted
+  const back = (await $.ui.mount(band('terminal', LOW))) as never as Mounted
   expect(await left()).toBe(MODEL)
   await $.command.run({ command: 'bars', args: 'off' } as never)
   expect([await left(), word.now]).toEqual([text, undefined])
@@ -1481,7 +1486,7 @@ test('the promotion leaves the status bar only where a card can tell it', async 
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   const badge = '2x usage (6d12h)'
   const text = `${FIVE}  ${WEEK}  ${MODEL}  ${badge}`
-  const { ui, line, left, leftUnder, word } = await below($, on, text, { promo: () => promoLine(156) })
+  const { ui, line, left, leftUnder, word } = await below($, on, text, { promo: () => promoLine(156), view: LOW })
   const both = 'me-1 usage_5h usage_7d'
   // Nobody knows yet if there is room for a card.
   expect([await left(), word.now]).toEqual([`${MODEL}  ${badge}`, both])
@@ -1522,7 +1527,7 @@ for (const [why, promo, env] of [
 ] as const) {
   test(`a promotion ${why} is left to the status bar`, async ($, on) => {
     on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
-    const { ui, line, left, word } = await below($, on, `${FIVE}  2x usage (1h0m)`, { promo: () => promo, env })
+    const { ui, line, left, word } = await below($, on, `${FIVE}  2x usage (1h0m)`, { promo: () => promo, env, view: LOW })
     const cell = (await $.ui.mount(roomy)) as never as Mounted
     expect([await left(), word.now]).toEqual(['2x usage (1h0m)', 'me-1 usage_5h usage_7d'])
     await cell.unmount()
@@ -1534,7 +1539,7 @@ for (const [why, promo, env] of [
 test('a promotion made longer while nothing is drawn above shows in the status bar', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   let promo = promoLine(1)
-  const { ui, clock, line, draw, left } = await below($, on, `${FIVE}  2x usage (1h0m)`, { promo: () => promo })
+  const { ui, clock, line, draw, left } = await below($, on, `${FIVE}  2x usage (1h0m)`, { promo: () => promo, view: LOW })
   const cell = (await $.ui.mount(roomy)) as never as Mounted
   expect(await left()).toBe('')
   // The card goes on with the old end, and would say nothing after it.
@@ -1546,7 +1551,7 @@ test('a promotion made longer while nothing is drawn above shows in the status b
   await again.unmount()
   // The next drawing tells the card.
   await ui.unmount()
-  const next = (await $.ui.mount(band('terminal'))) as never as Mounted
+  const next = (await $.ui.mount(band('terminal', LOW))) as never as Mounted
   const last = await draw()
   expect(await left()).toBe('')
   for (const one of [last, cell, next]) await one.unmount()
@@ -1571,7 +1576,7 @@ test('the cell alone says nothing of the bars, as it may be drawn before them', 
 test('a badge that could not be given back at once is so at the next drawing of either', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   let isBroken = false
-  const { ui, clock, line, left } = await below($, on, `${FIVE}  2x usage (9h0m)`, { promo: () => promoLine(9), isBroken: () => isBroken })
+  const { ui, clock, line, left } = await below($, on, `${FIVE}  2x usage (9h0m)`, { promo: () => promoLine(9), isBroken: () => isBroken, view: LOW })
   const cell = (await $.ui.mount(roomy)) as never as Mounted
   expect(await left()).toBe('')
   await cell.unmount()
@@ -1596,7 +1601,7 @@ test('what the desktop app shows says nothing about the terminal', async ($, on)
 
 test('where rows are short the status bar stays as it is, as a changed one would lose a row', async ($, on) => {
   const text = `main\nEdit: a.ts\n${MODEL}  ${FIVE}`
-  const { ui, line, left } = await below($, on, text, { maxRows: 1 })
+  const { ui, line, left } = await below($, on, text, { maxRows: 1, view: LOW })
   expect(await left()).toBe(text)
   await line.unmount()
   await ui.unmount()
@@ -1794,16 +1799,20 @@ for (const [why, surface, promo, more, view] of [
   })
 }
 
-// ---- The status bar's own words beside the bars ----
+// ---- The status bar's own words beside and under the bars ----
 
-const PLACE = `${E}[0;36mC:/my  project${E}[0m${E}[0;35m on ↱ main${E}[0m  ${E}[0;33m≡ stash:1${E}[0m`
-const BUSY = `${E}[2m⠸ ${E}[0;33mBash${E}[0m${E}[2m git log 3s  │  [Bash 2]${E}[0m`
 const EFFORT = `${E}[0;36meff:xhigh${E}[0m`
+const PLACE = `${E}[0;36mC:\\my\\project${E}[0m${E}[0;35m on ↱ main${E}[0m`
+const LINES = `${E}[0;32m+99${E}[0m ${E}[0;31m-2${E}[0m`
+const STASH = `${E}[0;33m≡ stash:1${E}[0m`
+const [TOKENS, TIME, COST, RATE] = ['263k in 555 out', '82h25m', '$98.74', '$1.20/hr'].map(one => `${E}[0;36m${one}${E}[0m`) as [string, string, string, string]
+const DOING = `${E}[2m⠸ ${E}[0;33mBash${E}[0m${E}[2m git log 3s  │  [Bash 2]${E}[0m`
+const ALL_SAID = `${MODEL}  ${EFFORT}  ${CTX}  ${FIVE}  ${WEEK}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${PLACE}  ${LINES}  ${STASH}\n${DOING}`
 const plain = (runs: readonly { text: string }[]): string => runs.map(one => one.text).join('')
 
 test('what the status bar writes keeps its colours, and nothing in it can steer the terminal', () => {
   expect(styled(`${MODEL}  ${EFFORT}`)).toEqual([{ text: '◆ Opus', color: '#ff8700' }, { text: '  ', dim: true }, { text: 'eff:xhigh', color: 'cyan' }])
-  expect(styled(BUSY)).toEqual([{ text: '⠸ ', dim: true }, { text: 'Bash', color: 'yellow' }, { text: ' git log 3s  │  [Bash 2]', dim: true }])
+  expect(styled(DOING)).toEqual([{ text: '⠸ ', dim: true }, { text: 'Bash', color: 'yellow' }, { text: ' git log 3s  │  [Bash 2]', dim: true }])
   const one = (codes: string): object => styled(`${E}[${codes}mx`)[0]!
   expect(['38;2;46;204;64', '1;31', '0;90', '38;5;9', '38;5;244', '31;39', '1;22', '48;5;31;32', '48;2;1;2;3;1', '38;5', ''].map(one)).toEqual([
     { text: 'x', color: '#2ecc40' },
@@ -1820,93 +1829,289 @@ test('what the status bar writes keeps its colours, and nothing in it can steer 
   ])
   for (const end of ['\x07', `${E}\\`]) expect(styled(`a ${E}]8;;https://x.y/1${end}#1${E}]8;;${end} b`)).toEqual([{ text: 'a ', dim: true }, { text: '#1', dim: true, href: 'https://x.y/1' }, { text: ' b', dim: true }])
   expect(plain(styled(`a${E}]0;title\x07b${E}[2Jc${E}[?25ld\x07\x08\x9be${E}`))).toBe('abcde')
-  expect([wideOf(styled(PLACE)), wideOf(styled(''))]).toEqual([35, 0])
+  expect([wideOf(styled(PLACE)), wideOf(styled(''))]).toEqual([23, 0])
 })
 
-test('the words before the bars and the lines after theirs can go up, the rest stays', () => {
-  const text = `top\n${MODEL}  ${EFFORT}  ${CTX}  ${FIVE}  ${WEEK}  1m\n${PLACE}\n\n${BUSY}`
-  expect(raisedFrom(text)).toEqual({ lead: `${MODEL}  ${EFFORT}`, under: [PLACE, BUSY] })
-  expect(withoutRaised(text, [])).toBe(text)
-  expect(withoutRaised(text, ['lead'])).toBe(`top\n${CTX}  ${FIVE}  ${WEEK}  1m\n${PLACE}\n\n${BUSY}`)
-  expect(withoutRaised(text, ['under'])).toBe(`top\n${MODEL}  ${EFFORT}  ${CTX}  ${FIVE}  ${WEEK}  1m`)
-  expect(withoutBars(withoutRaised(text, [...ALL_THREE, 'lead', 'under']), [...ALL_THREE, 'lead', 'under'])).toBe('top\n1m')
-  expect(raisedFrom(`${FIVE}  ${MODEL}`)).toEqual({ lead: '', under: [] })
+test('the line of what Claude is doing is told apart from the rest', () => {
+  const [first, second] = ALL_SAID.split('\n')
+  expect(saidBy(ALL_SAID)).toEqual({ words: `${first}\n${second}`, busy: DOING })
+  for (const line of ['→ Read a.ts  [Read 1]', '✗ Bash x', '⚒ research 3s', '▶ Bash ls', '[Bash 2 · Read 1]', '██░░ 2/5 Tests']) expect(saidBy(`${FIVE}\n${line}\n1m`)).toEqual({ words: `${FIVE}\n1m`, busy: line })
+  for (const line of ['', '→', '[main]', '░', PLACE]) expect(saidBy(`${FIVE}\n${line}`)!.busy).toBe('')
   // Without a bar of ours it is somebody else's status line.
-  for (const other of ['', 'Opus  ████░░ 40%  $1.20\nmain', `${MODEL}\n${PLACE}`]) expect([raisedFrom(other), withoutRaised(other, ['lead', 'under'])]).toEqual([null, other])
+  for (const other of ['', 'Opus  ████░░ 40%  $1.20\nmain', `${MODEL}\n${PLACE}\n${DOING}`]) expect([saidBy(other), leftBelow(other, ['words', 'busy'])]).toEqual([null, other])
+  expect(['words', 'busy'].map(kind => leftBelow(ALL_SAID, [...ALL_THREE, kind as 'words']))).toEqual([DOING, `${MODEL}  ${EFFORT}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${second}`])
+  expect([leftBelow(ALL_SAID, [...ALL_THREE, 'words', 'busy']), leftBelow(ALL_SAID, [])]).toEqual(['', ALL_SAID])
+  const bar = `${E}[32m██${E}[2m░ 2/3 Tests`
+  expect([todoOf(`⠸ Bash x  │  [Bash 2]  │  ${bar}`), todoOf(DOING), todoOf('')]).toEqual([bar, '', ''])
 })
 
-/** The rows of the band that are not the bars. */
+test('every part goes to its side, whatever line the status bar has it on', () => {
+  const words = [MODEL, EFFORT, '⚡ fast', PLACE, LINES, STASH, '3 dirty', '↓1 ↑2', '#12', '● Claude: major outage', '↑ 2.40.0', TOKENS, TIME, '7m', '⏱ 1h2m', COST, RATE, '2x usage (6d3h)', OPUS]
+  for (const gap of ['  ', '\n']) {
+    const { lead, left, right } = sorted(words.join(gap))
+    expect([lead, left, right].map(some => some.map(({ kind }) => kind))).toEqual([
+      ['model', 'effort', 'fast'],
+      ['place', 'lines', 'repo', 'repo', 'repo', 'other', 'status', 'update'],
+      ['tokens', 'time', 'time', 'time', 'cost', 'rate', 'promo', 'limit'],
+    ])
+  }
+  expect(plain(sideBySide(sorted(`${MODEL}  ${EFFORT}`).lead))).toBe('◆ Opus  eff:xhigh')
+})
+
+test('when room gets short the folder does first, then the least needed goes', () => {
+  const { left, right } = sorted(withoutBars(ALL_SAID.split('\n').slice(0, 2).join('\n'), ALL_THREE))
+  const rows: string[] = []
+  for (let columns = 100; columns > 0; columns -= 1) {
+    const row = plain(wordsRow(left, right, columns))
+    // Alone the folder is cut by whoever draws it.
+    if (columns >= 17) expect([columns, [...row].length <= columns]).toEqual([columns, true])
+    const words = row.replace(/ {2,}/g, '|')
+    if (words !== rows.at(-1)) rows.push(words)
+  }
+  expect(rows).toEqual([
+    'C:\\my\\project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr',
+    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr',
+    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74',
+    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|$98.74',
+    'project on ↱ main|+99 -2|≡ stash:1|$98.74',
+    'project on ↱ main|+99 -2|$98.74',
+    'project on ↱ main|$98.74',
+    'project on ↱ main',
+  ])
+  // The right side ends where the row ends.
+  expect([...plain(wordsRow(left, right, 120))].length).toBe(120)
+  // With colours the branch is a run of its own, without them it is not.
+  for (const on of [`${E}[35m on ↱ fix/a`, ' on ↱ fix/a']) {
+    const named = (path: string): string => plain(wordsRow(sorted(`${path}${on}`).left, [], 1)).replace(' on ↱ fix/a', '')
+    expect(['~', '~/a/b', '/', '/a/b/', 'C:\\', 'C:/a'].map(named)).toEqual(['~', 'b', '/', 'b', 'C:\\', 'a'])
+  }
+  expect(plain(wordsRow(sorted('~/a/b').left, [], 1))).toBe('b')
+})
+
+/** The rows of the band that hold the status bar's words. */
 async function wordsAbove(ui: unknown): Promise<string[]> {
   const all = (await (ui as Ui).findAll({ type: 'Text' })) as unknown as { text: string; props: { wrap?: string } }[]
-  return all.filter(({ props }) => props.wrap === 'truncate-end').map(one => one.text)
+  return all.filter(({ props }) => props.wrap === 'truncate-end').map(one => one.text.replace(/ {2,}/g, '|'))
 }
 
-test('they stand beside the bars where there is room, and are in one place only', async ($, on) => {
-  const text = `${MODEL}  ${EFFORT}  ${FIVE}  ${WEEK}  1m\n${PLACE}\n${BUSY}`
-  const { ui, line, left, word } = await below($, on, text)
-  expect([await left(), word.now]).toEqual(['1m', 'me-1 usage_5h usage_7d'])
-  const all = ['◆ Opus  eff:xhigh', 'C:/my  project on ↱ main  ≡ stash:1', '⠸ Bash git log 3s  │  [Bash 2]']
-  expect(await wordsAbove(ui)).toEqual(all)
+test('all the words stand above where there is room, and are in one place only', async ($, on) => {
+  const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''))
+  expect([await left(), word.now]).toEqual(['', 'me-1 usage_5h usage_7d'])
+  const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr', '⠸ Bash git log 3s|│|[Bash 2]']
+  expect(await wordsAbove(ui)).toEqual([lead, under, doing])
   await ui.unmount()
-  const [first, ...rest] = text.split('\n')
-  const bare = `${MODEL}  ${EFFORT}  1m`
+  const later = `${MODEL}  ${EFFORT}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${PLACE}  ${LINES}  ${STASH}`
   for (const [props, up, stays] of [
-    [{}, all, '1m'],
-    // The last width where both limits still fit beside them, and one less.
-    [{ bodyColumns: 67 }, all, '1m'],
-    [{ bodyColumns: 66 }, all.slice(1), bare],
-    // A row for each, no gap, and one less.
-    [{ maxRows: 3 }, all, '1m'],
-    [{ maxRows: 2 }, all.slice(0, 1), ['1m', ...rest].join('\n')],
+    // The last width where both bars are ten wide beside them, and one less.
+    [{ bodyColumns: 75 }, [lead, 'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74', doing], ''],
+    [{ bodyColumns: 74 }, ['◆ Opus', 'project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|263k in 555 out|$98.74', doing], ''],
+    [{ bodyColumns: 59 }, ['◆ Opus|project on ↱ main|+99 -2|≡ stash:1|$98.74', doing], ''],
+    [{ maxRows: 3 }, [lead, under, doing], ''],
+    [{ maxRows: 2 }, [lead, under], DOING],
+    [{ maxRows: 1 }, [], `${later}\n${DOING}`],
     // Not even room for one bar.
-    [{ bodyColumns: 20 }, [], text],
-    [{ isCollapsed: true }, [], text],
+    [{ bodyColumns: 20 }, [], ALL_SAID.replace(`${CTX}  `, '')],
+    [{ isCollapsed: true }, [], ALL_SAID.replace(`${CTX}  `, '')],
   ] as const) {
     const other = await $.ui.mount(band('terminal', props))
     expect([props, await left(), await wordsAbove(other)]).toEqual([props, stays, [...up]])
     await other.unmount()
   }
-  expect(first!.startsWith(MODEL)).toBe(true)
   await line.unmount()
 })
 
-test('new words from the status bar show at once, and a line that is gone goes', async ($, on) => {
-  const props = (text: string | null): object => ({ text, isManaged: false, isWorking: false, maxRows: 5, columns: 110 })
-  const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}\n${BUSY}`)
-  await left()
-  const redraw = (text: string | null): Promise<void> => (line as unknown as Framed).redraw(props(text))
-  await redraw(`${EFFORT}  ${FIVE}\n${PLACE}`)
-  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['eff:xhigh', plain(styled(PLACE))]])
-  await redraw('no bars here')
-  expect([await left(), await wordsAbove(ui)]).toEqual(['no bars here', []])
-  await redraw(null)
-  expect([await left(), await wordsAbove(ui)]).toEqual([null, []])
-  await line.unmount()
-  await ui.unmount()
-})
-
-test('a card still hangs from its bar when words stand on its left', async ($, on) => {
+test('the promotion is told in the words row, unless the frame or a card tells it', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
-  const seen: unknown[] = []
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'pointed' }, (_, e, next) => (seen.push(e), next(e)))
-  const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}  ${WEEK}`)
-  await left()
-  await (ui as never as Ui).advance(120)
-  await (ui as never as Point).pointer({ type: 'move', x: 1, y: 0 })
-  expect(/"left":8\b/.test(JSON.stringify(seen.at(-1)))).toBe(true)
-  await line.unmount()
+  const text = `${MODEL}  ${FIVE}  ${WEEK}  2x usage (6d12h)\n${PLACE}`
+  const { ui, line, left } = await below($, on, text, { promo: () => promoLine(156), view: { maxRows: 4 } })
+  const hasBadge = async (one: unknown): Promise<boolean> => (await wordsAbove(one)).some(row => row.includes('2x usage (6d12h)'))
+  const told = async (one: unknown): Promise<unknown[]> => [await left(), await hasBadge(one)]
+  // Too low for the frame, and nobody knows of a card yet.
+  expect(await told(ui)).toEqual(['', true])
+  for (const [rows, badge] of [[8, false], [6, true], [8, false]] as const) {
+    const cell = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: rows }))) as never as Mounted
+    expect([rows, ...(await told(ui))]).toEqual([rows, '', badge])
+    await cell.unmount()
+  }
+  const low = (await $.ui.mount(beside('terminal', { floatColumns: 40, floatRows: 2 }))) as never as Mounted
+  expect(await told(ui)).toEqual(['', true])
   await ui.unmount()
-})
-
-test('the lines under the bars go before the frame where rows are short', async ($, on) => {
-  const { ui, line, left } = await below($, on, `${FIVE}\n${PLACE}\n${BUSY}\nthird`, { promo: () => promoLine(156) })
-  await left()
-  await ui.unmount()
-  for (const [maxRows, high] of [[10, 3], [6, 3], [5, 1]] as const) {
-    const other = (await $.ui.mount(band('terminal', { maxRows }))) as never as Framed
-    await other.advance(120)
-    expect([maxRows, (await highOf(other))[0], (await wordsAbove(other)).length]).toEqual([maxRows, high, 3])
+  // The frame says it by itself, and stands only where the words have their row too.
+  for (const [maxRows, isFramed] of [[3, false], [4, false], [5, true], [10, true]] as const) {
+    const other = await $.ui.mount(band('terminal', { maxRows }))
+    expect([maxRows, ...(await told(other))]).toEqual([maxRows, '', !isFramed])
     await other.unmount()
   }
+  await low.unmount()
   await line.unmount()
 })
+
+// ---- What Claude is doing ----
+
+const S = 1000
+const call = (id: string, name: string, input: object = {}): object => ({ type: 'tool_use', id, name, input })
+const answer = (id: string, isError = false): object => ({ type: 'tool_result', tool_use_id: id, content: 'x', ...(isError && { is_error: true }) })
+/** A row of what Claude is doing, `at` so many seconds after T. */
+const row = (busy: Busy, at: number, columns = 120, more: { helpers?: Helper[]; todo?: string; isPlain?: boolean; isStill?: boolean } = {}): string => plain(busyRow({ busy, helpers: [], todo: '', columns, look: DEFAULT_LOOK, isPlain: false, isStill: false, ...more }, T + at * S)).replace(/ {2,}/g, '|')
+
+test('what a call is about is said in few words, and nothing in them can steer the terminal', () => {
+  for (const [input, says] of [
+    [{ description: 'Run the tests', command: 'npm test' }, 'Run the tests'],
+    [{ file_path: 'C:\\my\\project\\a.ts', old_string: 'x' }, 'a.ts'],
+    [{ notebook_path: '/a/b.ipynb' }, 'b.ipynb'],
+    [{ pattern: 'foo.*bar', path: '/src' }, 'foo.*bar'],
+    [{ url: 'https://docs.x.y/a/b?token=1' }, 'docs.x.y'],
+    [{ query: 'cats' }, 'cats'],
+    [{ skill: 'dataviz' }, 'dataviz'],
+    [{ command: 'git log\n  --oneline' }, 'git log --oneline'],
+    [{ description: '  ', command: 'ls' }, 'ls'],
+    [{ description: `a${E}[2J\x07b\u202ec` }, 'a [2J b c'],
+    [{ command: 5 }, ''],
+    [{}, ''],
+    [null, ''],
+    ['text', ''],
+  ] as const) expect([input, aboutOf(input)]).toEqual([input, says])
+  expect(aboutOf({ command: 'x'.repeat(500) }).length).toBe(80)
+})
+
+test('it shows what runs, for how long, and then how the last one went', () => {
+  let busy = started(IDLE, { id: 'a', tool: 'Bash', input: { description: 'Run the tests' } }, T)
+  expect([0, 1, 2, 61, 3700].map(at => row(busy, at).slice(2))).toEqual(['Bash Run the tests', 'Bash Run the tests', 'Bash Run the tests 2s', 'Bash Run the tests 1m1s', 'Bash Run the tests 1h1m'])
+  // The wheel turns once a second, or not at all.
+  expect([row(busy, 0)[0] !== row(busy, 1)[0], row(busy, 0, 120, { isStill: true })[0] === row(busy, 1, 120, { isStill: true })[0]]).toEqual([true, true])
+  busy = started(busy, { id: 'b', tool: 'mcp__docs__search', input: { query: 'cats' } }, T + 5 * S)
+  busy = started(busy, { id: 'c', tool: 'Read', input: { file_path: '/a.ts' } }, T + 6 * S)
+  expect(row(busy, 9).slice(2)).toBe('search cats 4s, Read a.ts 3s and 1 more')
+  busy = ended(busy, 'c', false, T + 7 * S)
+  busy = ended(busy, 'b', false, T + 8 * S)
+  expect(row(busy, 9).slice(2)).toBe('Bash Run the tests 9s|Read 1 · search 1')
+  busy = ended(busy, 'a', false, T + 10 * S)
+  expect([row(busy, 11), row(busy, 309), row(busy, 310)]).toEqual(['✓ Bash Run the tests 10s|Read 1 · search 1 · Bash 1', '✓ Bash Run the tests 10s|Read 1 · search 1 · Bash 1', '|Read 1 · search 1 · Bash 1'])
+  // The one used most comes first.
+  busy = ended(started(busy, { id: 'd', tool: 'Bash', input: {} }, T + 11 * S), 'd', true, T + 12 * S)
+  expect(row(busy, 13)).toBe('✗ Bash failed|Bash 2 · Read 1 · search 1')
+  // An end without a beginning says nothing, and the same call twice is one.
+  expect(ended(busy, 'z', false, T)).toBe(busy)
+  expect(started(started(IDLE, { id: 'a', tool: 'Bash', input: {} }, T), { id: 'a', tool: 'Bash', input: {} }, T).now.length).toBe(1)
+  expect([0, 59_999, 60_000, 3_599_000, 3_600_000].map(lasted)).toEqual(['0s', '59s', '1m0s', '59m59s', '1h0m'])
+})
+
+test('agents and the list of tasks stand beside it', () => {
+  const helper = (about: string, at: number): Helper => ({ about, at: T + at * S })
+  const agent = started(IDLE, { id: 'a', tool: 'Agent', input: { description: 'Look for bugs' } }, T)
+  // An agent is told once, though its call runs as well.
+  expect(row(agent, 5, 120, { helpers: [helper('Look for bugs', 0)] })).toBe('⚒ Look for bugs 5s')
+  const both = started(agent, { id: 'b', tool: 'Read', input: { file_path: 'a.ts' } }, T + 4 * S)
+  expect(row(both, 5, 120, { helpers: [helper('x', 0), helper('y', 3)], todo: `${E}[32m██${E}[2m░ 2/3 Tests` }).slice(2)).toBe('Read a.ts|⚒ 2 agents 5s|██░ 2/3 Tests')
+  expect(row(IDLE, 0)).toBe('')
+})
+
+test('the row is never too wide: the counts go first, then the words get shorter', () => {
+  const helpers: Helper[] = [{ about: 'Look for bugs in the parser', at: T }]
+  const todo = '██░ 2/3 Write the tests'
+  let busy: Busy = { ...IDLE, counts: { Bash: 22, Edit: 9, Read: 4, Grep: 2, Glob: 1 } }
+  busy = started(started(busy, { id: 'a', tool: 'Bash', input: { description: 'Run all the tests of the project' } }, T), { id: 'b', tool: 'Read', input: { file_path: 'readme.md' } }, T)
+  const seen: string[] = []
+  for (let columns = 160; columns > 0; columns -= 1) {
+    for (const isPlain of [false, true]) {
+      const runs = busyRow({ busy, helpers, todo, columns, look: DEFAULT_LOOK, isPlain, isStill: true }, T + 40 * S)
+      expect([columns, wideOf(runs) <= columns]).toEqual([columns, true])
+      if (isPlain) expect(runs.some(({ color }) => color !== undefined)).toBe(false)
+    }
+    const now = row(busy, 40, columns, { helpers, todo, isStill: true })
+    if (now !== seen.at(-1)) seen.push(now)
+  }
+  const all = '⠋ Bash Run all the tests of the project 40s, Read readme.md 40s|⚒ Look for bugs in the parser 40s|██░ 2/3 Write the tests'
+  expect(seen.slice(0, 6)).toEqual([`${all}|Bash 22 · Edit 9 · Read 4`, `${all}|Bash 22 · Edit 9`, `${all}|Bash 22`, all, all.replace('the project', 'the projec…').replace('projec…', 'proje…'), all.replace('the project', 'the proj…')])
+  expect(seen.at(-2)).toBe('⠋ Bash 40s, Read 40s')
+})
+
+const append = ($: Engine, door: 'response' | 'tool-result', content: object[], agentId?: string): Promise<unknown> => $.session.append({ door, message: { role: door === 'response' ? 'assistant' : 'user', content }, ...(agentId !== undefined && { agentId }) } as never)
+
+test('the tools are heard as they run, and until then the status bar\'s own line stands there', async ($, on) => {
+  let agents: object[] = []
+  on('agent.list', () => ({ value: agents }) as never)
+  on('classic.SubagentStop', () => ({}) as never)
+  const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${DOING}`)
+  /** The line of what Claude is doing, wherever it comes from. */
+  const doing = async (): Promise<string> => {
+    await clock.advance(5)
+    await clock.settle()
+    const live = await ui.findAll({ type: 'Text', in: 'activity' }).catch(() => [])
+    return live.length > 0 ? live.map(one => one.text).join('').replace(/ {2,}/g, '|') : ((await wordsAbove(ui)).at(-1) ?? '')
+  }
+  expect([await left(), await doing()]).toEqual(['', '⠸ Bash git log 3s|│|[Bash 2]'])
+  // Words alone, and what an agent does by itself, change nothing.
+  await append($, 'response', [{ type: 'text', text: 'hi' }])
+  await append($, 'response', [call('x', 'Grep', { pattern: 'y' })], 'agent-1')
+  expect(await doing()).toBe('⠸ Bash git log 3s|│|[Bash 2]')
+
+  await append($, 'response', [{ type: 'text', text: 'hi' }, call('a', 'Bash', { description: 'Run the tests' }), call('b', 'Read', { file_path: '/a.ts' })])
+  expect((await doing()).slice(2)).toBe('Bash Run the tests, Read a.ts')
+  expect(await left()).toBe('')
+  await append($, 'tool-result', [answer('b')])
+  expect((await doing()).slice(2)).toBe('Bash Run the tests|Read 1')
+  await append($, 'tool-result', [answer('a', true)])
+  expect(await doing()).toBe('✗ Bash Run the tests failed|Read 1 · Bash 1')
+
+  // An agent shows from its call to its end.
+  agents = [{ status: 'running', kind: 'local_agent', description: 'Look for bugs', type: 'reviewer', startTime: Date.now() }, { status: 'running', kind: 'local_bash', description: 'a server', type: '', startTime: 1 }, { status: 'completed', kind: 'local_agent', description: 'old', type: '', startTime: 1 }, { status: 'running', kind: 'local_agent', parentId: 'z', description: 'one of its own', type: '', startTime: 1 }]
+  await append($, 'response', [call('c', 'Agent', { description: 'Look for bugs' })])
+  expect(await doing()).toBe('✗ Bash Run the tests failed|⚒ Look for bugs|Read 1 · Bash 1')
+  agents = []
+  await $.classic.SubagentStop({ agent_id: 'q' } as never)
+  await clock.advance(600)
+  await append($, 'tool-result', [answer('c')])
+  expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
+
+  // Stopped by Esc, there is no end to hear.
+  await state($, 'busy')
+  await append($, 'response', [call('d', 'Bash', { command: 'sleep 99' })])
+  expect((await doing()).slice(2)).toBe('Bash sleep 99|Read 1 · Bash 1 · Agent 1')
+  await state($, 'idle')
+  expect(await doing()).toBe('✓ Agent Look for bugs|Read 1 · Bash 1 · Agent 1')
+  await ui.unmount()
+  await line.unmount()
+})
+
+test('with the activity switched off there is no such row, whatever is heard', async ($, on) => {
+  const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}`, { conf: 'show_activity=false\n' })
+  await append($, 'response', [call('a', 'Bash', { command: 'ls' })])
+  await clock.advance(5)
+  expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus', 'C:\\my\\project on ↱ main']])
+  expect(JSON.stringify(await ui.findAll({ type: 'Text' })).includes('ls')).toBe(false)
+  await ui.unmount()
+  await line.unmount()
+})
+
+test('new words show at once, those that are gone go, and somebody else\'s status line stays where it is', async ($, on) => {
+  const { ui, line, left, draw } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}  ${LINES}`)
+  let last = line
+  for (const [text, stays, up] of [
+    [`${MODEL}  ${FIVE}\n${PLACE}  ${STASH}`, '', ['◆ Opus', 'C:\\my\\project on ↱ main|≡ stash:1']],
+    [`${FIVE}\n${PLACE}`, '', ['C:\\my\\project on ↱ main']],
+    ['my own  line', 'my own  line', []],
+    // Nothing is left for a row of its own.
+    [`${MODEL}  ${FIVE}`, '', ['◆ Opus']],
+  ] as const) {
+    await last.unmount()
+    last = await draw(text)
+    expect([text, await left(), await wordsAbove(ui)]).toEqual([text, stays, [...up]])
+  }
+  await last.unmount()
+  await ui.unmount()
+})
+
+for (const [why, text, over] of [['without words', FIVE, 0], ['with the model', `${MODEL}  ${FIVE}`, 8], ['with more', `${MODEL}  ${EFFORT}  ${FIVE}`, 19]] as const) {
+  test(`the card hangs where its bar starts, ${why} on its left`, async ($, on) => {
+    on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+    const { ui, line, left } = await below($, on, text)
+    await left()
+    await ui.pointer({ type: 'enter', x: 3, y: 0 })
+    await ui.pointer({ type: 'move', x: 3, y: 0 })
+    // A card of 40 in a window of 110.
+    expect((await cardIn($, beside('terminal')))!.right).toBe(70 - over)
+    await line.unmount()
+    await ui.unmount()
+  })
+}
