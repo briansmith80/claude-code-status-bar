@@ -1660,37 +1660,43 @@ test('the frame never costs a bar and never leaves its room', () => {
   expect(placed([room(60_000)], 150, undefined, true).isFramed).toBe(false)
 })
 
-test('the lights of the frame run for some seconds and while Claude works, and then nothing moves', () => {
+test('the lights go round the frame once, and then it stands still, also while Claude works', () => {
   // At 0% there is no fill on its way.
   const of = (more: Partial<Props>) => begin({ gauges: [five(0)], promo: PROMO, isFramed: true, demoFrom: 0, isWorking: false, columns: 100, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false, ...more }, T)
+  type Way = ReturnType<typeof of>
+  const colors = (life: Way, ms: number, isStill = false): string[] => {
+    const [top, , bottom] = step(life, 100, isStill, T + ms).drawn.rows!
+    // Clockwise, one for each cell, without the label, which is always green.
+    const cells = (row: typeof top): string[] => row!.flatMap(({ text: one, color, bold }) => [...one].map(() => (bold ? '' : color!)))
+    return [...cells(top), ...cells(bottom).reverse()]
+  }
   const life = of({})
-  step(life, 100, false, T)
-  const at = (ms: number): string => JSON.stringify(step(life, 100, false, T + ms).drawn.rows![0])
-  expect(at(3000) === at(4000)).toBe(false)
-  expect(step(life, 100, false, T + 11_000).isMoving).toBe(false)
-  expect(at(11_000) === at(12_000)).toBe(true)
-  life.props = { ...life.props, isWorking: true }
-  expect(step(life, 100, false, T + 13_000).isMoving).toBe(true)
-  // Dull all round at rest, and green, but no brighter than that, where a light is.
-  const colors = (one: ReturnType<typeof begin>, ms: number, isStill = false): string[] => step(one, 100, isStill, T + ms).drawn.rows![2]!.flatMap(({ color }) => color ?? [])
-  const [rest, lit] = [of({}), of({})]
-  step(rest, 100, false, T)
-  step(lit, 100, false, T)
-  const dull = colors(rest, 20_000)
-  expect([new Set(dull).size, dull[0] === DEFAULT_LOOK.theme.ok]).toEqual([1, false])
-  const run = Array.from({ length: 40 }, (_, i) => colors(lit, i * 200)).flat()
-  expect([run.includes(DEFAULT_LOOK.theme.ok), run.includes(dull[0]!)]).toEqual([true, true])
+  const all = Array.from({ length: 65 }, (_, i) => colors(life, i * 100))
+  const dull = colors(life, 6400)
+  const [ok, grey] = [DEFAULT_LOOK.theme.ok, dull.find(one => one !== '')!]
+  // Dull all round at both ends, and green, but no brighter than that, where a light is.
+  expect([new Set(dull).size, grey === ok, all[0]!.join()]).toEqual([2, false, dull.join()])
+  // It gets to every part of it, and there is always more dull than green.
+  expect(dull.every((one, i) => one === '' || all.some(now => now[i] !== grey))).toBe(true)
+  expect(all.every(now => now.filter(one => one === ok).length < now.length / 2) && all.some(now => now.includes(ok))).toBe(true)
+  // One light starts at the top left.
+  expect([all[4]![0] === grey, all[4]![40] === grey]).toEqual([false, true])
+
+  expect([6300, 6500].map(ms => step(life, 100, false, T + ms).isMoving)).toEqual([true, false])
+  const work = of({ isWorking: true })
+  step(work, 100, false, T)
+  for (const ms of [6400, 9000, 60_000]) expect(colors(work, ms)).toEqual(dull)
   // The room for it went and came back: that is no news.
-  rest.props = { ...rest.props, isFramed: false }
-  step(rest, 100, false, T + 20_100)
-  rest.props = { ...rest.props, isFramed: true }
-  expect(step(rest, 100, false, T + 20_200).isMoving).toBe(false)
-  // They come back with the work.
-  rest.props = { ...rest.props, isWorking: true }
-  expect(new Set(colors(rest, 21_000)).size > 1).toBe(true)
-  // Asked to hold still, also while Claude works.
-  const still = of({ isWorking: true })
-  expect([step(still, 100, true, T).isMoving, new Set(colors(still, 500, true))]).toEqual([false, new Set(dull)])
+  life.props = { ...life.props, isFramed: false }
+  step(life, 100, false, T + 20_100)
+  life.props = { ...life.props, isFramed: true }
+  expect([step(life, 100, false, T + 20_200).isMoving, colors(life, 22_000)]).toEqual([false, dull])
+  // Another promotion is.
+  life.props = { ...life.props, promo: { ...PROMO, from: T + 1 } }
+  expect([step(life, 100, false, T + 30_000).isMoving, colors(life, 33_000).includes(ok)]).toEqual([true, true])
+  // Asked to hold still.
+  const still = of({})
+  expect([step(still, 100, true, T).isMoving, colors(still, 3000, true)]).toEqual([false, dull])
 })
 
 test('the frame goes the moment the promotion ends, and the bars stay', () => {

@@ -22,7 +22,7 @@ All notable changes to this project will be documented in this file.
 
   If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice, and their room goes to the other parts. The `2x usage` badge moves to the card of the two limits where there is room for it.
 
-  While Claude gives you extra usage, a green frame with two lights that run round it stands around the two limits, in the terminal's fullscreen layout.
+  While Claude gives you extra usage, a green frame stands around the two limits, and two lights run round it once, in the terminal's fullscreen layout.
 
 ### Good to know
 

@@ -1,6 +1,6 @@
 // The frame round the two limits while a usage promotion runs, as it counts for
 // both. Only in the terminal, where it takes three rows in place of one. It is a
-// dull green, and two lights run round it that bring the green back.
+// dull green, and two lights that bring the green back run round it once.
 
 import type { Gauge, Promo } from '../types'
 import { joined, runsOf } from './cells'
@@ -27,13 +27,11 @@ export function placed<T extends { kind: Gauge['kind'] }>(bars: readonly T[], co
 const GREY: Rgb = [104, 116, 106]
 /** How much of the grey is in it where no light is. */
 const DULL = 0.8
-/** One lap, for each of the two lights. */
-const LAP_MS = 6400
 /** How many cells a light fades over behind it. */
 const TAIL = 26
-/** How much light is on one of its cells, counted clockwise from the top left. Two lights, as it is twice the usage. */
-function glow(cell: number, all: number, t: number): number {
-  const head = ((t % LAP_MS) / LAP_MS) * all
+/** How much light is on one of its cells, counted clockwise from the top left, `lap` from 0 to 1 of the way round. Two lights, as it is twice the usage. */
+function glow(cell: number, all: number, lap: number): number {
+  const head = lap * all
   const from = (light: number): number => {
     const behind = (light - cell + 2 * all) % all
     return behind < TAIL ? (1 - behind / TAIL) ** 1.2 : 0
@@ -42,8 +40,8 @@ function glow(cell: number, all: number, t: number): number {
   return Math.round(Math.max(from(head), from(head + all / 2)) * 12) / 12
 }
 
-/** The three rows. `lit` is how bright the lights are, from 0 to 1. */
-export function rowsOf(scene: Scene, promo: Promo | null, now: number, lit: number, isPlain: boolean): Run[][] {
+/** The three rows. `lap` is how far round the lights are and `lit` how bright, both from 0 to 1. */
+export function rowsOf(scene: Scene, promo: Promo | null, now: number, { lap, lit }: { lap: number; lit: number }, isPlain: boolean): Run[][] {
   const { bars, width, isFramed } = placed(scene.bars, scene.columns, undefined, isRunning(promo, now))
   const middle: Run[] = []
   let at = 0
@@ -64,7 +62,7 @@ export function rowsOf(scene: Scene, promo: Promo | null, now: number, lit: numb
   const all = 2 * wide + 2
   const green = rgb(scene.look.theme.ok)
   const paint = (text: string, color: Rgb, isBold = false): Run => ({ text, ...(!isPlain && { color: hex(color) }), ...(isBold && { bold: true }) })
-  const line = (cell: number, text: string): Run => paint(text, mix(green, GREY, DULL * (1 - lit * glow(cell, all, scene.t))))
+  const line = (cell: number, text: string): Run => paint(text, mix(green, GREY, DULL * (1 - lit * glow(cell, all, lap))))
   const label = [bonusOf(promo, now)!, promo!.label].map(one => ` ${one} `).find(one => one.length + 4 <= wide) ?? ''
   const top = Array.from({ length: wide }, (_, x): Run => {
     const letter = label[x - 2]
