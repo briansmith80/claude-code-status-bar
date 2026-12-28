@@ -11,6 +11,7 @@ import { bonusOf } from './promo'
 import { readingOf, size } from './reading'
 import type { Look } from './theme'
 import { viewOf } from './view'
+import type { Chat } from './words'
 
 /** So wide it wants to be beside the chat, and so many rows above the message box, where there is no room beside it. */
 export const PANEL_WIDE = 48
@@ -22,9 +23,9 @@ const STROKE = 10
 const NAME = 24
 
 export type Presses = { ask: () => void; go: () => void; leave: () => void }
-type Shown = { gauges: readonly Gauge[]; promo: Promo | null; filling: Filling | null; compacting: Compacting; look: Look; isPlain: boolean; now: number; columns: number; isTerminal: boolean; presses: Presses }
+type Shown = { gauges: readonly Gauge[]; promo: Promo | null; filling: Filling | null; chat: Chat; compacting: Compacting; look: Look; isPlain: boolean; now: number; columns: number; isTerminal: boolean; presses: Presses }
 
-export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text' | 'Button'>, { gauges, promo, filling, compacting, look, isPlain, now, columns, isTerminal, presses }: Shown): RenderElement {
+export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text' | 'Button'>, { gauges, promo, filling, chat, compacting, look, isPlain, now, columns, isTerminal, presses }: Shown): RenderElement {
   // One blank on each side, off the edge of the chat.
   const width = Math.max(1, Math.min(MOST, columns - 2))
 
@@ -115,18 +116,27 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
       </Box>
     )
 
+  const cost = typeof filling?.usd === 'number' ? `$${filling.usd.toFixed(2)}` : chat.cost
+  const told = ([['Open for', chat.time], ['Cost per hour, breaks too', chat.rate], ['Last answer', chat.out && `${chat.out} tokens`]] as const).filter(([, value]) => value !== null)
+
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
       {sections.length === 0 && <Text dimColor>Nothing to show yet. Ask Claude something first.</Text>}
       {sections}
       {bonus !== null && <Text color="success">{bonus}</Text>}
-      {typeof filling?.usd === 'number' && (
+      {(cost !== null || told.length > 0) && (
         <Box flexDirection="column">
           <Box width={width} justifyContent="space-between">
             <Text bold>This chat so far</Text>
-            <Text bold>{`$${filling.usd.toFixed(2)}`}</Text>
+            <Text bold>{cost ?? ''}</Text>
           </Box>
-          <Text dimColor>At API prices. It is not your bill.</Text>
+          {told.map(([name, value]) => (
+            <Box width={width} justifyContent="space-between">
+              <Text>{name}</Text>
+              <Text>{value}</Text>
+            </Box>
+          ))}
+          {cost !== null && <Text dimColor>At API prices. It is not your bill.</Text>}
         </Box>
       )}
       {gauges.some(one => one.kind === 'context' && one.tokens !== null) || compacting !== null ? button : null}

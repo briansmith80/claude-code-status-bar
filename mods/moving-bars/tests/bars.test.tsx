@@ -22,7 +22,7 @@ import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES, wantsActivity } from '../
 import { fitting, readAll } from '../hooks/view'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
-import { sideBySide, sorted, wordsRow } from '../hooks/words'
+import { chatIn, sideBySide, sorted, wordsRow } from '../hooks/words'
 import type { Busy, Context, Gauge, Helper, Limit, Promo } from '../types'
 import { CONTEXTS, VECTORS } from './vectors'
 
@@ -1103,6 +1103,31 @@ test('the panel tells what fills the context, on every surface', async ($, on) =
   expect(was.open).toBe(false)
 })
 
+test('the panel tells what the chat has used, as far as it is known', async ($, on) => {
+  expect(chatIn(ALL_SAID)).toEqual({ time: '82h25m', cost: '$98.74', rate: '$1.20/hr'.slice(0, 5), out: '555' })
+  expect(chatIn(`${FIVE}\n${PLACE}`)).toEqual({ time: null, cost: null, rate: null, out: null })
+  const { ui, line, left, draw } = await below($, on, ALL_SAID)
+  await left()
+  const panel = async (): Promise<string> => {
+    const one = (await $.ui.mount(pane('terminal'))) as never as Panel
+    const words = await wordsIn(one)
+    await one.unmount()
+    return /This chat so far.*/.exec(words)?.[0] ?? ''
+  }
+  expect(await panel()).toBe('This chat so far|$98.74|Open for|82h25m|Cost per hour, breaks too|$1.20|Last answer|555 tokens|At API prices. It is not your bill.')
+  // Only what the person wants to see in the status bar.
+  await line.unmount()
+  const some = await draw(`${FIVE}  ${TIME}\n${PLACE}`)
+  await left()
+  expect(await panel()).toBe('This chat so far||Open for|82h25m')
+  await some.unmount()
+  const none = await draw(`${FIVE}\n${PLACE}`)
+  await left()
+  expect(await panel()).toBe('')
+  await none.unmount()
+  await ui.unmount()
+})
+
 test('the panel tells the promotion once', async ($, on) => {
   const { clock } = paned(on, { promo: () => promoLine(156) })
   await $.session.start(start)
@@ -1814,11 +1839,13 @@ test('the frame comes and goes together with its rows, also while nothing moves'
 })
 
 for (const [why, promo, highs] of [
-  ['ends', promoLine(0), [3, 1]],
-  ['starts', promoLine(9, '2x', 0.01), [1, 3]],
+  // Asked for in the test, as the seconds before it count.
+  ['ends', () => promoLine(0), [3, 1]],
+  ['starts', () => promoLine(9, '2x', 0.01), [1, 3]],
 ] as const) {
   test(`a promotion that ${why} while nothing happens is seen within a minute`, async ($, on) => {
-    const clock = engine(on, { promo: () => promo })
+    const kept = promo()
+    const clock = engine(on, { promo: () => kept })
     await $.session.start(start)
     await clock.settle()
     const ui = (await $.ui.mount(band('terminal'))) as never as Framed
@@ -1907,7 +1934,7 @@ test('every part goes to its side, whatever line the status bar has it on', () =
     expect([lead, left, right].map(some => some.map(({ kind }) => kind))).toEqual([
       ['model', 'effort', 'fast'],
       ['place', 'lines', 'repo', 'repo', 'repo', 'other', 'status', 'update'],
-      ['tokens', 'time', 'time', 'time', 'cost', 'rate', 'promo', 'limit'],
+      ['promo', 'limit'],
     ])
   }
   expect(plain(sideBySide(sorted(`${MODEL}  ${EFFORT}`).lead))).toBe('◆ Opus  eff:xhigh')
@@ -1924,17 +1951,13 @@ test('when room gets short the folder does first, then the least needed goes', (
     if (words !== rows.at(-1)) rows.push(words)
   }
   expect(rows).toEqual([
-    'C:\\my\\project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr',
-    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr',
-    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74',
-    'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|$98.74',
-    'project on ↱ main|+99 -2|≡ stash:1|$98.74',
-    'project on ↱ main|+99 -2|$98.74',
-    'project on ↱ main|$98.74',
+    'C:\\my\\project on ↱ main|+99 -2|≡ stash:1',
+    'project on ↱ main|+99 -2|≡ stash:1',
+    'project on ↱ main|+99 -2',
     'project on ↱ main',
   ])
   // The right side ends where the row ends.
-  expect([...plain(wordsRow(left, right, 120))].length).toBe(120)
+  expect([...plain(wordsRow(left, sorted(OPUS).right, 120))].length).toBe(120)
   // With colours the branch is a run of its own, without them it is not.
   for (const on of [`${E}[35m on ↱ fix/a`, ' on ↱ fix/a']) {
     const named = (path: string): string => plain(wordsRow(sorted(`${path}${on}`).left, [], 1)).replace(' on ↱ fix/a', '')
@@ -1943,7 +1966,6 @@ test('when room gets short the folder does first, then the least needed goes', (
   expect(plain(wordsRow(sorted('~/a/b').left, [], 1))).toBe('b')
   // Where the status bar has it short already.
   for (const place of ['project on ↱ main', 'my project on main', `${E}[36mproject${E}[0m${E}[35m on ↱ main${E}[0m`]) expect(sorted(place).left.map(({ kind }) => kind)).toEqual(['place'])
-  expect(plain(wordsRow(sorted(`project on ↱ main  ${COST}`).left, sorted(COST).right, 18))).toBe('project on ↱ main')
   // A limit without a bar above is not lost: its number stays, longer than the model.
   const narrow = sorted(`${CTX}  ${WEEK}  ${OPUS}\n~/a/a-rather-long-name on ↱ main`)
   const model = sorted(MODEL).lead
@@ -1958,22 +1980,22 @@ test('when room gets short the folder does first, then the least needed goes', (
   ])
 })
 
-test('the folder\'s name stands out of its path, and what the chat has used is no alarm', () => {
+test('the folder\'s name stands out of its path', () => {
   const styles = (line: string): object[] => wordsRow(sorted(line).left, sorted(line).right, 1000).filter(one => one.text.trim() !== '')
   expect(styles(PLACE)).toEqual([{ text: 'C:\\my\\', dim: true }, { text: 'project', color: 'cyan' }, { text: ' on ↱ main', color: 'magenta' }])
   // A folder without a path, the root, and one with the branch in the same words.
   expect(styles(`${E}[36mproject${E}[0m${E}[35m on ↱ main`)[0]).toEqual({ text: 'project', color: 'cyan' })
   expect([styles(`${E}[36m/`), styles(`${E}[36m/a/b/`)]).toEqual([[{ text: '/', color: 'cyan' }], [{ text: '/a/', dim: true }, { text: 'b/', color: 'cyan' }]])
   expect(plain(styles('~/a/b on ↱ fix/c') as { text: string }[])).toBe('~/a/b on ↱ fix/c')
-  for (const line of [TOKENS, TIME, `${E}[1;31m$98.74${E}[0m`, `${E}[31m$1.20/hr`]) expect(styles(line)).toEqual([{ text: plain(styled(line)), dim: true }])
   // A limit keeps its colours.
   expect((styles(OPUS) as { color?: string }[]).some(({ color }) => color !== undefined)).toBe(true)
 })
 
 test('the words are known with other icons, and with none', () => {
   const kinds = (line: string): string[] => Object.values(sorted(line)).flatMap(some => some.map(({ kind }) => kind))
-  expect(kinds('◆ Opus 5.6  ↱ ~/my/project on ⑂ main  ⇄ +9 -2  ⏱ 1h2m')).toEqual(['model', 'place', 'lines', 'time'])
-  expect(kinds('Opus 5.6  ~/my/project on main  +9 -2  1h2m')).toEqual(['model', 'place', 'lines', 'time'])
+  expect(['⏱ 1h2m', '1h2m', '7m', '0m'].map(one => chatIn(`◆ Opus  ${one}`).time)).toEqual(['1h2m', '1h2m', '7m', '0m'])
+  expect(kinds('◆ Opus 5.6  ↱ ~/my/project on ⑂ main  ⇄ +9 -2  ⏱ 1h2m')).toEqual(['model', 'place', 'lines'])
+  expect(kinds('Opus 5.6  ~/my/project on main  +9 -2  1h2m')).toEqual(['model', 'place', 'lines'])
   expect(['Haiku 5.5', 'Claude Fable 5.2', 'Mythos', '● Claude: major outage', 'Claude: major outage', 'Opuses'].map(one => kinds(one)[0])).toEqual(['model', 'model', 'model', 'status', 'status', 'other'])
 })
 
@@ -1983,7 +2005,7 @@ test('letters that take two cells count as two', () => {
   expect([cutTo('abc', 1), cutTo('日本', 2), wideOf([{ text: '日本' }, { text: 'a' }])]).toEqual(['…', '…', 5])
   // Nothing gets too wide by them.
   const busy = started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: '全部のテストを実行する 😀 そして結果を見る' } }, T)
-  const { left, right } = sorted(`~/仕事/プロジェクト名前 on ↱ main  ${COST}`)
+  const { left, right } = sorted(`~/仕事/プロジェクト名前 on ↱ main  2x usage (6d3h)`)
   for (let columns = 80; columns > 26; columns -= 1) {
     const all = [busyRow({ busy, helpers: [{ about: 'バグを探す', at: T }], todo: '██░ 2/3 テスト', columns, look: DEFAULT_LOOK, isPlain: false, isStill: true }, T), wordsRow(left, right, columns)]
     expect([columns, ...all.map(runs => cellsIn(plain(runs)) <= columns)]).toEqual([columns, true, true])
@@ -2017,15 +2039,15 @@ async function wordsAbove(ui: unknown): Promise<string[]> {
 test('all the words stand above where there is room, and are in one place only', async ($, on) => {
   const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''))
   expect([await left(), word.now]).toEqual(['', 'me-1 usage_5h usage_7d'])
-  const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74|$1.20/hr', '⠸ Bash git log 3s|│|[Bash 2]']
+  const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s|│|[Bash 2]']
   expect(await wordsAbove(ui)).toEqual([lead, under, doing])
   await ui.unmount()
   const later = `${MODEL}  ${EFFORT}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${PLACE}  ${LINES}  ${STASH}`
   for (const [props, up, stays] of [
     // The last width where both bars are ten wide beside them, and one less.
-    [{ bodyColumns: 69 }, [lead, 'project on ↱ main|+99 -2|≡ stash:1|263k in 555 out|82h25m|$98.74', doing], ''],
-    [{ bodyColumns: 68 }, ['◆ Opus', 'project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|$98.74', doing], ''],
-    [{ bodyColumns: 57 }, ['◆ Opus|project on ↱ main|+99 -2|≡ stash:1|$98.74', doing], ''],
+    [{ bodyColumns: 69 }, [lead, under, doing], ''],
+    [{ bodyColumns: 68 }, ['◆ Opus', `${under}|eff:xhigh`, doing], ''],
+    [{ bodyColumns: 57 }, ['◆ Opus|eff:xhigh|project on ↱ main|+99 -2|≡ stash:1', doing], ''],
     [{ maxRows: 3 }, [lead, under, doing], ''],
     [{ maxRows: 2 }, [lead, under], DOING],
     [{ maxRows: 1 }, [], `${later}\n${DOING}`],

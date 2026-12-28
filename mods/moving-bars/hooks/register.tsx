@@ -20,7 +20,7 @@ import { fitting, GAP, GOOD, readAll } from './view'
 import type { Fit } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
-import { sideBySide, sorted, wordsRow } from './words'
+import { chatIn, sideBySide, sorted, wordsRow } from './words'
 import type { Part as Word } from './words'
 
 // Moving bars above the message box: the context and the two usage limits. This
@@ -739,13 +739,14 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const now = await $.clock.now()
-    const [{ gauges }, known, stands, { look, isPlain, promo }] = await Promise.all([showing($, now, false), read($, filling), read($, compacting), dressNow($, now), read($, minute)])
+    const [{ gauges }, known, words, stands, { look, isPlain, promo }] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), dressNow($, now), read($, minute)])
     const put = (to: Compacting) => (): void => void update($, compacting, was => (was === 'runs' ? was : to)).catch(() => undefined)
 
     return panelOf($.ui.resolve(e), {
       gauges,
       promo,
       filling: known,
+      chat: chatIn(words?.words ?? ''),
       compacting: stands,
       look,
       isPlain,
