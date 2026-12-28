@@ -49,14 +49,6 @@ export function parseConf(text: string): Look {
   return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient }
 }
 
-/** The line of what Claude is doing can be switched off, or left out of all lines. */
-export function wantsActivity(text: string): boolean {
-  const last = (key: string): string | undefined => [...text.matchAll(new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*("[^"\\n]*"|'[^'\\n]*'|[^\\s#]*)`, 'gm'))].at(-1)?.[1]!.replace(/^["']|["']$/g, '')
-  if ((last('show_activity') ?? 'true') !== 'true') return false
-  const has = last('layout') === 'three-line' || last('layout') === 'stacked' ? 3 : 2
-  return [1, 2, 3].some(n => last(`line${n}`)?.split(/\s+/).includes('activity') ?? n === has)
-}
-
 // What the fill is painted with: a gradient's stops, or one flat colour.
 export function fillFor(look: Look, used: number): string[] {
   const t = look.theme

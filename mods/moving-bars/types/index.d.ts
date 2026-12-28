@@ -33,11 +33,13 @@ export type Part = { name: string; tokens: number; color: string }
 export type Filling = { parts: Part[]; usd: number | null }
 /** Where the panel's button stands: at rest, asking if you are sure, at work, or with something to say about the last time. */
 export type Compacting = null | 'sure' | 'runs' | { text: string; isAlarm: boolean }
+/** What the settings tab says of the last change, and what stood in the file's block before it, or null where there is nothing to undo. */
+export type Saved = { text: string; isAlarm: boolean; undo: string | null } | null
 /** `still` keeps the bars and stops the shine and the pulse. */
 export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { limits: Shaped<Limit[]>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]> }
+    'status-bar-moving-bars': { limits: Shaped<Limit[]>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
   }
 }

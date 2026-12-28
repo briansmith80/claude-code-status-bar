@@ -108,6 +108,14 @@ export function countsIn(line: string): Record<string, number> {
   return Object.fromEntries([...list.matchAll(/([^·\s][^·]*?) (\d+)(?= ·|$)/g)].map(([, name, times]) => [name!, Number(times)]))
 }
 
+/** It counts since the chat began, so where it knows of more, it is right. */
+export function recounted(busy: Busy, counts: Record<string, number>): Busy {
+  const more = Object.entries(counts).filter(([name, times]) => times > (busy.counts[name] ?? 0))
+  return more.length === 0 ? busy : { ...busy, counts: { ...busy.counts, ...Object.fromEntries(more) } }
+}
+/** That line without its counts. */
+export const uncounted = (line: string): string => line.split('  │  ').filter(part => !/^\[.* \d+\]$/.test(part.replace(/\x1b\[[0-9;]*m/g, ''))).join('  │  ')
+
 /** `4s`, `2m5s`, `1h3m`. */
 export function lasted(ms: number): string {
   const s = Math.floor(ms / 1000)
@@ -130,14 +138,14 @@ const FAILED = '✗'
 const WAITS: Record<string, string> = { 'permission prompt': 'Waiting for your OK', 'sandbox request': 'Waiting for your OK', 'worker request': 'Waiting for your OK' }
 const isHelper = ({ name }: { name: string }): boolean => name === 'Agent' || name === 'Task'
 
-type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; columns: number; look: Look; isPlain: boolean; isStill: boolean }
+type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
 /** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. */
 type Row = { runs: Run[]; left: number; marks: (Step | Doing)[] }
 
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
 
 /** The left part takes what the right part leaves, whose size hangs on the window alone: so it stands still while the words change. */
-export function rowAt({ busy, helpers, todo, columns, look: { theme }, isPlain, isStill }: Scene, now: number): Row {
+export function rowAt({ busy, helpers, todo, columns, look: { theme }, hasCounts, isPlain, isStill }: Scene, now: number): Row {
   const paint = (text: string, color: string, isBold = false): Run => ({ text, ...(!isPlain && { color }), ...(isBold && { bold: true }) })
   const dim = (text: string): Run => ({ text, dim: true })
   const hue: Record<StepKind, string> = theme.ramp === null ? { look: theme.ok, change: theme.ok, run: theme.ok, other: theme.ok } : { look: 'cyan', change: theme.ok, run: theme.med, other: theme.pace }
@@ -148,7 +156,7 @@ export function rowAt({ busy, helpers, todo, columns, look: { theme }, isPlain, 
   // ---- On the right: the marks and the counts ----
 
   const all = [...busy.steps, ...running]
-  const often = Object.entries(busy.counts).sort(([, a], [, b]) => b - a)
+  const often = Object.entries(hasCounts ? busy.counts : {}).sort(([, a], [, b]) => b - a)
   const countsOf = (n: number): Run[] => (n === 0 || often.length === 0 ? [] : [dim(often.slice(0, n).map(([name, times]) => `${name} ${times}`).join(' · '))])
   const markOf = (one: Step | Doing): Run => {
     if (!('ms' in one)) return { text: heightOf(now - one.at), bold: true }

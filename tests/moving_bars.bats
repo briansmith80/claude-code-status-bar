@@ -207,3 +207,36 @@ seed_promo() {
   run_statusline_env "$json" "COLUMNS=100" "STATUSLINE_ABOVE=me-1 $ABOVE"
   [[ "$(strip_ansi "$output")" == *"some/long/file-name.ts"* ]] || { strip_ansi "$output"; return 1; }
 }
+
+@test "settings tab: the usual value and the place of each part are the bar's" {
+  local n=0 key usual token got
+  while read -r key usual token; do
+    n=$((n + 1))
+    # The one that only the mod reads.
+    [ "$key" = "show_tool_counts" ] && { ! grep -q "^${key}=" "$STATUSLINE_SCRIPT" || return 1; continue; }
+    got="$(sed -n "s/^${key}=\([a-z]*\).*/\1/p" "$STATUSLINE_SCRIPT" | head -1)"
+    [ "$got" = "$usual" ] || { echo "$key: bash [$got] mod [$usual]"; return 1; }
+    [ -z "$token" ] || [ "$token" = "activity" ] || grep -q "add_seg .* \"${token}\"" "$STATUSLINE_SCRIPT" || { echo "$key: no part is called $token"; return 1; }
+  done < <(sed -n "s/^  one('[a-z]*', '\([a-z_0-9]*\)', ['\"].*['\"], \(true\|false\).*/\1 \2 &/p" "$MOD/hooks/conf.ts" | sed "s/^\([^ ]* [^ ]*\) .*token: '\([a-z_]*\)'.*/\1 \2/; t; s/^\([^ ]* [^ ]*\) .*/\1/")
+  [ "$n" -ge 19 ]
+}
+
+@test "settings tab: the lines of each layout are the bar's" {
+  local name bash_lines mod_lines
+  eval "$(sed -n '/^resolve_layout_preset() {/,/^}/p' "$STATUSLINE_SCRIPT")"
+  for name in classic three-line stacked; do
+    resolve_layout_preset "$name"
+    bash_lines="$lp1|$lp2|$lp3"
+    mod_lines="$(sed -n "/^const PRESETS/,/^}/s/^  '\{0,1\}${name}'\{0,1\}: \['\(.*\)', '\(.*\)', '\(.*\)'\],/\1|\2|\3/p" "$MOD/hooks/conf.ts")"
+    [ "$bash_lines" = "$mod_lines" ] || { echo "$name: bash [$bash_lines] mod [$mod_lines]"; return 1; }
+  done
+}
+
+@test "settings tab: the key that only the mod reads changes nothing in the bar" {
+  local one two json='{"cwd":"/tmp","display_name":"Opus","used_percentage":12}'
+  one="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
+  mkdir -p "$TEST_HOME/.claude"
+  echo 'show_tool_counts=false' >> "$TEST_HOME/.claude/statusline.conf"
+  two="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
+  [ -n "$one" ] && [ "$one" = "$two" ]
+}

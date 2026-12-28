@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file.
 
   Click a bar, or type `/bars panel`, for a panel beside the chat: all of that at once, what fills your context, what the chat cost so far, and a button to compact it, which asks first.
 
+  The panel has a `Settings` tab, also with `/bars settings`: pick a look, a theme, or switch parts of the bars and the status bar on and off. It writes a few lines of its own at the end of `statusline.conf`, makes a copy first, and one button puts everything back.
+
   At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
 
   If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice, and their room goes to the other parts. The `2x usage` badge moves to the card of the two limits where there is room for it.

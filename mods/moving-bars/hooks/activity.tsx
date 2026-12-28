@@ -6,7 +6,7 @@ import type { Run } from './cells'
 import { CARD_MS } from './motion'
 import type { Look } from './theme'
 
-type Props = { busy: Busy; helpers: Helper[]; todo: string; columns: number; look: Look; isPlain: boolean; isStill: boolean }
+type Props = { busy: Busy; helpers: Helper[]; todo: string; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
 
 /** A look a second is all it takes: the times count in seconds, and the little wheel turns with them. */
 const EVERY_MS = 1000

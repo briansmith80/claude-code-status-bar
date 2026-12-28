@@ -22,6 +22,19 @@ const MOST = 60
 const STROKE = 10
 const NAME = 24
 
+/** The two sides of the panel. */
+export function tabsOf({ Box, Button }: Pick<ElementTable, 'Box' | 'Button'>, now: 'usage' | 'settings', go: (to: 'usage' | 'settings') => void): RenderElement {
+  return (
+    <Box gap={3}>
+      {([['usage', 'Usage'], ['settings', 'Settings']] as const).map(([side, name]) => (
+        <Button key={`tab-${side}`} plain {...(side !== now && { dimColor: true })} onPress={() => go(side)}>
+          {name}
+        </Button>
+      ))}
+    </Box>
+  )
+}
+
 export type Presses = { ask: () => void; go: () => void; leave: () => void }
 type Shown = { gauges: readonly Gauge[]; promo: Promo | null; filling: Filling | null; chat: Chat; compacting: Compacting; look: Look; isPlain: boolean; now: number; columns: number; isTerminal: boolean; presses: Presses }
 
@@ -120,7 +133,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
   const told = ([['Open for', chat.time], ['Cost per hour, breaks too', chat.rate], ['Last answer', chat.out && `${chat.out} tokens`]] as const).filter(([, value]) => value !== null)
 
   return (
-    <Box flexDirection="column" gap={1} paddingX={1}>
+    <Box flexDirection="column" gap={1}>
       {sections.length === 0 && <Text dimColor>Nothing to show yet. Ask Claude something first.</Text>}
       {sections}
       {bonus !== null && <Text color="success">{bonus}</Text>}

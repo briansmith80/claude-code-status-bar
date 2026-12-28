@@ -8,6 +8,7 @@ Moving bars just above Claude Code's message box: how full the conversation is (
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
+- **Choose what you see in the panel's `Settings` tab.** Pick a look (`Simple` or `Full`) and a theme, or switch each part on and off yourself. The bars follow at once. See [Settings](#settings).
 - **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each limit until that limit resets, not in every window you have open. If your terminal says which window is in front, it waits until you look.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
 
@@ -21,7 +22,7 @@ In Claude Code:
 
 In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
 
-It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Hide the moving bars and the others come back. Nothing changes in your `statusline.conf`. Three things to know:
+It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Hide the moving bars and the others come back. Nothing changes in your `statusline.conf` unless you pick something in the [Settings](#settings) tab. Three things to know:
 
 - The `2x usage` badge moves to the card of the two limits, and to the panel. In a small window, in the classic layout or with Claude Code's mouse switched off there is no card for it, so there it stays below the bars or in the status bar.
 - A weekly limit for one model (`wk:Opus`) stays in the status bar in a window that is too narrow for a fourth bar.
@@ -49,11 +50,24 @@ The first three fit in a terminal of 80 columns, a fourth from about 105. In les
 | `/bars still` | Shows them without the shine and the pulse |
 | `/bars off` | Hides them and stops the message, here and in your next sessions |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
+| `/bars settings` | Opens the panel on its `Settings` tab |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
 
 The `[-]` beside the bars is Claude Code's own button to hide them. Press `Ctrl+X` and then `Ctrl+A` to get them back. `/bars` tells you so too when they are hidden.
 
 If less motion is asked for on your computer or in Claude Code, the bars hold still by themselves. They also rest while their window is not in front, if your terminal says so.
+
+## Settings
+
+Click a bar and then `Settings`, or type `/bars settings`. In a low window, scroll down in the panel for the rest.
+
+- These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
+- `Simple` keeps the bars, the model, the folder, the git branch and what Claude is doing. `Full` shows everything in the list. `Simple` leaves the four parts under **In this panel** as they are.
+- What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
+- **Undo** takes back the last change, and **Put my old settings back** takes those lines out again.
+- `show_tool_counts` is the one setting that only the moving bars know. It hides the list of how often each tool was used.
+- The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
+- Without the status bar, in the desktop app and in VS Code you only see the switches that change something there.
 
 ## Where the numbers come from
 

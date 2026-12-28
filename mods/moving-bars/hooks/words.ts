@@ -54,9 +54,12 @@ function partsIn(line: string): Part[] {
     })
 }
 
-/** `lead` can stand beside the bars, the rest under them. What the panel tells is in none of them. */
-export function sorted(text: string): { lead: Part[]; left: Part[]; right: Part[] } {
-  const all = text.split('\n').flatMap(partsIn)
+/** `lead` can stand beside the bars, the rest under them. What the panel tells is in none of them, nor what is like one of `gone`. */
+export function sorted(text: string, gone: readonly RegExp[] = []): { lead: Part[]; left: Part[]; right: Part[] } {
+  const all = text
+    .split('\n')
+    .flatMap(partsIn)
+    .filter(({ runs }) => !gone.some(like => like.test(plain(runs))))
   const of = (kinds: readonly Kind[]): Part[] => all.filter(({ kind }) => kinds.includes(kind))
   return { lead: of(BESIDE_BARS), left: all.filter(({ kind }) => ![BESIDE_BARS, ON_THE_RIGHT, IN_PANEL].some(some => some.includes(kind))), right: of(ON_THE_RIGHT) }
 }

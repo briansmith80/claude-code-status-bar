@@ -1,20 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, EngineInterface, Register } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, ModelLimit, Part, Promo, Raised } from '../types'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { begun, clean, countsIn, ended, IDLE, paused, refused, resumed, started, stopped, wentOn } from './busy'
+import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
+import { blockIn, changed, goneIn, hiddenIn, isSet, SETTINGS, withBlock } from './conf'
+import type { Picks } from './conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
-import { PANEL_ROWS, PANEL_WIDE, panelOf } from './panel'
+import { PANEL_ROWS, PANEL_WIDE, panelOf, tabsOf } from './panel'
 import { isRunning, promoFrom } from './promo'
 import { readingOf } from './reading'
 import { modelLimitFrom } from './scoped'
+import { settingsOf } from './settings'
 import { styled, wideOf } from './styled'
 import type { Styled } from './styled'
-import { DEFAULT_LOOK, parseConf, THEMES, wantsActivity } from './theme'
+import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
 import { fitting, GAP, GOOD, readAll } from './view'
 import type { Fit } from './view'
@@ -41,6 +44,10 @@ const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as con
 const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as const, null, { shape: 'filling-1' })
 const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
 
+/** Which side of the panel shows, and what became of the last change in its settings. */
+const tab = atom({ plugin: 'status-bar-moving-bars', key: 'tab' } as const, 'usage')
+const saved = atom({ plugin: 'status-bar-moving-bars', key: 'saved' } as const, null, { shape: 'saved-1' })
+
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
 const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-3' })
 /** What the status bar wrote beside its bars, to stand beside these. */
@@ -60,23 +67,66 @@ const SAYS: Record<string, readonly [Mode, string]> = {
 
 /** statusline.conf is read again at most this often, so an edit shows without a restart. */
 const CONF_MS = 5000
-type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; hasActivity: boolean }
+/** `conf` is the text of statusline.conf, and `hasBar` says that the status bar is installed. */
+type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; conf: string; hasBar: boolean }
 let dress: { at: number; is: Promise<Dress> } | undefined
 /** Two drawings at once wait for the same read. */
 function dressNow($: EngineInterface, now: number): Promise<Dress> {
-  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, hasActivity: true })) }
+  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, conf: '', hasBar: false })) }
   return dress.is
+}
+/** Where the status bar has its files, by its own rule: another folder for Claude Code counts only if the bar is there, or is not in the usual one. */
+async function folder($: EngineInterface): Promise<string> {
+  const [home, profile, config] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR')])
+  const usual = `${home || profile}/.claude`
+  if (!config) return usual
+  const is = (path: string): Promise<boolean> => $.fs.exists(path).catch(() => false)
+  const [hasScript, hasConf, isUsual] = await Promise.all([is(`${config}/statusline-command.sh`), is(`${config}/statusline.conf`), is(`${usual}/statusline-command.sh`)])
+  return hasScript || hasConf || !isUsual ? config : usual
 }
 /** Files of the status bar's. One that isn't there is empty. */
 async function readKept($: EngineInterface, ...names: string[]): Promise<string[]> {
-  const [home, profile, config] = await Promise.all([$.env.get('HOME'), $.env.get('USERPROFILE'), $.env.get('CLAUDE_CONFIG_DIR')])
-  return Promise.all(names.map(name => $.fs.read(`${config || `${home || profile}/.claude`}/${name}`).catch(() => '')))
+  const at = await folder($)
+  return Promise.all(names.map(name => $.fs.read(`${at}/${name}`).catch(() => '')))
 }
 async function readDress($: EngineInterface): Promise<Dress> {
   const [noColor, ...off] = await Promise.all([$.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
-  const [text, kept] = await readKept($, 'statusline.conf', '.statusline-promo-cache')
+  const [text, kept, version] = await readKept($, 'statusline.conf', '.statusline-promo-cache', '.statusline-version')
   const look: Look = noColor ? { theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
-  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), hasActivity: wantsActivity(text!) }
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '' }
+}
+
+/** One change after the other, each on the file as it is by then. */
+let saving: Promise<void> = Promise.resolve()
+const COPY = '.before-settings'
+/** The words have to be written by the status bar first. */
+const savedOf = (conf: string, picks: Picks): string => (SETTINGS.some(({ key, where }) => where === 'words' && picks[key] === true && !isSet(conf, key)) ? 'Saved. What you switched on shows within a minute.' : 'Saved.')
+function save($: EngineInterface, by: (conf: string) => string, text: string): void {
+  saving = saving.then(async () => {
+    const done = await saveNow($, by, text).catch((error: unknown): Saved => ({ text: cut(`Not saved: ${error instanceof Error ? error.message : String(error)}`), isAlarm: true, undo: null }))
+    dress = undefined
+    await update($, saved, () => done)
+  }).catch(() => undefined)
+}
+async function saveNow($: EngineInterface, by: (conf: string) => string, text: string): Promise<Saved> {
+  const [at, id] = await Promise.all([folder($), $.session.id()])
+  const path = `${at}/statusline.conf`
+  // One that can't be read is not one that isn't there.
+  const isThere = await $.fs.exists(path)
+  const was = isThere ? await $.fs.read(path) : ''
+  if (was.includes('\ufffd')) throw new Error('statusline.conf has signs in it that would get lost.')
+  const to = by(was)
+  if (to !== was) {
+    if (isThere && blockIn(was) === '') await $.fs.copy(path, `${path}${COPY}`)
+    // The status bar may read it at any moment, so it changes in one step, or at least it changes: a link can't be replaced.
+    const next = `${path}.${id.slice(0, 8)}.new`
+    await $.fs.write(next, to)
+    await $.fs.rename(next, path).catch(async () => {
+      await $.fs.write(path, to)
+      await $.fs.remove(next).catch(() => undefined)
+    })
+  }
+  return { text, isAlarm: false, undo: blockIn(was) }
 }
 
 // ---- The context ----
@@ -375,13 +425,17 @@ const PANEL = 'usage'
 const isPanelOpen = async ($: EngineInterface): Promise<boolean> => (await $.ui.panes().catch(() => [])).some(({ id, isPlaced }) => id === PANEL && isPlaced)
 
 /** Opens it, or closes it when it is open. Says what became of it. */
-async function togglePanel($: EngineInterface): Promise<'open' | 'closed' | 'narrow'> {
+async function togglePanel($: EngineInterface, side: 'usage' | 'settings' = 'usage'): Promise<'open' | 'closed' | 'narrow'> {
+  const was = await read($, tab)
+  await update($, tab, () => side)
   if (await isPanelOpen($)) {
+    if (side === 'settings' && was !== side) return 'open'
     await $.ui.close({ id: PANEL })
     return 'closed'
   }
   // A question from last time is not asked again.
-  await update($, compacting, (was): Compacting => (was === 'runs' ? was : null))
+  await update($, compacting, (is): Compacting => (is === 'runs' ? is : null))
+  await update($, saved, () => null)
   const { isPlaced } = await $.ui.open({ id: PANEL, title: 'Usage', columns: PANEL_WIDE, rows: PANEL_ROWS })
   if (!isPlaced) {
     await $.ui.close({ id: PANEL })
@@ -423,7 +477,7 @@ let isInPanel = false
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, panel or demo', immediate: true }).catch(() => undefined)
+    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, panel, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
     // After a reload nobody would take the old one away.
@@ -540,13 +594,13 @@ export const register: Register = on => {
       void warn($).catch(() => undefined)
       return { text: picked === 'off' ? text : text + hint, isTextDisplayOnly: true }
     }
-    if (word === 'panel') {
-      const became = await togglePanel($)
-      return { text: became === 'open' ? 'Panel opened. /bars panel closes it.' : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
+    if (word === 'panel' || word === 'settings') {
+      const became = await togglePanel($, word === 'settings' ? word : 'usage')
+      return { text: became === 'open' ? `Panel opened. /bars ${word} closes it.` : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
     if (word !== 'demo') {
       const now = await modeNow($)
-      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, panel or demo.'}`, isTextDisplayOnly: true }
+      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, panel, settings or demo.'}`, isTextDisplayOnly: true }
     }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
@@ -572,20 +626,27 @@ export const register: Register = on => {
       }
       return next(e)
     }
-    const [{ gauges, from, isDemo, picked, isOn }, { look, isPlain, promo, hasActivity }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
+    // Drawn again when a setting was changed, and read then too.
+    await read($, saved)
+    const [{ gauges: all, from, isDemo, picked, isOn: isWanted }, { look, isPlain, promo, conf }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
+    const hidden = hiddenIn(conf)
+    const gauges = all.filter(({ kind }) => !hidden.includes(kind))
+    const isOn = isWanted && (isDemo || gauges.length > 0)
     // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
     const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
     const told = readAll(gauges, now)
-    const all = e.props.bodyColumns
-    const known = fitting(told, all).bars.map(({ bar }) => bar.kind)
+    const wide = e.props.bodyColumns
+    const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
     const hasWords = words !== null && e.props.maxRows >= 2
-    const isLive = doing !== null && hasActivity
-    const hasBusy = (isLive || (words !== null && words.busy !== '')) && e.props.maxRows >= (hasWords ? 3 : 2)
+    const isLive = doing !== null && isSet(conf, 'show_activity')
+    const hasCounts = isSet(conf, 'show_tool_counts')
+    const written = words === null || isLive || hasCounts ? (words?.busy ?? '') : uncounted(words.busy)
+    const hasBusy = (isLive || written !== '') && e.props.maxRows >= (hasWords ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
       raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy ? (['busy'] as const) : [])]
@@ -630,13 +691,13 @@ export const register: Register = on => {
     const { Box, Client, Link, Text } = $.ui.resolve(e)
     // Told by the card of a limit.
     const isTold = hasCard && isRunning(promo, now) && known.some(kind => kind !== 'context')
-    const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...(isTold ? (['promo'] as const) : [])], promo?.label)) : { lead: [], left: [], right: [] }
-    const beside = leadFor(lead, told, all)
-    const wide = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
-    if (e.surface === 'terminal') leadWide = wide
-    const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, all)
-    const columns = all - wide
-    const written = (runs: readonly Styled[]) => (
+    const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...hidden, ...(isTold ? (['promo'] as const) : [])], promo?.label), goneIn(conf)) : { lead: [], left: [], right: [] }
+    const beside = leadFor(lead, told, wide)
+    const taken = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
+    if (e.surface === 'terminal') leadWide = taken
+    const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, wide)
+    const columns = wide - taken
+    const drawn = (runs: readonly Styled[]) => (
       <Text wrap="truncate-end">
         {runs.map(({ text, color, dim, bold, href }) => {
           const one = (
@@ -652,25 +713,25 @@ export const register: Register = on => {
     return (
       <Box mono flexDirection="column" width="100%" {...(isApart && { marginTop: 1 })}>
         <Box width="100%" height={1}>
-          {wide > 0 && (
-            <Box width={wide} flexShrink={0}>
-              {written(sideBySide(beside))}
+          {taken > 0 && (
+            <Box width={taken} flexShrink={0}>
+              {drawn(sideBySide(beside))}
             </Box>
           )}
           <Client
             key="bars"
             module="./bars.tsx"
-            width={wide > 0 ? columns : '100%'}
+            width={taken > 0 ? columns : '100%'}
             height={1}
             props={{ gauges, promo, demoFrom: from, isWorking: e.props.isWorking, columns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
           />
         </Box>
-        {under.length > 0 && <Box height={1}>{written(under)}</Box>}
+        {under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: all, look, isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: wide, look, hasCounts, isPlain, isStill }} />
           ) : (
-            <Box height={1}>{written(styled(words!.busy))}</Box>
+            <Box height={1}>{drawn(styled(written))}</Box>
           ))}
       </Box>
     )
@@ -684,6 +745,10 @@ export const register: Register = on => {
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
     const all = e.props.text ?? ''
     const said = saidBy(all)
+    if (said !== null && hasHeard) {
+      const counts = countsIn(said.busy)
+      if (Object.keys(counts).length > 0) change($, is => recounted(is, counts), false)
+    }
     // Where the tools are heard here, its own line about them would only be written down for nothing.
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
     if (JSON.stringify(up) !== raisedAs) {
@@ -756,26 +821,53 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const now = await $.clock.now()
-    const [{ gauges }, known, words, stands, { look, isPlain, promo }] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), dressNow($, now), read($, minute)])
+    const [{ gauges }, known, words, stands, side, said, ofModel] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), read($, tab), read($, saved), read($, modelLimit), read($, minute)])
+    const { look, isPlain, promo, conf, hasBar } = await dressNow($, now)
+    const elements = $.ui.resolve(e)
+    const { Box } = elements
     const put = (to: Compacting) => (): void => void update($, compacting, was => (was === 'runs' ? was : to)).catch(() => undefined)
+    const isTerminal = e.surface === 'terminal'
+    const told = chatIn(words?.words ?? '')
 
-    return panelOf($.ui.resolve(e), {
-      gauges,
-      promo,
-      filling: known,
-      chat: chatIn(words?.words ?? ''),
-      compacting: stands,
-      look,
-      isPlain,
-      now,
-      columns: e.props.bodyColumns,
-      isTerminal: e.surface === 'terminal',
-      presses: {
-        // Claude Code refuses it while Claude works, so there is no use in asking.
-        ask: () => put(watching === undefined ? 'sure' : { text: 'Claude is still working. Try again when it is done.', isAlarm: true })(),
-        go: () => void compactNow($).catch(() => undefined),
-        leave: put(null),
-      },
-    })
+    return (
+      <Box flexDirection="column" gap={1} paddingX={1}>
+        {tabsOf(elements, side, to => void update($, tab, () => to).catch(() => undefined))}
+        {side === 'settings'
+          ? settingsOf(elements, {
+              conf,
+              hasBlock: blockIn(conf) !== '',
+              hasWords: hasBar,
+              isTerminal,
+              isPlain,
+              modelName: ofModel?.model ?? null,
+              saved: said,
+              columns: e.props.bodyColumns,
+              turns: {
+                pick: picks => save($, is => changed(is, picks), savedOf(conf, picks)),
+                theme: name => save($, is => changed(is, {}, name), 'Saved.'),
+                undo: () => save($, is => withBlock(is, said?.undo ?? ''), 'Undone.'),
+                back: () => save($, is => withBlock(is, ''), 'Your old settings are back.'),
+              },
+            })
+          : panelOf(elements, {
+              gauges,
+              promo,
+              filling: known && { ...known, usd: isSet(conf, 'show_cost') ? known.usd : null },
+              chat: { time: isSet(conf, 'show_duration') ? told.time : null, cost: isSet(conf, 'show_cost') ? told.cost : null, rate: isSet(conf, 'show_cost_rate') ? told.rate : null, out: isSet(conf, 'show_tokens') ? told.out : null },
+              compacting: stands,
+              look,
+              isPlain,
+              now,
+              columns: e.props.bodyColumns,
+              isTerminal,
+              presses: {
+                // Claude Code refuses it while Claude works, so there is no use in asking.
+                ask: () => put(watching === undefined ? 'sure' : { text: 'Claude is still working. Try again when it is done.', isAlarm: true })(),
+                go: () => void compactNow($).catch(() => undefined),
+                leave: put(null),
+              },
+            })}
+      </Box>
+    )
   })
 }
