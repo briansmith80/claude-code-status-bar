@@ -1299,3 +1299,24 @@ test('the demo shows the message too, and writes nothing down', async ($, on) =>
   expect(kept.told).toBe(undefined)
   await ui.unmount()
 })
+
+test('hidden by the [-], /bars says how to get them back', async ($, on) => {
+  const { ui } = await warned($, on, { five: 20 })
+  const answer = async (args: string): Promise<string> => ((await $.command.run({ command: 'bars', args } as never)) as { text: string }).text
+  const says = async (): Promise<boolean[]> => {
+    const all: boolean[] = []
+    for (const args of ['', 'demo', 'still', 'on', 'off', '']) all.push((await answer(args)).includes('ctrl+x ctrl+a'))
+    await answer('on')
+    return all
+  }
+  expect(await says()).toEqual([false, false, false, false, false, false])
+  await ui.unmount()
+  const hidden = (await $.ui.mount(band('terminal', { isCollapsed: true }))) as never as { unmount: () => Promise<void> }
+  // Switched off, they would not show either way.
+  expect(await says()).toEqual([true, true, true, true, false, false])
+  await hidden.unmount()
+  // And back again.
+  const shown = (await $.ui.mount(band('terminal'))) as never as { unmount: () => Promise<void> }
+  expect(await says()).toEqual([false, false, false, false, false, false])
+  await shown.unmount()
+})

@@ -51,6 +51,8 @@ All three fit in a terminal of 80 columns. In less room the weekly bar goes firs
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
 
+The `[-]` beside the bars is Claude Code's own button to hide them. Press `Ctrl+X` and then `Ctrl+A` to get them back. `/bars` tells you so too when they are hidden.
+
 If less motion is asked for on your computer or in Claude Code, the bars hold still by themselves. They also rest while their window is not in front, if your terminal says so.
 
 ## Where the numbers come from

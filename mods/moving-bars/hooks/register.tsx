@@ -215,6 +215,9 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 
 // ---- What shows ----
 
+/** Whether the person has put the bars away with Claude Code's own `[-]`. */
+let isHidden = false
+
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
 async function showing($: EngineInterface, now: number, canMove: boolean): Promise<{ gauges: Gauge[]; from: number; isDemo: boolean; picked: Mode; isOn: boolean }> {
   const [known, room, from, picked] = await Promise.all([read($, limits), read($, context), read($, demoFrom), modeNow($)])
@@ -349,6 +352,8 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'bars' }, async ($, e) => {
+    // Claude Code's own `[-]` hides them without a word to the mod, and only a person can take that back.
+    const hint = isHidden ? ' But they are hidden by the [-]. Press ctrl+x ctrl+a to show them.' : ''
     const word = e.args.trim().toLowerCase()
     const said = SAYS[word]
     if (said !== undefined) {
@@ -357,13 +362,16 @@ export const register: Register = on => {
       await $.store.set('mode', picked).catch(() => undefined)
       weigh($)
       void warn($).catch(() => undefined)
-      return { text, isTextDisplayOnly: true }
+      return { text: picked === 'off' ? text : text + hint, isTextDisplayOnly: true }
     }
     if (word === 'panel') {
       const became = await togglePanel($)
       return { text: became === 'open' ? 'Panel opened. /bars panel closes it.' : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
-    if (word !== 'demo') return { text: `Moving bars: ${await modeNow($)}. Type /bars on, still, off, panel or demo.`, isTextDisplayOnly: true }
+    if (word !== 'demo') {
+      const now = await modeNow($)
+      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, panel or demo.'}`, isTextDisplayOnly: true }
+    }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
     await update($, demoFrom, () => now)
@@ -373,10 +381,11 @@ export const register: Register = on => {
       const five = demoAt(DEMO_CLOSE_MS, now + DEMO_CLOSE_MS)?.gauges.find(one => one.kind === 'five_hour')
       if (five?.kind === 'five_hour') $.ui.toast(`Demo: ${warningOf(five, now + DEMO_CLOSE_MS)}`, { timeoutMs: WARNING_MS })
     })
-    return { text: `Playing the demo for ${DEMO_MS / 1000} seconds, with made-up numbers.`, isTextDisplayOnly: true }
+    return { text: `Playing the demo for ${DEMO_MS / 1000} seconds, with made-up numbers.${hint}`, isTextDisplayOnly: true }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    isHidden = e.props.isCollapsed
     if (e.surface === 'mobile' || e.props.hasSurvey) {
       isWatched = undefined
       return next(e)
