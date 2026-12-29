@@ -32,6 +32,8 @@ All notable changes to this project will be documented in this file.
 
   `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
 
+- **A pointer to the moving bars** (`show_mod_hint`, on by default). People who have the status bar and not the add-on see `✦ new: moving bars` at the end of the bar, a link to the notes on how to try it. It shows for one week from the first time, only on Claude Code 2.1.358 or newer, never once you have used the add-on, and it is the first part to go in a narrow window. `show_mod_hint=false` switches it off. The installers print the install line too, and `/claude-code-status-bar:configure` asks once whether you want to try it.
+
 - **Already use the status bar?** Nothing changes when you update. To try the moving bars, install the add-on with the line above, type `/bars demo`, then pick a place. To go back, type `/bars off` or remove the add-on in `/plugin`: the status bar is as it was.
 
 ### Fixed

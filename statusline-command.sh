@@ -130,7 +130,10 @@ REPO_RAW="${_ENV_REPO_RAW:-$REPO_RAW_DEFAULT}"
 CLAUDE_STATE_FILE="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
 PROMO_FLAG="tengu_goofy_hippo"
 PROMO_CACHE_FILE="${SCRIPT_DIR}/.statusline-promo-cache"
+MOD_HINT_FILE="${SCRIPT_DIR}/.statusline-mod-hint"
 PROMO_CHECK_INTERVAL=300  # seconds between looks at the state file
+MOD_HINT_SECONDS=604800   # the hint for the moving bars add-on shows for a week
+MOD_HINT_URL="https://github.com/briansmith80/claude-code-status-bar#already-use-the-status-bar"
 PROMO_RETRY_SECONDS=60    # minimum gap between looks that settle nothing
 PROMO_CACHE_RE='^([1-9][0-9]{9})( ([1-9][0-9]{9}) ([1-9][0-9]{9}) ([0-9A-Za-z.+%][0-9A-Za-z.+% ]{0,15}))?$'
 
@@ -877,6 +880,9 @@ usage_scoped=true
 # promotion for your account, with the time left; nothing otherwise. Read from
 # Claude Code's own state file (~/.claude.json): no request, nothing to set up.
 show_usage_promo=true
+# "new: moving bars" for one week on a Claude Code that can run the moving
+# bars add-on, and never once you have used it. false = never.
+show_mod_hint=true
 show_pr=true
 pr_link=true
 # Claude API status (status.claude.com). Opt-in early-warning segment: polls
@@ -997,6 +1003,7 @@ if [ "${STATUSLINE_DEMO:-}" = "1" ]; then
   # usage cache, which would vary the canned wk bar per machine/account.
   usage_scoped=false
   show_usage_promo=false
+  show_mod_hint=false
 fi
 
 # ── Post-config CLI Flags ─────────────────────────────────────
@@ -1057,6 +1064,7 @@ case "${1:-}" in
       printf 'show_usage_5h=%s\n'          "${show_usage_5h}"
       printf 'show_usage_7d=%s\n'          "${show_usage_7d}"
       printf 'show_usage_promo=%s\n'       "${show_usage_promo}"
+      printf 'show_mod_hint=%s\n'          "${show_mod_hint}"
       printf 'show_vim_mode=%s\n'          "${show_vim_mode}"
       printf 'show_worktree=%s\n'          "${show_worktree}"
       printf 'subagent_rows=%s\n'          "${subagent_rows}"
@@ -1087,6 +1095,7 @@ case "${1:-}" in
       "${SCRIPT_DIR}/.statusline-claude-status-cache"
       "${SCRIPT_DIR}/.statusline-promo-cache"
       "${SCRIPT_DIR}/.statusline-promo-cache.tmp"
+      "${SCRIPT_DIR}/.statusline-mod-hint"
       "${SCRIPT_DIR}/statusline.conf.example"
     )
     UNINSTALL_DIRS=(
@@ -3393,6 +3402,46 @@ if [ -n "$update_available" ]; then
     update_text="update available"
   fi
   add_seg "${CLR_ADD}${update_text}${CLR_RESET}" 9 "" "update"
+fi
+
+# ── Moving bars hint ─────────────────────────────────────────
+# One quiet word for people who have the status bar and not the moving bars
+# add-on (mods/moving-bars). Priority 9, so it is the first part to go in a
+# narrow window. It shows only on a Claude Code that can run the add-on, for
+# MOD_HINT_SECONDS from the first time it showed, and never where the add-on
+# was used: it keeps a file of its own under plugins/store, and tells this
+# script what it draws through STATUSLINE_ABOVE. Builtins only, no fork.
+if [ "$show_mod_hint" = "true" ] && [ -z "$_env_above" ]; then
+  mod_hint_on=1 mod_hint_first=""
+  for mod_hint_f in "${SCRIPT_DIR}"/plugins/store/status-bar-moving-bars*.json; do
+    [ -e "$mod_hint_f" ] && mod_hint_on=""
+    break
+  done
+  if [ -n "$mod_hint_on" ]; then
+    extract "version"
+    version_gt "${REPLY:-0}" "2.1.357" || mod_hint_on=""
+  fi
+  if [ -n "$mod_hint_on" ]; then
+    if [ -f "$MOD_HINT_FILE" ]; then
+      read -r mod_hint_first < "$MOD_HINT_FILE" 2>/dev/null || true
+    fi
+    case "$mod_hint_first" in
+      ''|*[!0-9]*)
+        # The first time: the week starts now. Where that can't be written down
+        # it would never end, so there is no hint then.
+        mod_hint_first=$NOW_EPOCH
+        printf '%s\n' "$mod_hint_first" 2>/dev/null > "$MOD_HINT_FILE" || mod_hint_on=""
+        ;;
+    esac
+  fi
+  # A clock that was set back reads as a week that is over.
+  if [ -n "$mod_hint_on" ] && [ "$NOW_EPOCH" -ge "$mod_hint_first" ] && [ $(( NOW_EPOCH - mod_hint_first )) -lt "$MOD_HINT_SECONDS" ]; then
+    if [ "$use_icons" = "true" ]; then mod_hint_text="✦ new: moving bars"; else mod_hint_text="new: moving bars"; fi
+    if [ "$pr_link" = "true" ]; then
+      mod_hint_text="${ESC_CH}]8;;${MOD_HINT_URL}${ESC_CH}\\${mod_hint_text}${ESC_CH}]8;;${ESC_CH}\\"
+    fi
+    add_seg "${CLR_INFO}${mod_hint_text}${CLR_RESET}" 9 "" "mod_hint"
+  fi
 fi
 
 # ── Terminal width + responsive directory ────────────────────

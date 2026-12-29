@@ -147,6 +147,37 @@ console.log("Set statusLine.refreshInterval=3");
 (No Node.js? Edit `settings.json` directly to add `"refreshInterval": 3` inside
 the `statusLine` block.) Tell the user changes take effect on the next response.
 
+## Step 6 — Offer the moving bars (once, and only where they can run)
+
+The moving bars are an optional add-on (`status-bar-moving-bars`): the context
+and the limits as bars above the message box that fill while Claude works. Skip
+this step without a word when either check says so:
+
+```bash
+claude --version   # needs 2.1.358 or newer
+ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/status-bar-moving-bars*.json 2>/dev/null   # a file here: already used, skip
+```
+
+Otherwise ask one AskUserQuestion: "Want to try the moving bars?" with the
+options **Show me how**, **Not now**, and **Don't mention it again**.
+
+- **Show me how**: you cannot run slash commands for the user, so print these
+  two lines for them to type, and say that Claude Code has to be started again
+  after the second one:
+
+  ```
+  /plugin marketplace add briansmith80/claude-code-status-bar
+  /plugin install status-bar-moving-bars@claude-code-status-bar
+  ```
+
+  Then: `/bars demo` shows it moving, `/bars split`, `/bars above` and
+  `/bars under` pick the place, `/bars settings` opens its settings, and
+  `/bars off` or removing the add-on in `/plugin` puts the status bar back as
+  it was. Nothing in `statusline.conf` changes until they pick something there.
+- **Not now**: change nothing.
+- **Don't mention it again**: write `show_mod_hint=false` (Step 4's rules), which
+  also takes the one-week `new: moving bars` hint out of the status bar.
+
 ---
 
 ## Appendix — full option reference
@@ -173,6 +204,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 - `usage_forecast` (default true) — ▲time-to-limit warning when on track to hit a limit before reset; quiet otherwise.
 - `usage_scoped` (default true) — swap the weekly bar to a per-model weekly cap ("wk:Fable") when that cap is running higher than the all-models one. Reads the OAuth usage data in the background; fail-silent where unavailable.
 - `show_usage_promo` (default true) — "2x usage (9d4h)" while Anthropic runs a usage promotion for the account, nothing otherwise. Read from Claude Code's own `~/.claude.json`, no request. With custom `line1`/`line2`/`line3`, add the `usage_promo` token.
+- `show_mod_hint` (default true) — "new: moving bars", a quiet pointer to the optional moving bars add-on. Shows for one week from the first time, only on Claude Code 2.1.358 or newer, and never once the add-on was used. `false` = never.
 - `usage_cache_seconds` (default 600) — OAuth usage refresh (fallback 5h/7d numbers on old Claude Code; the scoped-weekly data on new ones).
 - `context_warn_threshold` — `auto` (within 20k tokens of auto-compact, default) or a raw % like 80.
 - `auto_hide` (default true) — hide zero/empty values.

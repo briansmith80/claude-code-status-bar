@@ -901,7 +901,7 @@
     var DEFAULTS = {
       colour_theme:'default', bar_gradient:'true', icon_set:'classic', use_icons:'true',
       layout:'classic', dir_style:'auto', bar_width:'10', enable_truncation:'true', use_groups:'false',
-      usage_label:'countdown', usage_forecast:'true', usage_scoped:'true', show_usage_promo:'true',
+      usage_label:'countdown', usage_forecast:'true', usage_scoped:'true', show_usage_promo:'true', show_mod_hint:'true',
       show_claude_status:'false', claude_status_min:'major', claude_status_cache_seconds:'300',
       show_directory:'true', show_branch:'true', show_model:'true', show_context_bar:'true',
       show_usage_5h:'true', show_usage_7d:'true', show_cost:'true', show_cost_rate:'false',
@@ -1215,7 +1215,7 @@
         '',
         '# ── Segments (set =false to hide) ──',
         b('show_directory'), b('show_branch'), b('show_model'), b('show_context_bar'),
-        b('show_usage_5h'), b('show_usage_7d'), b('show_usage_promo'), b('show_cost'), b('show_cost_rate'),
+        b('show_usage_5h'), b('show_usage_7d'), b('show_usage_promo'), b('show_mod_hint'), b('show_cost'), b('show_cost_rate'),
         b('show_lines_changed'), b('show_dirty_count'), b('show_ahead_behind'), b('show_stash'),
         b('show_pr'), b('show_duration'), b('show_worktree'),
         b('show_vim_mode'), b('show_agent'), b('show_effort'), b('show_fast_mode'), b('show_tokens'),

@@ -455,6 +455,7 @@ All segments are on by default except token counts, cost rate, and the Claude AP
 | Cost | `$0.45` | `show_cost` | Green under $1, yellow $1-5, red $5+ |
 | Cost rate | `$2.10/hr` | `show_cost_rate` *(off)* | Burn rate; appears once the session is over a minute old |
 | Claude API status | `● Claude: major outage` | `show_claude_status` *(off)* | Opt-in early-warning badge; shows **only when Claude is degraded** (polls `status.claude.com` in the background, never on the render path). `claude_status_min=major` (default) shows major/critical, `minor` adds minor + maintenance; links to the status page when `pr_link=true` |
+| Moving bars hint | `✦ new: moving bars` | `show_mod_hint` | A pointer to the optional [moving bars](#moving-bars) add-on. Shows for one week, only on Claude Code 2.1.358 or newer, and never once you have used the add-on. The first part to go in a narrow window |
 | Update notice | `↑ 2.18.1` | *(automatic)* | Background version check against GitHub every 6 hours; shows the new version, links to its release notes, and `--update` installs it |
 | Live activity | *(its own line by default; place anywhere via `layout`)* | `show_activity` | Running tools, tool counts, subagents, todo progress; `activity_colour=false` for the classic all-dim look |
 

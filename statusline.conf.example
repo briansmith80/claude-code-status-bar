@@ -90,6 +90,11 @@
 # with the time left; nothing otherwise. Read in the background from Claude
 # Code's own ~/.claude.json: no request, nothing to update.
 # show_usage_promo=true
+#
+# "new: moving bars": one quiet word about the moving bars add-on, for a week,
+# on a Claude Code that can run it. It goes by itself once you have used the
+# add-on. false = never show it.
+# show_mod_hint=true
 
 # ── Claude API status (status.claude.com) ───────────────────
 # Opt-in early-warning badge — shows ONLY when Claude is degraded (nothing when
