@@ -11,7 +11,7 @@ Everything `statusline.conf` can do: layouts, icons, every segment and its switc
 
 ## Layouts (1–3 lines)
 
-By default the bar is two lines — **line 1** the metrics bar (directory, branch, model, context, usage limits, git state, duration, cost) and **line 2** the live activity line. Since v2.19.0 you can rearrange that across **up to three lines**, putting any segment on any line, in any order.
+By default the bar is two lines: **line 1** the metrics bar (directory, branch, model, context, usage limits, git state, duration, cost) and **line 2** the live activity line. Since v2.19.0 you can rearrange that across **up to three lines**, putting any segment on any line, in any order.
 
 With every part on, the two lines look like this:
 
@@ -24,11 +24,11 @@ Pick a preset with `layout=`:
 
 | Preset | Line 1 | Line 2 | Line 3 |
 |--------|--------|--------|--------|
-| `classic` *(default)* | all metrics | live activity | — |
+| `classic` *(default)* | all metrics | live activity | none |
 | `three-line` | model · context · usage · duration · cost | dir · branch · git state | live activity |
 | `stacked` | dir · branch · model · context · usage · cost | git state · duration | live activity |
 
-Or hand-build each line with a space-separated list of segment **tokens** (these override the preset, per line). **Quote any value with spaces** — `statusline.conf` is sourced as shell:
+Or hand-build each line with a space-separated list of segment **tokens** (these override the preset, per line). **Quote any value with spaces**, as `statusline.conf` is sourced as shell:
 
 ```bash
 # ~/.claude/statusline.conf
@@ -37,13 +37,13 @@ line2="dir branch lines_changed ahead_behind dirty stash pr"
 line3="activity"
 ```
 
-Reorder freely (e.g. activity on top), and set a line to `""` to hide that row. Tokens: `dir` `branch` `model` `context` `usage_5h` `usage_7d` `usage_promo` `lines_changed` `dirty` `ahead_behind` `stash` `pr` `duration` `worktree` `cost` `cost_rate` `vim` `agent` `effort` `fast_mode` `tokens` `claude_status` `update` `mod_hint` `activity`. A token still obeys its `show_*` toggle, unknown tokens are ignored, a segment lives on the first line that lists it, and segments you don't list anywhere won't show. The default (no `layout`/`line*` set) is byte-identical to previous versions.
+Reorder freely (e.g. activity on top), and set a line to `""` to hide that row. Tokens: `dir` `branch` `model` `context` `usage_5h` `usage_7d` `usage_promo` `lines_changed` `dirty` `ahead_behind` `stash` `pr` `duration` `worktree` `cost` `cost_rate` `vim` `agent` `effort` `fast_mode` `tokens` `claude_status` `update` `mod_hint` `activity`. A token still obeys its `show_*` toggle, unknown tokens are ignored, a segment lives on the first line that lists it, and segments you don't list anywhere won't show. With no `layout` or `line*` set you get the classic two lines.
 
-The `mod_hint` token is the one-week pointer to the moving bars. The presets place it for you: at the end of line 1 in `classic` and `three-line`, at the end of line 2 in `stacked`. With a `line1`/`line2`/`line3` of your own it shows only if you add the token.
+The `mod_hint` token is the one-week pointer to the moving bars. The presets place it for you: at the end of line 1 in `classic` and `three-line`, at the end of line 2 in `stacked` (or of the other line, where that one would hold nothing else: it never makes a row of its own). With a `line1`/`line2`/`line3` of your own it shows only if you add the token.
 
 ### Icons
 
-`icon_set=classic` (the default) keeps the original glyphs; `icon_set=modern` switches to a more coherent set — directory ↱, branch ⑂, lines-changed ⇄, and a duration ⏱ that fills a previously-empty slot (model ◆ is unchanged). `use_icons=false` removes all icons regardless of the set.
+`icon_set=classic` (the default) keeps the original glyphs; `icon_set=modern` switches to a more coherent set: directory ↱, branch ⑂, lines-changed ⇄, and a duration ⏱ that fills a previously-empty slot (model ◆ is unchanged). `use_icons=false` removes all icons regardless of the set.
 
 ## Segments
 
@@ -77,7 +77,7 @@ All segments are on by default except token counts, cost rate, and the Claude AP
 | Update notice | `↑ 2.18.1` | *(automatic)* | Background version check against GitHub every 6 hours; shows the new version, links to its release notes, and `--update` installs it |
 | Live activity | *(its own line by default; place anywhere via `layout`)* | `show_activity` | Running tools, tool counts, subagents, todo progress; `activity_colour=false` for the classic all-dim look |
 
-Every segment above is also a layout **token** you can assign to a specific line. Most token names match the toggle's `show_*` suffix (e.g. `usage_5h`, `lines_changed`), but a few are shorter — `vim` (`show_vim_mode`), `context` (`show_context_bar`), `dirty` (`show_dirty_count`). The token list under [Layouts](#layouts-13-lines) is the source of truth.
+Every segment above is also a layout **token** you can assign to a specific line. Most token names match the toggle's `show_*` suffix (e.g. `usage_5h`, `lines_changed`), but a few are shorter: `vim` (`show_vim_mode`), `context` (`show_context_bar`), `dirty` (`show_dirty_count`). The token list under [Layouts](#layouts-13-lines) is the source of truth.
 
 Before the first API response of a session, the bar shows a dim `Starting...` placeholder. That is normal; the real segments appear as soon as Claude Code sends model and context data.
 
@@ -122,7 +122,7 @@ The bar shows your Anthropic usage limits as colour-coded progress bars with res
 ```
 
 - **5hr** / **wk**: the rolling 5-hour and 7-day windows, each with the time remaining until reset.
-- **`wk:Fable`** (model-scoped swap, on by default): some plans have a per-model weekly cap alongside the all-models one — the "Fable" or "Opus" row on claude.ai's usage page. When that scoped cap is running **higher** than the all-models one, it binds first, so the weekly bar swaps to it and names the model. Under or at the all-models level, the plain `wk` bar stays. Pacing marker, countdown, and burn-rate forecast all compute on whichever limit is shown. Set `usage_scoped=false` for the plain all-models bar always.
+- **`wk:Fable`** (model-scoped swap, on by default): some plans have a per-model weekly cap alongside the all-models one, the "Fable" or "Opus" row on claude.ai's usage page. When that scoped cap is running **higher** than the all-models one, it binds first, so the weekly bar swaps to it and names the model. Under or at the all-models level, the plain `wk` bar stays. Pacing marker, countdown, and burn-rate forecast all compute on whichever limit is shown. Set `usage_scoped=false` for the plain all-models bar always.
 - **`│` pacing marker**: where your usage *should* be for even consumption across the window. Bar past the marker means you are ahead of pace and may hit the limit early; behind it means you have headroom.
 - **Burn-rate forecast**: when you're on track to hit a limit *before* it resets, the countdown turns into a `▲time-to-limit` warning (e.g. `▲1h20m`). It stays quiet while you're under pace, so it only speaks up when it matters. Set `usage_forecast=false` for the plain countdown always.
 - **`~` suffix** (e.g. `37%~`): the data came from the OAuth cache and is stale (more than two refresh intervals old).
@@ -164,7 +164,7 @@ On Windows the script takes ~285ms to run, so keep `refreshInterval` at `2` or h
 - **Gradient bars** (`bar_gradient`, on by default): each filled cell is interpolated along the theme's gradient (the `default` theme uses a green→red heat ramp). `false` gives flat bars; `heat` forces green→red on any theme. No-op under `mono`/`NO_COLOR`. Preview with `--demo`.
 - **Context warnings are compaction-aware**: Claude Code auto-compacts at a fixed reserve below the window (~83% of a 200k window, ~92% of a 400k one, ~97% of a 1M one). Many 1M models use an auto-compact window near 400k without any setting, and since 2.1.336 Claude Code counts the percentage against that one. The bar works the size out from the tokens and shows it, for example `27% of 400k`. Before Claude's first answer there is nothing to work it out from, so it can say `0% of 1M` until then, and in the first few percent the size is a best guess. With `context_warn_threshold=auto` (default) the `│` marker sits at that point and `▲` fires within 20k tokens of it. Honours `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the `autoCompactWindow` setting, and `DISABLE_AUTO_COMPACT`; set a number to use a fixed percentage instead.
 - **Animated effects** (opt-in `activity_pulse`, `activity_scanner`): need a low **odd** `refreshInterval` such as `3` to animate, otherwise they sit static. `/claude-code-status-bar:configure` can set it for you.
-- **Claude API status** (opt-in `show_claude_status`, off by default): a degraded-only early-warning badge fed by the public [`status.claude.com`](https://status.claude.com) page. It polls in the background (never on the render path, so it can't slow or block the bar) and appears **only when Claude is degraded** — `claude_status_min=major` (default) shows major/critical outages, `minor` also surfaces minor degradation and maintenance windows. It's an early warning, not ground truth: a status page is reactive and can lag a live incident.
+- **Claude API status** (opt-in `show_claude_status`, off by default): a degraded-only early-warning badge fed by the public [`status.claude.com`](https://status.claude.com) page. It polls in the background (never on the render path, so it can't slow or block the bar) and appears **only when Claude is degraded**: `claude_status_min=major` (default) shows major/critical outages, `minor` also surfaces minor degradation and maintenance windows. It's an early warning, not ground truth: a status page is reactive and can lag a live incident.
 - **Usage promotions** (`show_usage_promo`, on by default): while Anthropic runs a promotion such as doubled usage for your account, the bar shows `2x usage (9d4h)` with the time left, and nothing the rest of the time. Anthropic sends the promotion (start, end and label, so `3x` works too) to Claude Code, which keeps it in `~/.claude.json`; the bar reads it from there in the background, so there is no request and nothing to update when a new one starts. It is an undocumented field: if Claude Code changes it, the badge stops showing until the bar is updated. It also needs Claude Code to fetch its feature flags, which some privacy settings turn off. If you set your own `line1`/`line2`/`line3`, add the `usage_promo` token where you want it.
 - **Git results are cached** (`git_cache_seconds=5`, default): each folder's branch, dirty count and ahead/behind are reused for 5 seconds by every session, then refreshed by a background job, so most renders run no git at all. A branch switch or new file can show up a few seconds late. `git_cache_seconds=0` runs git on every render (the old behaviour). For huge or network-mounted repos, `git_untracked=false` skips the untracked-file scan and `git_timeout=N` caps each git call.
 - **Session file for other tools** (opt-in `session_file`, off by default): Claude Code tells only the status line the real context window size (1M vs 200k); hooks never see it. With `session_file=true` the script keeps `~/.claude/.statusline-sessions/<session_id>.json` up to date so a local tool (a terminal panel, say) can show each session's context use. One line of JSON: `{"session_id":"…","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"…","at":<epoch>}`. `total_input_tokens` is the tokens in context now (Claude Code 2.1.132+), `used_percentage` is Claude Code's own (since 2.1.336 it counts against the auto-compact window, not `context_window_size`), `compact_at` the token count where auto-compact fires (same rules as the `│` marker; `null` when compaction is off), and any value Claude Code didn't send is `null`. The file is written through a temp file and a rename, only when a value changes (`at` is the time of that change), and swept after 7 days untouched. The bar's output is the same with it on or off.

@@ -58,7 +58,7 @@
 #   dir branch model context usage_5h usage_7d usage_promo
 #   lines_changed dirty
 #   ahead_behind stash pr duration worktree cost cost_rate vim agent
-#   effort fast_mode tokens update mod_hint activity
+#   effort fast_mode tokens claude_status update mod_hint activity
 # Notes: 'activity' is the live line (needs Node.js). Unknown tokens are
 # ignored. A token still obeys its show_* toggle — a disabled segment never
 # appears even if listed. Segments you don't list anywhere won't show.
@@ -100,8 +100,9 @@
 # used the add-on. It shows only where there is room for it beside everything
 # else: it is the first part to go in a narrow window, and it never shortens
 # the folder path. classic and three-line have it at the end of line 1,
-# stacked at the end of line 2. With a line1/line2/line3 of your own, add the
-# mod_hint token to see it. false = never show it.
+# stacked at the end of line 2 (or of the other line, where that one would
+# hold nothing else: it never makes a row of its own). With a line1/line2/line3
+# of your own, add the mod_hint token to see it. false = never show it.
 # show_mod_hint=true
 
 # ── Claude API status (status.claude.com) ───────────────────

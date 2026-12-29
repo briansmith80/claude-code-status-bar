@@ -116,6 +116,21 @@ width_without_hint() {
   [ -d "$(stamp)" ]
 }
 
+@test "mod hint: no hint where the folder can't take a new stamp" {
+  # No stamp yet, and a folder that takes no new file: the week could never
+  # start. Root and Windows write there anyway, so the case can't be made.
+  chmod a-w "${TEST_HOME}/.claude"
+  if [ -w "${TEST_HOME}/.claude" ]; then
+    chmod u+w "${TEST_HOME}/.claude"
+    skip "a folder without write permission can still be written here"
+  fi
+  run_statusline "$NEW_JSON"
+  chmod u+w "${TEST_HOME}/.claude"
+  [[ "$(strip_ansi "$output")" == *"Opus"* ]]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ ! -e "$(stamp)" ]
+}
+
 @test "mod hint: show_mod_hint=false switches it off, and nothing is written" {
   echo "show_mod_hint=false" > "${TEST_HOME}/.claude/statusline.conf"
   run_statusline "$NEW_JSON"
@@ -256,6 +271,24 @@ width_without_hint() {
   write_conf "enable_truncation=false" "dir_style=full" "max_width=$(( w + 20 ))"
   run_statusline "$PATH_JSON"
   [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "*"  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+}
+
+@test "mod hint: with use_groups the brackets count, so it shows only where it truly fits" {
+  # The bar without the hint, then the hint needs 2 cells and its own 18.
+  write_conf "use_groups=true" "show_mod_hint=false" "max_width=400"
+  run_statusline "$FULL_JSON"
+  line1_width; local w=$REPLY
+  [[ "$(plain_line 1)" == *"["*"]"* ]] || { echo "no groups: $(plain_line 1)"; return 1; }
+  write_conf "use_groups=true" "max_width=$(( w + 19 ))"
+  run_statusline "$FULL_JSON"
+  [[ "$(plain_line 1)" != *"moving bars"* ]] || { echo "one cell short: $(plain_line 1)"; return 1; }
+  line1_width; [ "$REPLY" -eq "$w" ]
+  [ ! -e "$(stamp)" ]
+  write_conf "use_groups=true" "max_width=$(( w + 20 ))"
+  run_statusline "$FULL_JSON"
+  [[ "$(plain_line 1)" == *"$HINT" ]] || { echo "it fits: $(plain_line 1)"; return 1; }
+  line1_width; [ "$REPLY" -eq $(( w + 20 )) ]
+  [ -f "$(stamp)" ]
 }
 
 @test "mod hint: the week starts only when the hint was printed" {

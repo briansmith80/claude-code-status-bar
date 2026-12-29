@@ -68,10 +68,10 @@ Gate the segment behind a `show_<thing>` config default, keep it fork-free
 ## Pull requests
 
 1. Keep tests green (`bats tests/`) and ShellCheck clean; add tests for new behaviour.
-2. If you changed `statusline-command.sh`, `statusline-helper.js`, or
-   `statusline-subagent.js`, regenerate the checksum manifest with
+2. If you changed `statusline-command.sh`, `statusline-helper.js`,
+   `statusline-subagent.js` or `statusline.conf.example`, regenerate the checksum manifest with
    `scripts/update-sha256sums.sh` (CI fails on drift).
-3. Update docs (README, `CLAUDE.md`, `statusline.conf.example`) for any new config.
+3. Update docs for any new config: `README.md` and the pages under `docs/` (settings go in `docs/configuration.md`), `CLAUDE.md` and `statusline.conf.example`. Keep the README short.
 4. Don't bump `VERSION`/`CHANGELOG.md` in feature PRs — releases are batched by the maintainer.
 5. Open the PR against `main` with a clear description of the change and why.
 

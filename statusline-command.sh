@@ -1091,7 +1091,7 @@ case "${1:-}" in
     ;;
   --uninstall)
     # Interactive removal of all files installed under ~/.claude/.
-    # Mirrors the README "Uninstall" file list. statusline.conf is
+    # Mirrors the file list under "Manual removal" in docs/install.md. statusline.conf is
     # handled separately so the user can keep their config.
     UNINSTALL_FILES=(
       "${SCRIPT_DIR}/statusline-command.sh"
@@ -3510,6 +3510,9 @@ fi
 # CC_ROW_FLOOR: 21 to 23 columns give 20, and 20 or fewer are left alone.
 # max_width is taken as it is, the tput fallback too, and with no version on
 # stdin (anything but Claude Code) COLUMNS counts in full, as it always did.
+# Measured with the statusLine setting as the installers write it. With a
+# "padding" of your own in that setting the row can be another width: set
+# max_width then.
 CC_ROW_MARGIN=4
 CC_ROW_FLOOR=20
 cc_cols="${COLUMNS:-}"
@@ -3535,7 +3538,11 @@ if [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ] || [ -n "$mod_
     # Claude Code >= 2.1.153 sets COLUMNS for statusline commands; prefer it
     # because tput cols is unreliable when output is captured (no tty).
     term_width="$cc_cols"
-    [ -z "$term_width" ] && { term_width=$(tput cols 2>/dev/null) || true; }
+    # tput is asked only where the width was asked before the hint came: a
+    # bar that needs the width for the hint alone takes 120, with no fork.
+    if [ -z "$term_width" ] && { [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ]; }; then
+      term_width=$(tput cols 2>/dev/null) || true
+    fi
     [ -z "$term_width" ] && term_width=120
   fi
 fi
@@ -3559,44 +3566,54 @@ fi
 # "  " separator, and the dir->branch connector — branch right after dir uses
 # the attached " on <icon>branch" form with no separator, reproducing the
 # pre-2.19 combined segment exactly. The connector's extra width is accounted
-# for in both width passes via branch_attached_w (replaces the old forking
-# calc_total_width — totals are summed inline, REPLY-convention friendly).
+# for in both width passes via branch_attached_w, and so are the brackets of
+# use_groups (line_width, the one sum both passes use: no fork).
 # The moving bars hint (mod_hint_idx) is the one part that may never cost
 # another its place: (1) leaves it out, (2) drops it first, also where
 # truncation is off, and (3) notes in mod_hint_shown that it was put out.
+# Width of one line as step (3) of assemble_line would draw it from the parts
+# still in it, into REPLY. $1: the index of a part to leave out ("" for none).
+# Reads assemble_line's idxs, af and cnt. With use_groups it counts what the
+# brackets take too: group_open and group_close round each group and one
+# space, not two, between the parts inside it. Builtins only, no fork.
+line_width() {
+  local skip="${1:-_}" k ix w=0 f=1 prev_idx=-1 grp="" g
+  for (( k=0; k<cnt; k++ )); do
+    ix="${idxs[$k]}"
+    if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[$ix]:-}" ]; then continue; fi
+    if [ "$ix" = "$skip" ]; then prev_idx="$ix"; continue; fi
+    if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
+      w=$(( w + branch_attached_w )); prev_idx="$ix"; continue
+    fi
+    g=""
+    [ "$use_groups" = "true" ] && g="${seg_groups[$ix]:-}"
+    if [ -n "$g" ]; then
+      if [ "$g" != "$grp" ]; then
+        [ -n "$grp" ] && w=$(( w + ${#group_close} ))
+        [ "$f" = "1" ] && f=0 || w=$(( w + 2 ))
+        w=$(( w + ${#group_open} )); grp="$g"
+      else
+        w=$(( w + 1 ))
+      fi
+    else
+      if [ -n "$grp" ]; then w=$(( w + ${#group_close} )); grp=""; fi
+      [ "$f" = "1" ] && f=0 || w=$(( w + 2 ))
+    fi
+    w=$(( w + ${seg_widths[$ix]:-0} ))
+    prev_idx="$ix"
+  done
+  [ -n "$grp" ] && w=$(( w + ${#group_close} ))
+  REPLY=$w
+}
+
 assemble_line() {
   local plan="$1"
   set -- $plan
-  local cnt=$# idxs ix k prev_idx total f
+  local cnt=$# idxs ix k total
   [ "$cnt" -eq 0 ] && { REPLY=""; return 0; }
   idxs=( "$@" )
-
-  # (1) dir auto-collapse, decided against THIS line's width.
-  if [ "$dir_style" = "auto" ] && [ -n "${dir_seg_idx:-}" ]; then
-    local has_dir=0
-    total=0; f=1; prev_idx=-1
-    for ix in "${idxs[@]}"; do
-      [ -n "${seg_above[$ix]:-}" ] && continue
-      # The hint may not shorten the path: the sum is the bar's without it.
-      if [ "$ix" = "${mod_hint_idx:-_}" ]; then prev_idx="$ix"; continue; fi
-      [ "$ix" = "$dir_seg_idx" ] && has_dir=1
-      if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
-        total=$(( total + branch_attached_w ))
-      else
-        [ "$f" = "1" ] && f=0 || total=$(( total + 2 ))
-        total=$(( total + ${seg_widths[$ix]:-0} ))
-      fi
-      prev_idx="$ix"
-    done
-    if [ "$has_dir" = "1" ] && [ -n "$term_width" ] && [ "$total" -gt "$term_width" ] 2>/dev/null; then
-      seg_vals[$dir_seg_idx]="$dir_seg_base"
-      visible_width "$dir_seg_base"; seg_widths[$dir_seg_idx]=$REPLY
-    fi
-  fi
-
-  # (2) priority truncation, scoped to THIS line. With truncation off it
-  # still runs for a line that holds the hint, and then only the hint can go
-  # (hint_k: its place in this line, -1 for none).
+  # af: which parts are still in the line. hint_k: the hint's place in this
+  # line, -1 for none.
   local af=() hint_k=-1
   for (( k=0; k<cnt; k++ )); do af[$k]=1; done
   if [ -n "$mod_hint_idx" ]; then
@@ -3604,20 +3621,27 @@ assemble_line() {
       if [ "${idxs[$k]}" = "$mod_hint_idx" ]; then hint_k=$k; break; fi
     done
   fi
+
+  # (1) dir auto-collapse, decided against THIS line's width. The hint may
+  # not shorten the path: the sum is the bar's without it.
+  if [ "$dir_style" = "auto" ] && [ -n "${dir_seg_idx:-}" ]; then
+    local has_dir=0
+    for ix in "${idxs[@]}"; do
+      [ -n "${seg_above[$ix]:-}" ] && continue
+      [ "$ix" = "$dir_seg_idx" ] && has_dir=1
+    done
+    line_width "${mod_hint_idx:-_}"; total=$REPLY
+    if [ "$has_dir" = "1" ] && [ -n "$term_width" ] && [ "$total" -gt "$term_width" ] 2>/dev/null; then
+      seg_vals[$dir_seg_idx]="$dir_seg_base"
+      visible_width "$dir_seg_base"; seg_widths[$dir_seg_idx]=$REPLY
+    fi
+  fi
+
+  # (2) priority truncation, scoped to THIS line. With truncation off it
+  # still runs for a line that holds the hint, and then only the hint can go.
   if [ "$enable_truncation" = "true" ] || [ "$hint_k" != "-1" ]; then
     while :; do
-      total=0; f=1; prev_idx=-1
-      for (( k=0; k<cnt; k++ )); do
-        ix="${idxs[$k]}"
-        if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[$ix]:-}" ]; then continue; fi
-        if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
-          total=$(( total + branch_attached_w ))
-        else
-          [ "$f" = "1" ] && f=0 || total=$(( total + 2 ))
-          total=$(( total + ${seg_widths[$ix]:-0} ))
-        fi
-        prev_idx="$ix"
-      done
+      line_width ""; total=$REPLY
       [ "$total" -le "$term_width" ] 2>/dev/null && break
       local worst=-1 worstp=0
       for (( k=0; k<cnt; k++ )); do

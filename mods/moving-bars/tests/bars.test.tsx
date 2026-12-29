@@ -351,6 +351,55 @@ test('/bars off in another chat is followed here within a minute, and what is pi
   await ui.unmount()
 })
 
+test('a /bars word typed here while the store is being read is not undone by that older answer', async ($, on) => {
+  let other: unknown
+  /** While set, a read of the mode waits for it, and then answers what was there when it was asked. */
+  let hold: Promise<void> | undefined
+  let entered = (): void => undefined
+  const held: unknown[] = []
+  const clock = engine(on, { kept: null })
+  on('store.get', async (_, e) => {
+    if ((e as { key?: string }).key !== 'mode') return { value: undefined } as never
+    const was = other
+    if (hold !== undefined) {
+      held.push(was)
+      entered()
+      await hold
+    }
+    return { value: was } as never
+  })
+  on('store.set', (_, e) => {
+    const { key, value } = e as { key?: string; value?: unknown }
+    if (key === 'mode') other = value
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  const isThere = async (): Promise<boolean> => (await ui.find({ type: 'Client' })) !== undefined
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(await isThere()).toBe(true)
+  // This chat's next look asks the store, and /bars off is typed here before the answer is back.
+  let release = (): void => undefined
+  hold = new Promise<void>(done => (release = done))
+  const asked = new Promise<void>(done => (entered = done))
+  const look = clock.advance(60_000)
+  await asked
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect([other, await isThere()]).toEqual(['off', false])
+  hold = undefined
+  release()
+  await look
+  await clock.settle()
+  // The answer that came back was from before the word, and the word stands.
+  expect([held, await isThere()]).toEqual([['moving'], false])
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(await isThere()).toBe(false)
+  await ui.unmount()
+})
+
 /** This chat beside another one. `shared.mode` is what the store of them both says, and while `shared.isRefused` this chat can't write its own mode down. */
 async function twoChats($: Engine, on: On) {
   const shared: { mode?: unknown; isRefused: boolean } = { isRefused: false }

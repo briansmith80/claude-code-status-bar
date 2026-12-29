@@ -14,6 +14,8 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
   /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
   ```
 
+  From a shell: `claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**.
+
   Then type `/bars demo`. If nothing shows, start Claude Code again.
 
   Point at a bar for a small card with more: when the limit resets, where an even pace would be and whether it lasts, or how much room is left before a compact.
@@ -32,7 +34,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
   - **Above**: everything above the message box.
   - **Under**: the status bar stays where it always was, and its bars move there. No card and no click in that place, as Claude Code gives an add-on plain text there. `/bars split` or `/bars above` brings the bars back above the message box.
 
-  With the moving bars on, they also write the rows of Claude Code's agent list, under the message box, in their own look: the name, the model, how long it has run, how much is in its context and what it cost (`Count files slowly  Haiku  25s  75k ctx  $0.03`). These rows have no tok/s and no sparkline. An agent that has a row there is not named a second time above the message box. `/bars off`, or **Agent rows** off in the settings tab, gives the rows back to Claude Code or to the `status-bar-agent-rows` add-on. Both add-ons can be installed together.
+  With the moving bars on, they also write the rows of Claude Code's agent list, under the message box, in their own look: the name, the model, how long it has run, how much is in its context and what it cost (`Count files slowly  Haiku  25s  75k ctx  $0.03`). These rows have no tok/s and no sparkline. An agent that has a row there is not named a second time above the message box. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent rows** off in the settings tab gives them back to Claude Code. Both add-ons can be installed together.
 
   `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
 
@@ -41,23 +43,17 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
   - It shows for one week. The week starts with the first time it was really printed, and the pointer is gone for good after your first chat with the add-on.
   - It shows only on Claude Code 2.1.358 or newer, which can run the add-on.
   - It never costs you another part of the bar. It is the first part to go in a narrow window, before the update notice. It never shortens the folder path either: it shows only when it fits beside the bar as the bar would have been without it.
-  - In the `classic` and `three-line` layouts it stands at the end of line 1, in `stacked` at the end of line 2. With a `line1`, `line2` or `line3` of your own it shows only if you add the `mod_hint` token.
+  - In the `classic` and `three-line` layouts it stands at the end of line 1, in `stacked` at the end of line 2 (or of the other line, where that one would hold nothing else). With a `line1`, `line2` or `line3` of your own it shows only if you add the `mod_hint` token.
   - `show_mod_hint=false` switches it off.
 
   The installers print the install line too, `/claude-code-status-bar:setup` names it at its end, and `/claude-code-status-bar:configure` asks whether you want to try it, until you pick **Don't mention it again**.
 
-- **Already use the status bar?** Updating the status bar adds one thing: `✦ new: moving bars` at the end of the bar for a week. `show_mod_hint=false` hides it. The moving bars themselves are a separate install. To try them, type the install line above in Claude Code. If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again. Then type `/bars demo` and pick a place. To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
+- **Already use the status bar?** Updating the status bar adds one thing: `✦ new: moving bars` at the end of the bar for a week. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. To try them, type the install line above in Claude Code. If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again. Then type `/bars demo` and pick a place. To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
 
 ### Fixed
 
 - **At some window widths Claude Code cut the end of the bar with `…`.** Claude Code tells the bar the window's whole width, and its row is 4 cells narrower. The bar now counts with that. It does so in each of its lines, and a `max_width` of your own still counts as you wrote it.
 - **The activity line showed tools that had long finished as still running**, with a timer that kept counting (`Bash … 46m57s`), and counted too few finished ones. Claude Code now also writes copies of earlier messages into the transcript, and the activity helper took those for new work. It reads only the conversation itself now, and forgets what it had wrongly remembered.
-- **Moving bars, found and put right before their first release:**
-  - In split, the row with the folder and the chat's numbers could be gone after `/clear` or a resumed chat, until the window's width changed.
-  - While you dragged the window wider or narrower in split, that row could be drawn for an older width.
-  - `/bars on` in one chat was missed by another chat where `/bars off` was typed less than a minute before.
-  - The rows of agents that another agent started were worked out two columns too wide for each level, so their end could be cut.
-  - The add-on leaves its own small file the first time it loads, so the pointer in the status bar goes away after your first chat with it, with an API key too. The status bar also looks for that file in the folder of `CLAUDE_CONFIG_DIR` when its own files are in another one.
 
 ### Good to know
 
@@ -69,7 +65,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 ### Internal
 
-- The suite now has TESTCOUNT_BATS tests. The add-on has TESTCOUNT_MOD of its own, run with `claude plugin test mods/moving-bars`.
+- The suite now has 397 tests. The add-on has 214 of its own, run with `claude plugin test mods/moving-bars`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27

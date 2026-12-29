@@ -108,7 +108,7 @@ env_conf='colour_theme=nord
 usage_forecast=true'
 script="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh"
 tmpdir="$(mktemp -d)"; printf '%s\n' "$env_conf" > "$tmpdir/statusline.conf"
-echo '{"cwd":"/tmp/demo","model":{"display_name":"Opus 4.8 (1M context)"},"context_window":{"used_percentage":78,"context_window_size":1000000,"total_input_tokens":780000},"total_cost_usd":1.23,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":'"$(( $(date +%s) + 5400 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( $(date +%s) + 200000 ))"'}}}' \
+echo '{"cwd":"/tmp/demo","model":{"display_name":"Opus 5.6 (1M context)"},"context_window":{"used_percentage":78,"context_window_size":1000000,"total_input_tokens":780000},"total_cost_usd":1.23,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":'"$(( $(date +%s) + 5400 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( $(date +%s) + 200000 ))"'}}}' \
   | CLAUDE_CONFIG_DIR="$tmpdir" COLUMNS=200 bash "$script" 2>/dev/null || true
 rm -rf "$tmpdir"
 ```
@@ -204,7 +204,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 
 ### Layout
 - `layout` — `classic` (default), `three-line`, `stacked`.
-- `line1` / `line2` / `line3`: space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `update`, `mod_hint`, `activity`.
+- `line1` / `line2` / `line3`: space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `claude_status`, `update`, `mod_hint`, `activity`.
 - `bar_width` (default 10) · `branch_max_length` (default unlimited) · `dir_style` — `auto` (default) / `full` / `basename` · `enable_truncation` (default true) · `max_width`.
 - `use_groups` (default false) · `group_open` / `group_close` (default `[` / `]`).
 

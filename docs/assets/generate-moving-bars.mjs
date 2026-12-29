@@ -47,19 +47,19 @@ const count = DEMO_MS / FRAME_MS
 // ---- Made-up input ----
 
 const dyed = (code, words) => `\x1b[${code}m${words}\x1b[0m`
-/** One line of the status bar, as statusline-command.sh writes it with its usual settings and `show_tokens=true`. The mod takes the three bars out and keeps the words. */
+/** One line of the status bar, as statusline-command.sh writes it with its usual settings, so what a new install shows. The mod takes the three bars out and keeps the words. */
 const STATUS_BAR = [
   dyed('0;36', '~/my-app') + dyed('0;35', ' on ↱ main'),
   dyed('38;5;208', '◆ Opus 5.6'),
   dyed('0;36', 'eff:high'),
   `${dyed('0;32', '██░░░░░░│░')} ${dyed('0;32', '19% of 200k')}`,
-  dyed('0;36', '104k in 2.1k out'),
   `5hr (2h45m) ${dyed('0;32', '██░░│░░░░░')} ${dyed('0;32', '18%')}`,
   `wk (2d19h) ${dyed('0;32', '███░░░│░░░')} ${dyed('0;32', '31%')}`,
   dyed('0;36', '12m'),
   dyed('0;32', '$0.45'),
 ].join('  ')
-const CONF = 'show_tokens=true'
+/** The person's statusline.conf: empty, as after a new install. */
+const CONF = ''
 
 const file = name => ({ file_path: `src/${name}` })
 const tests = { command: 'npm test', description: 'Run the signup tests' }

@@ -357,7 +357,10 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 let modeKept: Mode | undefined
 /** `/bars off` in another chat is meant for this one too: what was picked there since the last look is picked here. */
 async function followMode($: EngineInterface): Promise<void> {
+  const before = modeKept
   const kept = modeOf(await $.store.get('mode'))
+  // A `/bars` word typed here while the answer was on its way is newer than that answer: the next look settles it.
+  if (modeKept !== before) return
   const isNews = modeKept !== undefined && kept !== modeKept
   // Where it could not be taken over, it is still news at the next look.
   if (isNews) await update($, mode, () => kept)

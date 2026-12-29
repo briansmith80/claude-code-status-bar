@@ -52,6 +52,17 @@ The only network requests the tool can make are:
 There are no other network calls, no third-party servers, and no telemetry
 endpoints.
 
+## The add-ons
+
+The two optional add-ons (`status-bar-moving-bars` and `status-bar-agent-rows`)
+run inside Claude Code and make no network requests at all. They read what
+Claude Code tells an add-on about the chat (limits, context, cost, the agent
+list) and the status bar's own settings file. The moving bars keep one small
+file of their own on your machine (your last limits and your `/bars` choice)
+and change `statusline.conf` only when you pick something in their settings.
+They never read your login. The full list:
+[what the moving bars read and change](mods/moving-bars/README.md#what-it-reads-and-changes).
+
 ## Permissions
 
 The tool does not require or request "bypass permissions" mode and does not
@@ -63,4 +74,4 @@ your `~/.claude/` directory.
 Questions or concerns: please open an issue at
 <https://github.com/briansmith80/claude-code-status-bar/issues>.
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-29_

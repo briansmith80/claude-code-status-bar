@@ -137,6 +137,24 @@ act_json() {
   [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "*"\$1.25" ]] || { echo "$(plain_line 1)"; return 1; }
 }
 
+@test "row margin: a grouped bar (use_groups) counts its brackets and stays inside the row" {
+  local json='{"cwd":"/tmp","version":"2.1.358","model":{"display_name":"Opus"},"context_window":{"used_percentage":40},"cost":{"total_cost_usd":1.25,"total_duration_ms":7980000,"total_lines_added":10,"total_lines_removed":3}}'
+  margin_conf "use_groups=true"
+  run_statusline_env "$json" "COLUMNS=300"
+  local full w c; full="$(plain_line 1)"; line_width 1; w=$REPLY
+  [[ "$full" == *"["*"]"*"["*"]"* ]] || { echo "no groups: $full"; return 1; }
+  # Every width from far too narrow to roomy: never wider than the row, and
+  # whole as soon as the row holds it.
+  for (( c = 24; c <= w + 6; c++ )); do
+    run_statusline_env "$json" "COLUMNS=$c"
+    line_width 1
+    [ "$REPLY" -le $(( c - 4 )) ] || { echo "COLUMNS=$c: $REPLY cells: $(plain_line 1)"; return 1; }
+    if [ "$c" -ge $(( w + 4 )) ]; then
+      [ "$(plain_line 1)" = "$full" ] || { echo "COLUMNS=$c: $(plain_line 1)"; return 1; }
+    fi
+  done
+}
+
 @test "row margin: max_width is taken as it is" {
   margin_conf
   run_statusline_env "$CC_JSON" "COLUMNS=300"
