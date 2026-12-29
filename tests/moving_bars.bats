@@ -240,3 +240,18 @@ seed_promo() {
   two="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   [ -n "$one" ] && [ "$one" = "$two" ]
 }
+
+@test "--uninstall takes the mod's copy of the settings with the settings, and keeps it with them" {
+  d="${TEST_HOME}/.claude"
+  echo "show_cost=false" > "$d/statusline.conf"; echo "show_cost=true" > "$d/statusline.conf.before-settings"
+  run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"statusline.conf.before-settings too"* ]]
+  [ -f "$d/statusline.conf" ]
+  [ -f "$d/statusline.conf.before-settings" ]
+  run bash -c "printf 'y\ny\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"before-settings"* ]]
+  [ ! -e "$d/statusline.conf" ]
+  [ ! -e "$d/statusline.conf.before-settings" ]
+}

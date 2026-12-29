@@ -1128,11 +1128,16 @@ case "${1:-}" in
           read -r -p "Also remove ${SCRIPT_DIR}/statusline.conf? [y/N] " conf_response || conf_response=""
           case "$conf_response" in
             y|Y)
-              rm -f "${SCRIPT_DIR}/statusline.conf"
+              # The moving bars mod keeps a copy from before its settings tab changed
+              # the file. It goes with the file, and stays with it.
+              rm -f "${SCRIPT_DIR}/statusline.conf" "${SCRIPT_DIR}/statusline.conf.before-settings"
               echo "Removed ${SCRIPT_DIR}/statusline.conf."
               ;;
             *)
               echo "Kept ${SCRIPT_DIR}/statusline.conf."
+              if [ -f "${SCRIPT_DIR}/statusline.conf.before-settings" ]; then
+                echo "Kept ${SCRIPT_DIR}/statusline.conf.before-settings too: your settings from before the moving bars mod changed them."
+              fi
               ;;
           esac
         fi
