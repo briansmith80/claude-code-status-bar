@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
-import { agentRow, isOver, namesWide } from './agents'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
+import { agentRow, isOver, levelOf, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
@@ -73,6 +73,12 @@ const SAYS: Record<string, readonly [Mode, string]> = {
   still: ['still', 'Moving bars on, without the shine and the pulse.'],
   off: ['off', 'Moving bars off, in your other open chats within a minute too. /bars on brings them back.'],
 }
+/** What it says once the bars have a new place. Split is the place people start with, so the other two name the way back to it. */
+const PLACED = {
+  under: 'The bars now move in the legacy status bar, under the message box. /bars split or /bars above brings the new mod back.',
+  split: 'The bars are above the message box, the folder and the numbers under it. /bars above puts them all above.',
+  above: 'The new mod now shows everything above the message box: the bars, the folder and the numbers. /bars split puts the folder and the numbers back under it.',
+} as const
 
 // ---- What the settings say ----
 
@@ -329,6 +335,8 @@ async function lookRound($: EngineInterface): Promise<void> {
 async function takeStock($: EngineInterface): Promise<void> {
   const kept = await modeNow($)
   await update($, mode, picked => picked ?? kept)
+  // The status bar's script looks for this store's file to see that the add-on is in use. Written only while nothing stands there: what somebody picked stays.
+  void $.store.set('mode', kept, { ifVersion: 0 }).catch(() => undefined)
   // The end of a turn is not heard during a reload.
   if ((await $.session.info().catch(() => undefined))?.state?.status === 'idle') change($, (is, now) => stopped(resumed(is, now), now), false)
   const { rateLimits } = await $.session.usage()
@@ -345,16 +353,16 @@ async function modeNow($: EngineInterface): Promise<Mode> {
   if (known !== null) return known
   return modeOf(await $.store.get('mode').catch(() => undefined))
 }
-/** What was kept for every chat when this one last looked. */
+/** What was kept for every chat when this one last looked, or wrote it down itself. */
 let modeKept: Mode | undefined
 /** `/bars off` in another chat is meant for this one too: what was picked there since the last look is picked here. */
 async function followMode($: EngineInterface): Promise<void> {
   const kept = modeOf(await $.store.get('mode'))
   const isNews = modeKept !== undefined && kept !== modeKept
+  // Where it could not be taken over, it is still news at the next look.
+  if (isNews) await update($, mode, () => kept)
   modeKept = kept
-  if (!isNews) return
-  await update($, mode, () => kept)
-  void warn($).catch(() => undefined)
+  if (isNews) void warn($).catch(() => undefined)
 }
 
 // ---- What shows ----
@@ -375,7 +383,8 @@ let inCard: Promo | null = null
 /** Which of the status bar's own words stand above, and how many columns those left of the bars take. */
 let raisedAbove: Above[] = []
 let leadWide = 0
-/** What `lower` was last asked to be, and whether the status bar's place has a row for it. */
+/** What `lower` is to be, and as it was written down last, or undefined when that is unsure. And whether the status bar's place has a row for it. */
+let lowering: Lower | null = null
 let loweredAs: string | undefined
 let hasRowBelow = true
 /** Whether this mod hears the tools itself. */
@@ -648,6 +657,7 @@ export const register: Register = on => {
     const done = await next(e)
     written = undefined
     raisedAs = undefined
+    loweredAs = undefined
     void takeStock($).catch(() => undefined)
     return done
   })
@@ -749,8 +759,8 @@ export const register: Register = on => {
     if (said !== undefined) {
       const [picked, text] = said
       await update($, mode, () => picked)
-      // Kept for the chats that start later, and the open ones follow within a minute.
-      await $.store.set('mode', picked).catch(() => undefined)
+      // Kept for the chats that start later, and the open ones follow within a minute. What another chat picks after this is news here too.
+      await $.store.set('mode', picked).then(() => (modeKept = picked), () => undefined)
       weigh($)
       void warn($).catch(() => undefined)
       return { text: picked === 'off' ? text : text + hint, isTextDisplayOnly: true }
@@ -760,16 +770,17 @@ export const register: Register = on => {
       return { text: became === 'open' ? `Panel opened. /bars ${word} closes it.` : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
     if (word === 'under' || word === 'above' || word === 'split') {
-      if (!(await dressNow($, await $.clock.now())).hasBar) return { text: 'Under the message box the bars are the status bar\'s own, and that is not installed here.', isTextDisplayOnly: true }
+      if (!(await dressNow($, await $.clock.now())).hasBar) return { text: word === 'under' ? 'Under the message box the bars are the status bar\'s own, and that is not installed here.' : 'The status bar is not installed here, so the bars are always above the message box.', isTextDisplayOnly: true }
       save($, is => changed(is, word === 'under' ? { bars_under: true } : { bars_under: false, words_under: word === 'split' }), 'Saved.')
       await saving
       const done = await read($, saved)
       if (done?.isAlarm) return { text: done.text, isTextDisplayOnly: true }
-      return { text: word === 'under' ? 'The bars now move in the legacy status bar, under the message box. /bars above brings the new mod back.' : word === 'split' ? 'The bars are above the message box, the folder and the numbers under it. /bars above puts them all above.' : 'The new mod is above the message box again.', isTextDisplayOnly: true }
+      return { text: PLACED[word], isTextDisplayOnly: true }
     }
     if (word !== 'demo') {
       const now = await modeNow($)
-      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, split, panel, settings or demo.'}`, isTextDisplayOnly: true }
+      // The word a person types for it is `on`.
+      return { text: `Moving bars: ${now === 'moving' ? 'on' : now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, split, panel, settings or demo.'}`, isTextDisplayOnly: true }
     }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
@@ -882,9 +893,11 @@ export const register: Register = on => {
     const taken = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
     if (e.surface === 'terminal') {
       leadWide = taken
-      const lowering = hasWords && isLowered ? { lead: beside.length, wide } : null
-      if (JSON.stringify(lowering) !== loweredAs) {
-        loweredAs = JSON.stringify(lowering)
+      const down = hasWords && isLowered ? { lead: beside.length, wide } : null
+      if (JSON.stringify(down) !== loweredAs) {
+        loweredAs = JSON.stringify(down)
+        // Written as it stands by then: an older one that had to wait must not land on a newer one.
+        lowering = down
         soon($, () => update($, lower, () => lowering), () => (loweredAs = undefined))
       }
     }
@@ -1104,13 +1117,17 @@ export const register: Register = on => {
       const [{ look, isPlain, conf }, picked] = await Promise.all([dressNow($, now), modeNow($)])
       if (picked === 'off' || !isSet(conf, 'subagent_rows')) return await next(e)
       const listed = new Set(e.props.rowIds)
+      const known = await $.agent.list().catch(() => [])
+      // One that another agent started stands further in. That agent may be over by now, so it is looked for among them all.
+      const deep = ({ parentId }: { parentId?: string }): number => levelOf(parentId, known)
       // All the rows, so their numbers stand under each other. One that is over keeps a row that nobody sees, and counts for nothing.
-      const all = await $.agent.list().then(some => some.filter(({ id, status }) => listed.has(id) && (id === e.props.id || !isOver(status))), () => [])
+      const all = known.filter(({ id, status }) => listed.has(id) && (id === e.props.id || !isOver(status))).map(one => ({ ...one, level: deep(one) }))
+      const own = { ...e.props, level: deep(e.props) }
       const columns = e.props.columns !== undefined && e.props.columns > 10 ? e.props.columns : 80
       const { Text } = $.ui.resolve(e)
       return (
         <Text wrap="truncate-end">
-          {agentRow(e.props, namesWide([e.props, ...all]), columns, { theme: look.theme, isPlain, hasCost: isSet(conf, 'show_cost') }, now).map(({ text, color, dim, bold }) => (
+          {agentRow(own, namesWide([own, ...all]), columns, { theme: look.theme, isPlain, hasCost: isSet(conf, 'show_cost') }, now).map(({ text, color, dim, bold }) => (
             <Text {...(color !== undefined && { color })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
               {text}
             </Text>

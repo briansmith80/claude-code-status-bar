@@ -9,7 +9,7 @@ import { blockIn, changed, isOn, isSet, lookOf, picksOf, SETTINGS, themeOf, valu
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { answered as afterAnswer, joined, renewed } from '../hooks/known'
-import { agentRow, familyOf, namesWide } from '../hooks/agents'
+import { agentRow, familyOf, levelOf, namesWide } from '../hooks/agents'
 import type { Agent } from '../hooks/agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
 import { aboutOf, begun, busyRow, hushed, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
@@ -350,6 +350,97 @@ test('/bars off in another chat is followed here within a minute, and what is pi
   expect(((await $.command.run({ command: 'bars', args: '' } as never)) as { text: string }).text).toContain('still')
   await ui.unmount()
 })
+
+/** This chat beside another one. `shared.mode` is what the store of them both says, and while `shared.isRefused` this chat can't write its own mode down. */
+async function twoChats($: Engine, on: On) {
+  const shared: { mode?: unknown; isRefused: boolean } = { isRefused: false }
+  const clock = engine(on, { kept: null })
+  on('store.get', (_, e) => ({ value: (e as { key?: string }).key === 'mode' ? shared.mode : undefined }) as never)
+  on('store.set', (_, e) => {
+    const { key, value } = e as { key?: string; value?: unknown }
+    if (key === 'mode') shared.mode = value
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'mode' }, (_, e, next) => (shared.isRefused ? ({ deny: 'not now' } as never) : next(e)))
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  const isThere = async (): Promise<boolean> => (await ui.find({ type: 'Client' })) !== undefined
+  /** After this chat's next look, which comes once a minute. */
+  const isDrawn = async (): Promise<boolean> => {
+    await clock.advance(60_000)
+    await clock.settle()
+    return isThere()
+  }
+  return { shared, ui, isThere, isDrawn }
+}
+
+test('/bars on in another chat is followed here too, also right after /bars off here', async ($, on) => {
+  const { shared, ui, isThere, isDrawn } = await twoChats($, on)
+  expect(await isDrawn()).toBe(true)
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect([shared.mode, await isThere()]).toEqual(['off', false])
+  // The other chat switches them on before this one has looked again: the last pick counts here as well.
+  shared.mode = 'moving'
+  expect(await isDrawn()).toBe(true)
+  await ui.unmount()
+})
+
+test('what another chat picked and could not be taken over here at once is taken over at the next look', async ($, on) => {
+  const { shared, ui, isDrawn } = await twoChats($, on)
+  expect(await isDrawn()).toBe(true)
+  shared.isRefused = true
+  shared.mode = 'off'
+  expect(await isDrawn()).toBe(true)
+  shared.isRefused = false
+  expect(await isDrawn()).toBe(false)
+  await ui.unmount()
+})
+
+test('/bars alone says how the bars are, in the words that switch them', async ($, on) => {
+  const clock = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+  const says = async (args: string): Promise<string | undefined> => ((await $.command.run({ command: 'bars', args } as never)) as { text?: string }).text
+  const how = ' Type /bars on, still, off, under, above, split, panel, settings or demo.'
+  expect(await says('')).toBe(`Moving bars: on.${how}`)
+  await says('still')
+  expect(await says('')).toBe(`Moving bars: still.${how}`)
+  await says('off')
+  expect(await says('where')).toBe(`Moving bars: off.${how}`)
+})
+
+for (const [title, held, stands] of [
+  ['the first load writes the mode down, so the status bar finds the add-on in use from the first chat on', undefined, 'moving'],
+  // Another chat picked it after this one had looked.
+  ['the first load writes nothing over a mode that somebody picked', 'off', 'off'],
+] as const) {
+  test(title, async ($, on) => {
+    // The store as Claude Code keeps it: a write that asks for version 0 lands only while nothing stands there.
+    const store = new Map<string, unknown>()
+    const asked: unknown[] = []
+    let reads = 0
+    const clock = engine(on, { kept: null })
+    on('store.get', (_, e) => {
+      const { key } = e as unknown as { key: string }
+      if (key === 'mode' && (reads += 1) === 1 && held !== undefined) {
+        store.set(key, held)
+        return { value: undefined } as never
+      }
+      return { value: store.get(key) } as never
+    })
+    on('store.set', (_, e) => {
+      const { key, value, ifVersion } = e as unknown as { key: string; value: unknown; ifVersion?: number }
+      if (key === 'mode') asked.push(ifVersion)
+      const isSet = ifVersion === undefined || (ifVersion === 0 && !store.has(key))
+      if (isSet) store.set(key, value)
+      return { value: { isSet, version: 1 } } as never
+    })
+    await $.session.start(start)
+    await clock.settle()
+    expect([store.get('mode'), asked]).toEqual([stands, [0]])
+  })
+}
 
 test('a limit whose window is over is dropped without anyone asking', async ($, on) => {
   const clock = engine(on, { weekHours: 3 })
@@ -2194,6 +2285,53 @@ test('split, the words stay above where the status bar has no row under the mess
   await line.unmount()
 })
 
+test('split, after a clear the folder and the numbers are back under the message box', async ($, on) => {
+  // Only the engine can answer with a new conversation, and it forgets what the mod wrote down then. Here the place of the words reads as nothing from then on, until it is written again.
+  let isForgotten = false
+  on('session.load', () => ({ skip: 'no engine here' }))
+  on('state.get', { plugin: 'status-bar-moving-bars', key: 'lower' }, (async (_: unknown, e: unknown, next: (e: unknown) => Promise<{ value: object }>) => {
+    const is = await next(e)
+    return isForgotten ? { ...is, value: { ...is.value, value: undefined } } : is
+  }) as never)
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'lower' }, (_, e, next) => ((isForgotten = false), next(e)))
+  const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\n' })
+  await left()
+  const under = ['C:\\my\\project on ↱ main|+99 -2|≡ stash:1|82h25m|$98.74']
+  expect(await wordsAbove(line)).toEqual(under)
+  // The limits go as well, and with them the bars. The words are back before the limits are, as the status bar writes them down at once: so here they never go.
+  isForgotten = true
+  await measure($, [])
+  await left()
+  expect(await wordsAbove(line)).toEqual([])
+  await $.session.load({ messages: [] } as never)
+  await left()
+  expect(await wordsAbove(line)).toEqual(under)
+  await ui.unmount()
+  await line.unmount()
+})
+
+test('split, the latest place of the words counts, also when an older one had to wait to be written', async ($, on) => {
+  // The older one is refused until the newer one is there.
+  let hasNew = false
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'lower' }, (_, e, next) => {
+    const place = JSON.stringify((e as { value?: unknown }).value)
+    if (place.includes('"wide":100') && !hasNew) return { deny: 'not now' } as never
+    if (place.includes('"wide":68')) hasNew = true
+    return next(e)
+  })
+  const { ui, clock, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\n' })
+  await left()
+  await ui.unmount()
+  // A narrower window: one word less has room beside the bars, so it goes under the message box too.
+  const narrow = await $.ui.mount(band('terminal', { bodyColumns: 68 }))
+  await clock.advance(200)
+  await clock.settle()
+  expect(hasNew).toBe(true)
+  expect([await wordsAbove(narrow), await wordsAbove(line)]).toEqual([['◆ Opus', '⠸ Bash git log 3s|│|[Bash 2]'], ['project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|82h25m|$98.74']])
+  await narrow.unmount()
+  await line.unmount()
+})
+
 test('the promotion is told in the words row, unless a card tells it', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   const text = `${MODEL}  ${FIVE}  ${WEEK}  2x usage (6d12h)\n${PLACE}`
@@ -3290,6 +3428,8 @@ test('without the status bar installed there is nothing under the message box to
   expect([(await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line), passed.length > 0]).toEqual([true, [], true])
   const said = (await $.command.run({ command: 'bars', args: 'under' } as never)) as { text?: string }
   expect(/not installed/.test(said.text ?? '')).toBe(true)
+  // The two other places are above the message box, where the bars are anyway.
+  for (const word of ['above', 'split']) expect([word, ((await $.command.run({ command: 'bars', args: word } as never)) as { text?: string }).text]).toEqual([word, 'The status bar is not installed here, so the bars are always above the message box.'])
   await line.unmount()
   await ui.unmount()
 })
@@ -3313,6 +3453,12 @@ test('/bars under and /bars above move the bars, in the status bar\'s settings',
   await clock.settle()
   await tick(3)
   expect([/the folder and the numbers under it/.test(both.text ?? ''), now(), (await ui.findAll({ type: 'Client' })).length > 0]).toEqual([true, '# mine\nshow_cost=false\n', true])
+  // Each says where the bars are now. Split is where people start, so the two others name the way back to it.
+  expect([down.text, up.text, both.text]).toEqual([
+    'The bars now move in the legacy status bar, under the message box. /bars split or /bars above brings the new mod back.',
+    'The new mod now shows everything above the message box: the bars, the folder and the numbers. /bars split puts the folder and the numbers back under it.',
+    'The bars are above the message box, the folder and the numbers under it. /bars above puts them all above.',
+  ])
   await $.command.run({ command: 'bars', args: 'above' } as never)
   await clock.settle()
   await tick(3)
@@ -3476,17 +3622,17 @@ test('an agent with a row in the list under the message box is not told above it
 })
 
 const listed = (id: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ id, description: 'Count files slowly', label: 'Count files slowly', type: 'general-purpose', status: 'running', kind: 'local_agent', taskStatus: 'running', startTime: T - 25 * S, cwd: '/', model: 'claude-haiku-5-5', contextWindowSize: 200_000, tokenCount: 75_300, tokenSamples: [0, 75_300], cost: { usd: 0.034 }, hasRow: true, ...more })
-async function agentList($: Engine, on: On, given: Parameters<typeof engine>[1] = {}) {
+async function agentList($: Engine, on: On, given: Parameters<typeof engine>[1] = {}, more: Record<string, unknown>[] = []) {
   const clock = mock.clock(on, { now: T })
   engine(on, { ...given, clock })
   // The third is over: it keeps a row that nobody sees, and its long name moves no numbers.
-  const all = [listed('a1'), listed('a2', { label: 'Read the changelog top', description: 'Read the changelog top', tokenCount: 170_000 }), listed('a3', { label: 'A long name of one that ended a while ago', status: 'completed' })]
+  const all = [listed('a1'), listed('a2', { label: 'Read the changelog top', description: 'Read the changelog top', tokenCount: 170_000 }), listed('a3', { label: 'A long name of one that ended a while ago', status: 'completed' }), ...more]
   on('agent.list', () => ({ value: all }) as never)
   on('ui.render', { component: 'AgentRow' }, ((_: unknown, e: { props: { body?: string } }) => ({ type: 'Text', props: {}, children: [e.props.body ?? "Claude Code's own"] })) as never)
   await $.session.start(start)
   await clock.settle()
   const rowOf = async (at: number, more: Record<string, unknown> = {}): Promise<string> => {
-    const ui = await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'AgentRow', requestId: String(all[at]!.id), surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...all[at], rowIds: ['a1', 'a2', 'a3'], columns: 100, isHidden: false, ...more } } as never)
+    const ui = await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'AgentRow', requestId: String(all[at]!.id), surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...all[at], rowIds: all.map(({ id }) => id), columns: 100, isHidden: false, ...more } } as never)
     const drawn = JSON.stringify(await ui.drawn())
     const words = ((await ui.findAll({ type: 'Text' })) as { text: string }[]).map(one => one.text)
     await ui.unmount()
@@ -3504,6 +3650,23 @@ test('the rows of the agent list are drawn in the look of the bars, lined up, ov
     'Count files slowly      25s',
     '✓ A long name of one that ended a while ago  Haiku  75k ctx  $0.03',
   ])
+})
+
+test('the row of an agent that another agent started is two columns a level narrower, and its numbers stand under the others', async ($, on) => {
+  // Claude Code draws the connector, two columns for each level. The agent that started one may be over, as the third is.
+  const { rowOf } = await agentList($, on, {}, [listed('b1', { parentId: 'a3' }), listed('b2', { parentId: 'b1' })])
+  const rows = [await rowOf(0), await rowOf(3), await rowOf(4)]
+  expect(rows).toEqual(['Count files slowly      Haiku  25s  75k ctx  $0.03', 'Count files slowly    Haiku  25s  75k ctx  $0.03', 'Count files slowly  Haiku  25s  75k ctx  $0.03'])
+  expect(rows.map((row, level) => 2 * level + row.indexOf('Haiku'))).toEqual([24, 24, 24])
+  // As wide as its room and no wider: 27 columns hold the name and the time of a top row, and no more of one further in.
+  expect([await rowOf(0, { columns: 27 }), await rowOf(3, { columns: 27 }), await rowOf(4, { columns: 27 })]).toEqual(['Count files slowly      25s', 'Count files slowly    25s', 'Count files slowly  25s'])
+  const [top, child, grandchild] = [worker(), worker({ level: 1 }), worker({ level: 2 })]
+  for (let columns = 60; columns > 0; columns -= 1) for (const [level, agent] of [top, child, grandchild].entries()) expect([columns, level, cellsIn(agentText(agent, columns, 22)) <= Math.max(1, columns - 2 * level)]).toEqual([columns, level, true])
+  // The level is the way up through the agents that are known, however the list is sorted, and a list that goes round in a circle hangs nothing.
+  const known = [{ id: 'c', parentId: 'b' }, { id: 'a' }, { id: 'b', parentId: 'a' }, { id: 'x', parentId: 'y' }, { id: 'y', parentId: 'x' }]
+  expect([levelOf(undefined, known), levelOf('a', known), levelOf('b', known), levelOf('c', known), levelOf('gone', known), levelOf('a', []), levelOf('x', known) <= known.length]).toEqual([0, 1, 2, 3, 0, 0, true])
+  // The longest name counts from where its row starts.
+  expect([namesWide([top, worker({ level: 2 })]), namesWide([worker({ label: 'x'.repeat(70), level: 3 })])]).toEqual([22, 44])
 })
 
 test('the rows of the agent list are Claude Code\'s own with the bars off, or with the rows switched off', async ($, on) => {

@@ -8,9 +8,9 @@ Needs Claude Code 2.1.358 or newer. The status bar is not needed, but the two wo
 - **A shine runs along them** while Claude works.
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
-- **The status bar's words sit around them**, if you have the status bar: the model and its effort beside the bars, the folder, branch and changes under them, and what the chat used on the right.
-- **A row for what Claude is doing:** the tool it is using now and for how long, a mark for each of its last steps, and how often it used each tool.
-- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
+- **The status bar's words sit around them**, if you have the status bar: the model and its effort beside the bars, the folder, the branch and the changes under the message box, and what the chat used at the right end of that row. What the chat used stands there in grey, without the status bar's cost colours.
+- **A row for what Claude is doing:** the tool it is using now and for how long, a mark for each of its last steps, and how often it used each tool. Point at a mark to see which step it was and how long it took.
+- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone, and it goes by itself once the pointer has rested for 15 seconds.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
 - **Choose what you see in the panel's `Settings` tab.** Pick a look (`Simple` or `Full`) and a theme, or switch each part on and off yourself. The bars follow at once. See [Settings](#settings).
 - **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each limit until that limit resets, not in every window you have open. If your terminal says which window is in front, it waits until you look.
@@ -24,24 +24,30 @@ In Claude Code:
 /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
 ```
 
+If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again.
+
+Then type `/bars demo`. If nothing shows, start Claude Code again.
+
+From a shell: `claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar`
+
 In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
 
-It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Hide the moving bars and the others come back. Nothing changes in your `statusline.conf` unless you pick something in the [Settings](#settings) tab. Three things to know:
+It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Type `/bars off` and the others come back. Claude Code's own `[-]` only puts the moving bars out of sight, see [Commands](#commands). Nothing changes in your `statusline.conf` unless you pick something in the [Settings](#settings) tab or pick a place with `/bars under`, `/bars above` or `/bars split`. Three things to know:
 
 - The `2x usage` badge moves to the card of the two limits, and to the panel. In a small window, in the classic layout or with Claude Code's mouse switched off there is no card for it, so there it stays below the bars or in the status bar.
 - A weekly limit for one model (`wk:Opus`) stays in the status bar in a window that is too narrow for a fourth bar.
 - With `use_groups=true` the bars below stay too.
 
-The room they leave goes to the other parts of the status bar, such as the cost. That needs a status bar newer than 2.31.1.
+The room they leave goes to the other parts of the status bar, such as the cost. That needs a status bar newer than 2.31.1. `bash ~/.claude/statusline-command.sh --version` tells you yours, and `--update` in its place brings it up to date.
 
 ## What you need
 
 - **Claude Code 2.1.358 or newer.** That is the version the mod is built and tested on. An older one may refuse the whole mod, and then you see nothing of it.
-- **The status bar is optional.** Without it you get the bars, the row of what Claude is doing, the card and the panel. With it you also get its words around the bars, the weekly limit of one model, the `2x usage` note, the place under the message box and most of the settings tab.
+- **The status bar is optional.** Without it you get the bars, the row of what Claude is doing, the card, the panel and the rows of the agent list. With it you also get its words around the bars, the weekly limit of one model, the `2x usage` note, the place under the message box and most of the settings tab.
 
 ## Above or under the message box
 
-There are three places. Pick one with `/bars split`, `/bars above` or `/bars under`, or with **Where** in the settings tab.
+There are three places. Pick one with `/bars split`, `/bars above` or `/bars under`, or with **Where** in the settings tab. The choice is for a terminal with the status bar installed: only there is a status bar's row under the message box. Everywhere else the bars stand above the box.
 
 **Split is the usual one** when you have the status bar: the bars are above the message box, and the folder, the branch and the chat's numbers stand under it, in the status bar's row. Claude Code keeps that row in the fullscreen layout even when it is empty, so split uses it and the bars take one row less. Without the status bar there are only the bars, above the box.
 
@@ -55,7 +61,7 @@ The other two put everything in one place:
 | Click a bar to open the panel | Yes | No, type `/bars panel` |
 | Message when a limit gets close | Yes | Yes |
 | Settings tab | Yes | Yes |
-| Where it works | Terminal and desktop app | Terminal, with the status bar installed. In the classic layout the bars hold still |
+| Where it works | Terminal and the desktop app's Code tab, and as still bars in VS Code | Terminal, with the status bar installed. In the classic layout the bars hold still |
 
 Under the box every word is the status bar's own, in its own place. Only the cells of each bar are drawn again, so a bar always says what the number next to it says. Claude Code gives a mod plain text there and nothing else, which is why there is no card and no click.
 
@@ -64,28 +70,32 @@ Under the box every word is the status bar's own, in its own place. Only the cel
 | Where | What you get |
 |---|---|
 | Terminal, fullscreen layout | The moving bars, the card when you point at one, and the panel |
-| Terminal, classic layout | The same bars, held still |
+| Terminal, classic layout (which you get inside tmux) | The same bars, held still |
 | Desktop app, Code tab | The moving bars, drawn finer, the card and the panel |
 | VS Code panel | Still bars, kept up to date, and the panel with `/bars panel` |
-| Desktop Chat and Cowork tabs, claude.ai, phones | Nothing: mods can't draw there |
+| Desktop app's Chat and Cowork tabs, claude.ai | Nothing |
+| Phone apps | No bars |
 
-The first three fit in a terminal of 80 columns, a fourth from about 105. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
+It was tried by hand on Windows, in the terminal, in the desktop app's Code tab and in VS Code.
+
+Three bars fit in a terminal of 80 columns, a fourth from about 105. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
 
 ## The agent list
 
-When Claude starts agents, Claude Code lists them under the message box, one row each. The moving bars write those rows in their own colours:
+When Claude starts agents, Claude Code lists them under the message box, one row each. While the moving bars are on, they write those rows in their own look:
 
 ```
 ◯ Count files slowly      Haiku  25s  75k ctx  $0.03
 ◯ Read the changelog top  Haiku  25s  170k ctx  $0.41
 ```
 
-- The name, the model, how long it has run, how much is in its context, and what it cost so far. The context takes the colour of a bar that fills up: from half full, and again from four fifths.
+- The name, the model, how long it has run, how much is in its context, and what it cost so far. There is no tok/s and no sparkline. The context takes the colour of a bar that fills up: from half full, and again from four fifths.
+- An agent that is done gets a `✓`, one that failed or was stopped a `✗`. Its row no longer tells a time.
 - The cost follows the status bar's own switch for the cost.
 - In a narrow row the cost goes first, then the model, the context and the time. The name is cut last.
 - An agent that has a row there is not told a second time in the line above the message box.
 - The list, its bullets and its keys stay Claude Code's own. So does the row when you switch **Agent rows** off in the settings tab, or set `subagent_rows=false`.
-- If you also have the `status-bar-agent-rows` add-on, the moving bars write the rows while they are on. With `/bars off` that add-on writes them again.
+- You can have the `status-bar-agent-rows` add-on too: both can be installed together. While the moving bars are on, they write the rows, so that add-on's rows with tok/s can't show at the same time. `/bars off` gives the rows back to that add-on. **Agent rows** off, or `subagent_rows=false`, gives them back to Claude Code, as that switch counts for both add-ons.
 
 ## Commands
 
@@ -95,11 +105,17 @@ When Claude starts agents, Claude Code lists them under the message box, one row
 | `/bars still` | Shows them without the shine and the pulse |
 | `/bars off` | Hides them and stops the message: here, in your other open chats within a minute, and in your next sessions |
 | `/bars under` | Legacy place: the bars move inside the status bar, under the message box. Nothing is drawn above it, and there are no cards or clicks. Needs the status bar |
-| `/bars above` | New mod: the bars go back above the message box |
-| `/bars split` | The bars above the message box, the folder and the numbers under it |
+| `/bars above` | New mod: everything above the message box, the bars, the status bar's words and what Claude is doing. Needs the status bar |
+| `/bars split` | What you start with: the bars above the message box, the folder and the numbers under it. Needs the status bar |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
 | `/bars settings` | Opens the panel on its `Settings` tab |
-| `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
+| `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app's Code tab |
+
+`/bars` by itself tells you whether the bars are on, still or off. It lists these words too, or says how to get the bars back when the `[-]` has hidden them.
+
+`/bars under` answers with the way back: "The bars now move in the legacy status bar, under the message box. /bars split or /bars above brings the new mod back."
+
+Without the status bar there is one place only, above the message box. `/bars under`, `/bars above` and `/bars split` then tell you that the status bar is not installed, and change nothing.
 
 The `[-]` beside the bars is Claude Code's own button to hide them. Press `Ctrl+X` and then `Ctrl+A` to get them back. `/bars` tells you so too when they are hidden. While they are hidden the status bar stays as short as it was: its own bars do not come back. For bars under the message box, use `/bars under`.
 
@@ -122,27 +138,30 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 
 ## Turning it off
 
+To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
+
 | To do this | Do that |
 |---|---|
-| Hide the bars for now | `/bars off`. The status bar gets all its parts back. `/bars on` shows them again |
-| Switch the mod off | `/plugin`, pick `status-bar-moving-bars`, then disable or uninstall. The status bar gets its parts back |
+| Hide the bars for now | `/bars off`. The status bar gets back the parts that stood above the message box. `/bars on` shows them again |
+| Switch the mod off | `/plugin`, pick `status-bar-moving-bars`, then disable or uninstall. The status bar gets those parts back too |
 
 `/bars off` counts in every chat: here at once, in your other open chats within a minute, and in the ones you open later. `/bars on` and `/bars still` travel the same way.
 
-What stays behind after an uninstall:
+What can stay behind after an uninstall:
 
-- **The lines you picked in the settings tab.** They are the status bar's own settings, in a marked block at the end of `statusline.conf`, so they keep counting. Press **Put my old settings back** before you uninstall, or delete the lines from `# >>> Picked in the settings tab` to `# <<< Without these lines` yourself.
+- **The lines you picked in the settings tab.** They are the status bar's own settings, in a marked block at the end of `statusline.conf`, so they keep counting: a part you switched off there stays off. Press **Put my old settings back** before you uninstall, or delete the lines from `# >>> Picked in the settings tab` to `# <<< Without these lines` yourself.
 - **`statusline.conf.before-settings`**, the copy of your settings from before the first change. Delete it when you don't need it.
-- **The mod's own small file** with your last limits and your `/bars` choice, which Claude Code keeps for it.
+- **The mod's own small file** with your last limits and your `/bars` choice. Claude Code keeps it for the mod, and may leave it where it is.
 
 ## What it reads and changes
 
 Nothing is sent anywhere, and it never reads your login.
 
-- **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. From the status bar's folder it reads `statusline.conf` and three small files the status bar writes there: its version, the extra usage note and the limits it asked for.
+- **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. From the status bar's folder it reads `statusline.conf` and three small files the status bar writes there: its version, the extra usage note and the limits it asked for. It also reads the status bar's own line, to move its words, the list of agents Claude started, to write their rows, and a few variables: your home folder, `CLAUDE_CONFIG_DIR`, `NO_COLOR` and Claude Code's two mouse switches.
 - **It hears each tool call** to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It keeps them for this chat only and writes them nowhere. Of a shell command it shows 30 letters at most, and what looks like a password or a token in it is shown as `***`. That catches the usual ways to write one, not every way.
 - **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under`, `/bars above` or `/bars split`. Your own lines are never touched.
-- **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. That is one word passed along inside Claude Code, and it is gone when the chat ends.
+- **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. For that it sets one variable, `STATUSLINE_ABOVE`, with the chat's id and the names of those parts. Programs that Claude Code starts in that chat can see it. It is gone when the chat ends.
+- **It keeps one small file of its own**, through Claude Code: your last limits, which of them it told you about and your `/bars` choice. The file is there from the first time the mod loads. The status bar looks for it, and stops pointing at the moving bars once it is there.
 - **It can compact the chat**, only when you press the button in the panel and say yes.
 
 ## Where the numbers come from
@@ -161,3 +180,7 @@ claude plugin validate mods/moving-bars
 claude plugin test mods/moving-bars
 claude --plugin-dir mods/moving-bars
 ```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

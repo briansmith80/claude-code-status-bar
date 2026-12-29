@@ -58,10 +58,13 @@
 #   dir branch model context usage_5h usage_7d usage_promo
 #   lines_changed dirty
 #   ahead_behind stash pr duration worktree cost cost_rate vim agent
-#   effort fast_mode tokens update activity
+#   effort fast_mode tokens update mod_hint activity
 # Notes: 'activity' is the live line (needs Node.js). Unknown tokens are
 # ignored. A token still obeys its show_* toggle — a disabled segment never
 # appears even if listed. Segments you don't list anywhere won't show.
+# 'mod_hint' is the one-week "new: moving bars" pointer (show_mod_hint, further
+# down). The presets place it by themselves. Once you set a line of your own,
+# it shows only if you add the token to a line.
 
 # ── Icons ───────────────────────────────────────────────────
 # classic = today's icon set (default) · modern = a refreshed set
@@ -91,9 +94,14 @@
 # Code's own ~/.claude.json: no request, nothing to update.
 # show_usage_promo=true
 #
-# "new: moving bars": one quiet word about the moving bars add-on, for a week,
-# on a Claude Code that can run it. It goes by itself once you have used the
-# add-on. false = never show it.
+# "new: moving bars": one quiet word about the moving bars add-on, at the end
+# of the bar, on a Claude Code that can run it (2.1.358 or newer). It stays for
+# a week from the first time it was shown, and goes by itself once you have
+# used the add-on. It shows only where there is room for it beside everything
+# else: it is the first part to go in a narrow window, and it never shortens
+# the folder path. classic and three-line have it at the end of line 1,
+# stacked at the end of line 2. With a line1/line2/line3 of your own, add the
+# mod_hint token to see it. false = never show it.
 # show_mod_hint=true
 
 # ── Claude API status (status.claude.com) ───────────────────

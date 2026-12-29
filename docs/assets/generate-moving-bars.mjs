@@ -1,42 +1,166 @@
 #!/usr/bin/env node
 // Regenerates docs/assets/moving-bars-demo.svg: the status-bar-moving-bars mod
-// playing its own `/bars demo`, as an animated SVG.
+// playing its own `/bars demo` in its usual place (split), as an animated SVG.
 //   node docs/assets/generate-moving-bars.mjs
 //
 // The numbers, colours, words and motion come from the mod's own code
-// (mods/moving-bars/hooks), sampled ten times a second. Only the window around
-// the bars is drawn here. Needs Node.js 22.18 or later (it reads TypeScript).
+// (mods/moving-bars/hooks), sampled ten times a second: the bars from motion.ts,
+// the line of what Claude is doing from busy.ts, the words beside and under the
+// bars from words.ts. They are fed made-up input: the demo's own numbers, one
+// line as the status bar writes it, and a few tool calls. Only the window around
+// them is drawn here, after a capture of Claude Code 2.1.358 in a terminal: the
+// "Working" line, the [-], the rules, the prompt and the caption.
+// Needs Node.js 22.18 or later (it reads TypeScript).
 
 import { writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 
 // The mod's files name each other without `.ts`, as Claude Code wants them.
 registerHooks({ resolve: (name, context, next) => next(/^\.\/[a-z]+$/.test(name) ? `${name}.ts` : name, context) })
-const { begin, step } = await import('../../mods/moving-bars/hooks/motion.ts')
-const { DEMO_MS, demoAt } = await import('../../mods/moving-bars/hooks/demo.ts')
-const { DEFAULT_LOOK } = await import('../../mods/moving-bars/hooks/theme.ts')
+const from = name => import(`../../mods/moving-bars/hooks/${name}.ts`)
+const { begin, step } = await from('motion')
+const { DEMO_MS, demoAt } = await from('demo')
+const { DEFAULT_LOOK } = await from('theme')
+const { fitting, readAll, GAP, GOOD } = await from('view')
+const { cellsIn, PARTS } = await from('cells')
+const { wideOf } = await from('styled')
+const { saidBy, withoutBars } = await from('below')
+const { sorted, sideBySide, wordsRow } = await from('words')
+const { goneIn, hiddenIn, isSet } = await from('conf')
+const { IDLE, countsIn, recounted, started, ended, stopped, rowAt } = await from('busy')
 
-const COLUMNS = 110
+/** The window is so many columns wide. In the capture the rows above the message box had 5 less, and the status bar's row started 2 further in and ended with them. */
+const WINDOW = 110
+const BODY = WINDOW - 5
+const INSET = 2
 const FRAME_MS = 100
 const CELL = 8.4
 const ROW = 20
 const PAD = 22
-const [WIDTH, HEIGHT] = [Math.round(COLUMNS * CELL + 2 * PAD), 7 * ROW + 2 * 18]
+const TOP = 18
+/** The rows, from the top. */
+const [WORKING, HEAD, BARS, BUSY, RULE, PROMPT, RULE_2, UNDER, CAPTION] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+const [WIDTH, HEIGHT] = [Math.round(WINDOW * CELL + 2 * PAD), (CAPTION + 1) * ROW + 2 * TOP]
 const start = 1_800_000_000_000
 const count = DEMO_MS / FRAME_MS
 
-const life = begin({ gauges: [], demoFrom: start, isWorking: false, columns: COLUMNS, look: DEFAULT_LOOK, isSmooth: true, isPlain: false, isStill: false }, start)
-const frames = Array.from({ length: count }, (_, i) => ({
-  boxes: step(life, COLUMNS, false, start + i * FRAME_MS).drawn.boxes,
-  isWorking: demoAt(i * FRAME_MS, start).isWorking,
-}))
+// ---- Made-up input ----
+
+const dyed = (code, words) => `\x1b[${code}m${words}\x1b[0m`
+/** One line of the status bar, as statusline-command.sh writes it with its usual settings and `show_tokens=true`. The mod takes the three bars out and keeps the words. */
+const STATUS_BAR = [
+  dyed('0;36', '~/my-app') + dyed('0;35', ' on ↱ main'),
+  dyed('38;5;208', '◆ Opus 5.6'),
+  dyed('0;36', 'eff:high'),
+  `${dyed('0;32', '██░░░░░░│░')} ${dyed('0;32', '19% of 200k')}`,
+  dyed('0;36', '104k in 2.1k out'),
+  `5hr (2h45m) ${dyed('0;32', '██░░│░░░░░')} ${dyed('0;32', '18%')}`,
+  `wk (2d19h) ${dyed('0;32', '███░░░│░░░')} ${dyed('0;32', '31%')}`,
+  dyed('0;36', '12m'),
+  dyed('0;32', '$0.45'),
+].join('  ')
+const CONF = 'show_tokens=true'
+
+const file = name => ({ file_path: `src/${name}` })
+const tests = { command: 'npm test', description: 'Run the signup tests' }
+/** What the mod hears of Claude's work, so many seconds after the demo's start: a call, its end, or the end of the turn. The first ones are a turn before the demo. */
+const HEARD = [
+  [-200, 'a', 'Read', file('SignupForm.tsx')],
+  [-198.6, 'a'],
+  [-196, 'b', 'Edit', file('SignupForm.tsx')],
+  [-191.5, 'b'],
+  [-190, 'c', 'Bash', tests],
+  [-160, 'c'],
+  [-159],
+  [3.9, 'd', 'Read', file('SignupForm.tsx')],
+  [4.7, 'd'],
+  [5.1, 'e', 'Edit', file('SignupForm.tsx')],
+  [10.3, 'e'],
+  [10.6, 'f', 'Read', file('validation.ts')],
+  [11.9, 'f'],
+  [12.2, 'g', 'Edit', file('validation.ts')],
+  [12.9, 'g'],
+  [13.2, 'h', 'Bash', tests],
+  [21.3, 'h'],
+  [21.5],
+]
+function busyAt(now) {
+  // What the status bar counted before the mod was there.
+  let busy = recounted(IDLE, countsIn('[Edit 2 · Read 1]'))
+  for (const [secs, id, tool, input] of HEARD) {
+    const at = start + Math.round(secs * 1000)
+    if (at > now) break
+    busy = id === undefined ? stopped(busy, at) : tool === undefined ? ended(busy, id, false, at) : started(busy, { id, tool, input }, at)
+  }
+  return busy
+}
+
+// ---- What the mod makes of it ----
+
+/** As register.tsx does it, which can't be asked from here: as many of the words as leave the bars their room. */
+function leadFor(words, gauges, columns) {
+  const has = room => {
+    const { bars, width } = fitting(gauges, room)
+    return width < GOOD ? null : `${bars.length} ${bars.filter(({ hasNote }) => hasNote).length}`
+  }
+  const bare = has(columns)
+  for (let n = bare === null ? 0 : words.length; n > 0; n -= 1) if (has(columns - wideOf(sideBySide(words.slice(0, n))) - GAP) === bare) return words.slice(0, n)
+  return []
+}
+
+const said = saidBy(STATUS_BAR)
+let life
+const frames = Array.from({ length: count }, (_, i) => {
+  const now = start + i * FRAME_MS
+  const { gauges, isWorking } = demoAt(i * FRAME_MS, now)
+  const told = readAll(gauges, now)
+  const known = fitting(told, BODY).bars.map(({ bar }) => bar.kind)
+  const { lead, left, right } = sorted(withoutBars(said.words, [...known, ...hiddenIn(CONF)]), goneIn(CONF), isSet(CONF, 'show_chat_above'))
+  // The model and its effort stand beside the bars, which are that much shorter.
+  const beside = leadFor(lead, told, BODY)
+  const taken = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
+  const columns = BODY - taken
+  life ??= begin({ gauges: [], promo: null, demoFrom: start, isWorking: false, columns, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: false }, start)
+  return {
+    isWorking,
+    taken,
+    beside: sideBySide(beside),
+    bars: step(life, columns, false, now).drawn.runs,
+    busy: rowAt({ busy: busyAt(now), helpers: [], todo: '', columns: BODY, look: DEFAULT_LOOK, hasCounts: isSet(CONF, 'show_tool_counts'), isPlain: false, isStill: false }, now).runs,
+    under: wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, BODY - INSET),
+  }
+})
+/** What is drawn once has to be the same all through. */
+function always(pick) {
+  if (new Set(frames.map(frame => JSON.stringify(pick(frame)))).size > 1) throw new Error('A row that is drawn once changes during the demo')
+  return pick(frames[0])
+}
+
+// ---- Drawing ----
+
+const [BACK, FORE, DIM, FAINT, LINE, TRACK, CLAUDE] = ['#0d1117', '#e6edf3', '#8b949e', '#7d8590', '#484f58', '#30363d', '#d97757']
+/** The terminal's own sixteen colours, which the status bar's usual theme is written in. */
+const NAMED = {
+  black: '#484f58', red: '#ff7b72', green: '#3fb950', yellow: '#d29922', blue: '#58a6ff', magenta: '#bc8cff', cyan: '#39c5cf', white: '#b1bac4',
+  gray: '#6e7681', redBright: '#ffa198', greenBright: '#56d364', yellowBright: '#e3b341', blueBright: '#79c0ff', magentaBright: '#d2a8ff', cyanBright: '#56d4dd', whiteBright: '#ffffff',
+}
+function fillOf({ color, dim }) {
+  if (color === undefined) return dim ? DIM : FORE
+  const hex = color.startsWith('#') ? color : NAMED[color]
+  if (hex === undefined) throw new Error(`No colour for ${color}`)
+  return hex
+}
 
 const num = n => String(Math.round(n * 100) / 100)
+const num4 = n => String(Math.round(n * 1e4) / 1e4)
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-/** An `<animate>` over all frames, without the values in the middle of a stretch where nothing changes. */
+const x = column => num(PAD + column * CELL)
+const y = row => TOP + row * ROW
+
+/** An `<animate>` over all frames, without the values in the middle of a stretch where nothing changes. None at all for what never changes. */
 function animate(attribute, values, mode = 'linear') {
+  if (values.every(value => value === values[0])) return ''
   const keep = values.map((value, i) => i === 0 || value !== values[i - 1] || (mode === 'linear' && value !== values[i + 1]))
-  if (keep.filter(Boolean).length < 2) return ''
   const [kept, times] = [[], []]
   values.forEach((value, i) => {
     if (!keep[i]) return
@@ -47,56 +171,129 @@ function animate(attribute, values, mode = 'linear') {
   times.push('1')
   return `<animate attributeName="${attribute}" dur="${DEMO_MS / 1000}s" repeatCount="indefinite"${mode === 'linear' ? '' : ` calcMode="${mode}"`} values="${kept.join(';')}" keyTimes="${times.join(';')}"/>`
 }
-const num4 = n => String(Math.round(n * 1e4) / 1e4)
-
-const top = 18 + 2 * ROW
-const x = column => num(PAD + column * CELL)
-const text = (column, row, words, more = '') => `<text x="${x(column)}" y="${num(18 + row * ROW + 14.5)}"${more}>${esc(words)}</text>`
-/** One text for each thing it says, of which one shows at a time. */
-function says(column, wordsAt, moreFor) {
-  const all = [...new Set(wordsAt)]
-  return all
-    .map(words => {
-      const seen = wordsAt.map(now => (now === words ? '1' : '0'))
-      return `<text x="${x(column)}" y="${num(top + 14.5)}" xml:space="preserve" opacity="${seen[0]}"${moreFor(words)}>${esc(words)}${animate('opacity', seen, 'discrete')}</text>`
+/** Each value where there is one, and the one before it where there is none: so nothing is written for that time. */
+function held(values) {
+  let last = values.find(value => value !== undefined)
+  return values.map(value => (last = value ?? last))
+}
+/** One element for each thing that shows at some time, seen in its own frames only. A frame names its things: the element without its colour, the colour, and what is in it. */
+function shown(perFrame) {
+  const all = new Map()
+  perFrame.forEach((things, i) => {
+    for (const [open, fill, inside = ''] of things) {
+      const key = open + inside
+      if (!all.has(key)) all.set(key, { open, inside, fills: Array(count).fill(undefined) })
+      all.get(key).fills[i] = fill
+    }
+  })
+  return [...all.values()]
+    .map(({ open, inside, fills }) => {
+      const seen = fills.map(fill => (fill === undefined ? '0' : '1'))
+      const paint = held(fills)
+      return `${open} fill="${paint[0]}"${seen[0] === '1' ? '' : ' opacity="0"'}>${inside}${animate('fill', paint)}${animate('opacity', seen, 'discrete')}</${open.slice(1, open.indexOf(' '))}>`
     })
     .join('')
 }
 
-const RED = '#ff6b61'
-const bars = frames[0].boxes.map((box, n) => {
-  const at = frames.map(({ boxes }) => boxes[n])
-  const filled = at.map(({ slices }) => slices.reduce((end, { left, width }) => Math.max(end, left + width), 0))
-  const cells = Array.from({ length: box.width }, (_, cell) => {
-    let last = null
-    const colors = at.map(({ slices }) => (last = slices.find(({ left, width }) => cell >= left && cell < left + width - 0.05)?.color ?? last))
-    const first = colors.find(Boolean)
-    if (!first) return ''
-    const full = colors.map(color => color ?? first)
-    return `<rect x="${x(box.track + cell)}" y="${top + 1}" width="${num(CELL + 0.3)}" height="${ROW - 2}" fill="${full[0]}">${animate('fill', full)}</rect>`
-  }).join('')
-  const line = Math.floor(box.marker) + 0.5
-  const wide = filled.map(end => num(end * CELL))
-  return (
-    `<g><clipPath id="f${n}"><rect x="${x(box.track)}" y="${top}" height="${ROW}" width="${wide[0]}">${animate('width', wide)}</rect></clipPath>` +
-    `<rect x="${x(box.track)}" y="${top + 1}" width="${num(box.width * CELL)}" height="${ROW - 2}" fill="#30363d"/><g clip-path="url(#f${n})">${cells}</g>` +
-    `<rect x="${num(PAD + (box.track + line) * CELL - 1.5)}" y="${top}" width="3" height="${ROW}" fill="${DEFAULT_LOOK.theme.pace}"/>` +
-    text(box.left, 2, box.name, ' fill="#8b949e"') +
-    says(box.track + box.width + 1, at.map(({ percent, isHigh }) => `${percent.padStart(4)}${isHigh ? '\u200b' : ''}`), words => (words.endsWith('\u200b') ? ` fill="${RED}" font-weight="700"` : ' fill="#e6edf3"')) +
-    says(box.track + box.width + 6, at.map(({ note }) => note), words => (words.startsWith('▲') ? ` fill="${RED}" font-weight="700"` : ' fill="#8b949e"')) +
-    '</g>'
-  )
-})
-const work = frames.map(({ isWorking }) => (isWorking ? '1' : '0'))
-const rule = row => `<rect x="${PAD}" y="${18 + row * ROW + 10}" width="${WIDTH - 2 * PAD}" height="1" fill="#484f58"/>`
+/** A bar's cells and the marks of the steps are boxes here, not letters: no font has to have them. */
+const isBoxes = ({ text, back }) => back !== undefined || /^[▁-█]+$/.test(text)
+/** The words in a row of runs, each with the column it starts in. What two blanks keep apart stands by itself. */
+function wordsIn(runs, left = 0) {
+  const out = []
+  let column = left
+  for (const run of runs) {
+    if (!isBoxes(run)) for (const { 0: words, index } of run.text.matchAll(/\S+(?: \S+)*/g)) out.push({ column: column + cellsIn(run.text.slice(0, index)), words, fill: fillOf(run), isBold: run.bold === true })
+    column += cellsIn(run.text)
+  }
+  return out
+}
+/** Each letter takes its column, whichever font draws it. */
+const textAt = ({ column, words, isBold }, row) => `<text x="${x(column)}" y="${num(y(row) + 14.5)}"${isBold ? ' font-weight="700"' : ''}${cellsIn(words) > 1 ? ` textLength="${num(cellsIn(words) * CELL)}"` : ''}`
+const texts = (runs, row, left = 0) => wordsIn(runs, left).map(word => [textAt(word, row), word.fill, esc(word.words)])
+const once = things => things.map(([open, fill, inside]) => `${open} fill="${fill}">${inside}</text>`).join('')
+const text = (column, row, words, fill) => once([[textAt({ column, words, isBold: false }, row), fill, esc(words)]])
 
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" font-family="ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace" font-size="14" role="img" aria-label="Three bars above the message box fill as Claude works: context, 5-hour limit and weekly limit. Each warns in red when it runs ahead.">
-<rect width="${WIDTH}" height="${HEIGHT}" rx="8" fill="#0d1117"/>
-<g opacity="${work[0]}" fill="#d97757">${text(0, 0, '✻ Working…')}${animate('opacity', work, 'discrete')}</g>
-${bars.join('\n')}
-${rule(3)}${text(0, 4, '❯', ' fill="#e6edf3"')}<rect x="${x(2)}" y="${18 + 4 * ROW + 2}" width="${CELL}" height="${ROW - 4}" fill="#8b949e"/>${rule(5)}
-${text(0, 6, '/bars demo: made-up numbers, real motion', ' fill="#6e7681"')}
+/** The bars in a row of runs: where each stands, how far it is filled, where its upright line is and what colour its cells have. */
+function barsIn(runs, left) {
+  const bars = []
+  let [column, bar] = [left, null]
+  for (const run of runs) {
+    if (!isBoxes(run)) {
+      bar = null
+      column += cellsIn(run.text)
+      continue
+    }
+    for (const letter of run.text) {
+      if (bar === null) bars.push((bar = { track: column, width: 0, end: 0, marker: null, pace: '', colors: [] }))
+      const eighths = letter === '█' ? 8 : PARTS.indexOf(letter)
+      if (letter === '┃') [bar.marker, bar.pace] = [bar.width, run.color]
+      else if (eighths > 0) [bar.end, bar.colors[bar.width]] = [bar.width + eighths / 8, run.color]
+      bar.width += 1
+      column += 1
+    }
+  }
+  return bars
+}
+/** A bar moves along its row when a note gets longer or shorter. It is drawn once for each place it has, and seen there while it is there. */
+function barsDrawn() {
+  const all = frames.map(({ bars, taken }) => barsIn(bars, taken))
+  if (all.some(some => some.length !== all[0].length)) throw new Error('A bar comes or goes during the demo')
+  const top = y(BARS)
+  const placeOf = ({ track, width, marker }) => `${track} ${width} ${marker}`
+  return all[0].flatMap((_, n) => {
+    const at = all.map(some => some[n])
+    return [...new Set(at.map(placeOf))].map((place, k) => {
+      const isHere = at.map(one => placeOf(one) === place)
+      const here = (pick, i) => (isHere[i] ? pick(at[i]) : undefined)
+      const { track, width, marker, pace } = at[isHere.indexOf(true)]
+      const wide = held(at.map((_, i) => here(({ end }) => num(end * CELL), i)))
+      const cells = Array.from({ length: width }, (_, cell) => {
+        const colors = held(at.map((_, i) => here(({ colors }) => colors[cell], i)))
+        return colors[0] === undefined ? '' : `<rect x="${x(track + cell)}" y="${top + 1}" width="${num(CELL + 0.3)}" height="${ROW - 2}" fill="${colors[0]}">${animate('fill', colors)}</rect>`
+      }).join('')
+      const id = `f${n}${'abcdefghijklmnopqrstuvwxyz'[k]}`
+      return (
+        `<g${isHere[0] ? '' : ' opacity="0"'}>${animate('opacity', isHere.map(is => (is ? '1' : '0')), 'discrete')}` +
+        `<clipPath id="${id}"><rect x="${x(track)}" y="${top}" height="${ROW}" width="${wide[0]}">${animate('width', wide)}</rect></clipPath>` +
+        `<rect x="${x(track)}" y="${top + 1}" width="${num(width * CELL)}" height="${ROW - 2}" fill="${TRACK}"/><g clip-path="url(#${id})">${cells}</g>` +
+        (marker === null ? '' : `<rect x="${num(PAD + (track + marker + 0.5) * CELL - 1.5)}" y="${top}" width="3" height="${ROW}" fill="${pace}"/>`) +
+        '</g>'
+      )
+    })
+  })
+}
+
+/** A mark for each step, as high as the step took long: an eighth of the row for each of the letter's eighths. */
+function marksIn(runs) {
+  const out = []
+  let column = 0
+  for (const run of runs) {
+    if (isBoxes(run)) {
+      ;[...run.text].forEach((letter, i) => {
+        const high = ((letter.codePointAt(0) - 0x2580) / 8) * (ROW - 2)
+        out.push([`<rect x="${x(column + i)}" y="${num(y(BUSY) + ROW - 1 - high)}" width="${num(CELL + 0.3)}" height="${num(high)}"`, fillOf(run)])
+      })
+    }
+    column += cellsIn(run.text)
+  }
+  return out
+}
+
+const work = frames.map(({ isWorking }) => (isWorking ? '1' : '0'))
+const rule = row => `<rect x="${PAD}" y="${y(row) + 10}" width="${WIDTH - 2 * PAD}" height="1" fill="${LINE}"/>`
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" font-family="ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace" font-size="14" role="img" aria-label="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead.">
+<rect width="${WIDTH}" height="${HEIGHT}" rx="8" fill="${BACK}"/>
+<g opacity="${work[0]}">${text(0, WORKING, '✻ Working…', CLAUDE)}${animate('opacity', work, 'discrete')}</g>
+${text(WINDOW - 4, HEAD, '[-]', DIM)}
+${once(texts(always(frame => frame.beside), BARS))}
+${barsDrawn().join('\n')}
+${shown(frames.map(({ bars, taken }) => texts(bars, BARS, taken)))}
+${shown(frames.map(({ busy }) => [...texts(busy, BUSY), ...marksIn(busy)]))}
+${rule(RULE)}${text(0, PROMPT, '❯', FORE)}<rect x="${x(2)}" y="${y(PROMPT) + 2}" width="${CELL}" height="${ROW - 4}" fill="${DIM}"/>${rule(RULE_2)}
+${once(texts(always(frame => frame.under), UNDER, INSET))}
+<text x="${PAD}" y="${y(CAPTION) + 17}" font-size="12" fill="${FAINT}">/bars demo: made-up numbers, real motion</text>
 </svg>
 `
 writeFileSync(new URL('./moving-bars-demo.svg', import.meta.url), svg)
-console.log(`moving-bars-demo.svg: ${Math.round(svg.length / 1024)} KB, ${WIDTH} x ${HEIGHT}`)
+console.log(`moving-bars-demo.svg: ${Math.round(Buffer.byteLength(svg) / 1024)} KB, ${WIDTH} x ${HEIGHT}`)

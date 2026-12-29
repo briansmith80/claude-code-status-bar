@@ -11,8 +11,17 @@ constraints, so a quick read here will help your contribution land smoothly.
 | `statusline-helper.js` | Optional Node.js transcript parser for the live activity line. |
 | `statusline-subagent.js` | Subagent-panel renderer for Claude Code before 2.1.326 (deprecated `subagentStatusLine`). |
 | `mods/agent-rows/` | The subagent panel rows as a Claude Code mod (`status-bar-agent-rows`); test with `claude plugin test mods/agent-rows`. |
+| `mods/moving-bars/` | The moving context and usage bars as a Claude Code mod (`status-bar-moving-bars`); test with `claude plugin test mods/moving-bars`. |
+| `install.sh`, `install.ps1` | One-line installers and updaters (macOS, Linux and Git Bash; Windows PowerShell). |
+| `statusline.conf.example` | Every option, commented, with its default. The installers copy it to `statusline.conf` on first install. |
+| `commands/` | The plugin's slash commands: `setup.md` (`/claude-code-status-bar:setup`) and `configure.md` (`/claude-code-status-bar:configure`). |
+| `.claude-plugin/` | `plugin.json`, the plugin manifest, and `marketplace.json`, the marketplace catalog for `/plugin marketplace add`. |
+| `docs/` | The website (`index.html` and the guide pages), the longer notes the README links to, `enhancement-backlog.md` (backlog, parked ideas, competitive landscape, principles), and `assets/` with the README images and their generators. |
+| `.github/workflows/` | `shellcheck.yml` (lint on pushes to main and PRs), `tests.yml` (the BATS suite on Linux, macOS and Windows/MSYS2) and `release.yml` (publishes a tagged release). |
+| `SHA256SUMS`, `scripts/update-sha256sums.sh` | Checksums of the runtime files, and the script that regenerates them. |
 | `tests/*.bats` | The BATS test suite (runs on macOS, Linux, and Windows/MSYS2 in CI). |
 | `VERSION` | Single source of truth for the version. |
+| `CHANGELOG.md`, `LICENSE` | Release history, and the MIT licence. |
 | `CLAUDE.md` | Full architecture and design rationale. Read this before a non-trivial change. |
 
 ## Design principles (please don't break these)

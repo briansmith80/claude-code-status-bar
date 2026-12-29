@@ -1,15 +1,48 @@
 #!/usr/bin/env bats
 #
-# The hint for the moving bars add-on (show_mod_hint): "new: moving bars" for one
-# week on a Claude Code that can run the add-on, and never where it was used.
+# The hint for the moving bars add-on (show_mod_hint, part name mod_hint):
+# "new: moving bars" for one week on a Claude Code that can run the add-on, and
+# never where it was used. It may never cost another part its place: it is the
+# first part to go, it does not shorten the folder path, and its week starts
+# only with a render that printed it.
 
 load test_helper
 
 NEW_JSON='{"cwd":"/tmp","version":"2.1.358","model":{"display_name":"Opus"},"session_id":"abcd1234"}'
 OLD_JSON='{"cwd":"/tmp","version":"2.1.357","model":{"display_name":"Opus"},"session_id":"abcd1234"}'
 NO_VERSION_JSON='{"cwd":"/tmp","model":{"display_name":"Opus"},"session_id":"abcd1234"}'
+# Enough parts for two lines in the three-line and stacked layouts.
+FULL_JSON='{"cwd":"/tmp","version":"2.1.358","session_id":"abcd1234","model":{"display_name":"Opus"},"context_window":{"used_percentage":40},"cost":{"total_cost_usd":1.25,"total_duration_ms":7980000,"total_lines_added":10,"total_lines_removed":3}}'
+# A folder path that dir_style=auto can shorten (to "app").
+PATH_JSON='{"cwd":"/srv/www/clients/acme/app","version":"2.1.358","session_id":"abcd1234","model":{"display_name":"Opus"},"context_window":{"used_percentage":40},"cost":{"total_cost_usd":1.25}}'
+
+HINT="✦ new: moving bars"
 
 stamp() { printf '%s' "${TEST_HOME}/.claude/.statusline-mod-hint"; }
+
+# Line $1 of the output without colours and without the link around the hint.
+plain_line() {
+  local esc=$'\x1b'
+  printf '%s\n' "$output" | sed -n "${1}p" \
+    | sed -e "s/${esc}\[[0-9;]*[a-zA-Z]//g" -e "s/${esc}\]8;;[^${esc}]*${esc}\\\\//g"
+}
+
+# How many cells line 1 takes, into REPLY.
+line1_width() {
+  local line; line="$(plain_line 1)"
+  REPLY=${#line}
+}
+
+# How wide line 1 is for the given JSON without the hint, in a window with
+# room for everything, into REPLY. The tests below then set max_width, which
+# is taken as it is (COLUMNS loses the row margin once a version is on stdin,
+# see row_margin.bats). The conf is left empty.
+width_without_hint() {
+  write_conf "show_mod_hint=false" "max_width=400"
+  run_statusline "$1"
+  line1_width
+  write_conf
+}
 
 @test "mod hint: shows on a Claude Code that can run the add-on, and notes when it first did" {
   run_statusline "$NEW_JSON"
@@ -56,6 +89,33 @@ stamp() { printf '%s' "${TEST_HOME}/.claude/.statusline-mod-hint"; }
   [[ "$(cat "$(stamp)")" =~ ^[0-9]+$ ]]
 }
 
+@test "mod hint: a damaged stamp (leading zero, too long) is written anew, with no error" {
+  local bad err now
+  for bad in 08 0 0123456789 12345678901 99999999999999999999999; do
+    printf '%s\n' "$bad" > "$(stamp)"
+    err="$(printf '%s' "$NEW_JSON" | COLUMNS=200 HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" 2>&1 >/dev/null)"
+    [[ "$err" != *"value too great"* ]] || { echo "[$bad] $err"; return 1; }
+    [[ "$err" != *"integer expression"* ]] || { echo "[$bad] $err"; return 1; }
+    now=$(date +%s)
+    [[ "$(cat "$(stamp)")" =~ ^[1-9][0-9]{9}$ ]] || { echo "[$bad] kept: $(cat "$(stamp)")"; return 1; }
+    [ "$(cat "$(stamp)")" -le "$now" ]
+    [ "$(cat "$(stamp)")" -gt "$(( now - 120 ))" ]
+    run_statusline_env "$NEW_JSON" "COLUMNS=200"
+    [ "$status" -eq 0 ]
+    [[ "$(strip_ansi "$output")" == *"new: moving bars"* ]] || { echo "[$bad] no hint: $output"; return 1; }
+  done
+}
+
+@test "mod hint: where the stamp can't be written there is no hint" {
+  # A folder stands where the stamp would go: the week could never end.
+  mkdir "$(stamp)"
+  run_statusline "$NEW_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$(strip_ansi "$output")" == *"Opus"* ]]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ -d "$(stamp)" ]
+}
+
 @test "mod hint: show_mod_hint=false switches it off, and nothing is written" {
   echo "show_mod_hint=false" > "${TEST_HOME}/.claude/statusline.conf"
   run_statusline "$NEW_JSON"
@@ -73,8 +133,32 @@ stamp() { printf '%s' "${TEST_HOME}/.claude/.statusline-mod-hint"; }
   [ ! -e "$(stamp)" ]
 }
 
+@test "mod hint: never where a second profile that runs this install used the add-on" {
+  # The bar is installed in ~/.claude and CLAUDE_CONFIG_DIR names another
+  # folder without one, so the script keeps ~/.claude. Claude Code keeps that
+  # profile's add-ons, and their store files, under CLAUDE_CONFIG_DIR.
+  local profile="${TEST_HOME}/profile-two"
+  : > "${TEST_HOME}/.claude/statusline-command.sh"
+  mkdir -p "$profile"
+  run_statusline_env "$NEW_JSON" "CLAUDE_CONFIG_DIR=${profile}"
+  [ "$status" -eq 0 ]
+  [[ "$(strip_ansi "$output")" == *"new: moving bars"* ]]
+  [ -f "$(stamp)" ]
+  rm -f "$(stamp)"
+  mkdir -p "${profile}/plugins/store"
+  : > "${profile}/plugins/store/status-bar-moving-bars_claude-code-status-bar-0123456789ab.json"
+  run_statusline_env "$NEW_JSON" "CLAUDE_CONFIG_DIR=${profile}"
+  [ "$status" -eq 0 ]
+  [[ "$(strip_ansi "$output")" == *"Opus"* ]]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ ! -e "$(stamp)" ]
+  # A trailing slash on the folder is the same folder.
+  run_statusline_env "$NEW_JSON" "CLAUDE_CONFIG_DIR=${profile}/"
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+}
+
 @test "mod hint: never while the add-on draws above the message box" {
-  STATUSLINE_ABOVE="abcd1234 usage_5h" run_statusline "$NEW_JSON"
+  run_statusline_env "$NEW_JSON" "STATUSLINE_ABOVE=abcd1234 usage_5h"
   [ "$status" -eq 0 ]
   [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
   [ ! -e "$(stamp)" ]
@@ -91,11 +175,178 @@ stamp() { printf '%s' "${TEST_HOME}/.claude/.statusline-mod-hint"; }
   [[ "$(strip_ansi "$output")" != *"✦"* ]]
 }
 
+@test "mod hint: its link opens a real heading of the README" {
+  # Every installed copy carries this link, so the heading has to keep its
+  # words. GitHub's anchor for a heading: lower case, punctuation dropped,
+  # spaces to dashes. A "# ..." line in a code block is no heading.
+  local url frag
+  url="$(sed -n 's/^MOD_HINT_URL="\(.*\)"$/\1/p' "$STATUSLINE_SCRIPT")"
+  [[ "$url" == "https://github.com/briansmith80/claude-code-status-bar#"* ]] || { echo "link: [$url]"; return 1; }
+  frag="${url#*#}"
+  [ -n "$frag" ]
+  awk '/^```/ { fence = !fence; next } !fence && /^#+ / { sub(/^#+ +/, ""); print }' "${REPO_ROOT}/README.md" \
+    | tr '[:upper:]' '[:lower:]' \
+    | sed -e 's/[[:space:]]*$//' -e 's/[^a-z0-9 _-]//g' -e 's/ /-/g' \
+    | grep -Fxq -- "$frag" || { echo "README.md has no heading whose anchor is #$frag"; return 1; }
+}
+
 @test "mod hint: the first part to go in a narrow window" {
-  COLUMNS=30 run_statusline "$NEW_JSON"
+  run_statusline_env "$NEW_JSON" "COLUMNS=30"
   [ "$status" -eq 0 ]
   [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
   [[ "$(strip_ansi "$output")" == *"Opus"* ]]
+}
+
+@test "mod hint: the update notice outlives it" {
+  local w
+  width_without_hint "$NEW_JSON"; w=$REPLY
+  printf '%s 9.9.9\n' "$(date +%s)" > "${TEST_HOME}/.claude/.statusline-update-cache"
+  # Room for everything: the notice, then the hint.
+  write_conf "max_width=400"
+  run_statusline "$NEW_JSON"
+  [[ "$(plain_line 1)" == *"↑ 9.9.9  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+  # Room for one of the two, whichever it is ("  ↑ 9.9.9" takes 9 cells, the
+  # hint with its gap 20): the notice stays.
+  write_conf "max_width=$(( w + 22 ))"
+  run_statusline "$NEW_JSON"
+  [[ "$(plain_line 1)" == *"↑ 9.9.9" ]] || { echo "$(plain_line 1)"; return 1; }
+  [[ "$(plain_line 1)" != *"moving bars"* ]]
+}
+
+@test "mod hint: it never shortens the folder path" {
+  local w
+  width_without_hint "$PATH_JSON"; w=$REPLY
+  # The bar fits and the hint does not: the bar is as it is without the hint.
+  write_conf "max_width=$(( w + 19 ))"
+  run_statusline "$PATH_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "* ]] || { echo "$(plain_line 1)"; return 1; }
+  [[ "$(plain_line 1)" != *"moving bars"* ]]
+  line1_width; [ "$REPLY" -eq "$w" ]
+  # Nobody saw it, so the week has not started.
+  [ ! -e "$(stamp)" ]
+  # One cell more and both fit.
+  write_conf "max_width=$(( w + 20 ))"
+  run_statusline "$PATH_JSON"
+  [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "*"  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+  # A bar that is too wide by itself shortens its path as it always did, and
+  # the hint takes the room that leaves.
+  write_conf "max_width=$(( w - 1 ))"
+  run_statusline "$PATH_JSON"
+  [[ "$(plain_line 1)" == "app  "*"  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+}
+
+@test "mod hint: it goes when it does not fit, also with enable_truncation=false" {
+  local w
+  width_without_hint "$PATH_JSON"; w=$REPLY
+  write_conf "enable_truncation=false" "max_width=$(( w + 19 ))"
+  run_statusline "$PATH_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "* ]] || { echo "$(plain_line 1)"; return 1; }
+  [[ "$(plain_line 1)" != *"moving bars"* ]]
+  line1_width; [ "$REPLY" -eq "$w" ]
+  [ ! -e "$(stamp)" ]
+  # It is the only part that goes: a bar that is too wide by itself keeps all
+  # its other parts, as enable_truncation=false asks. With dir_style=full no
+  # other part needs the width, and the hint still goes by it.
+  write_conf "enable_truncation=false" "dir_style=full" "max_width=20"
+  run_statusline "$PATH_JSON"
+  [[ "$(plain_line 1)" != *"moving bars"* ]]
+  line1_width; [ "$REPLY" -eq "$w" ]
+  write_conf "enable_truncation=false" "dir_style=full" "max_width=$(( w + 20 ))"
+  run_statusline "$PATH_JSON"
+  [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "*"  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+}
+
+@test "mod hint: the week starts only when the hint was printed" {
+  # A narrow window drops it: nothing is written.
+  run_statusline_env "$NEW_JSON" "COLUMNS=30"
+  [ "$status" -eq 0 ]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ ! -e "$(stamp)" ]
+  # A wide one prints it: the week starts now.
+  run_statusline_env "$NEW_JSON" "COLUMNS=200"
+  [[ "$(strip_ansi "$output")" == *"new: moving bars"* ]]
+  [ -f "$(stamp)" ]
+  local first; first=$(cat "$(stamp)")
+  [ "$first" -gt "$(( $(date +%s) - 120 ))" ]
+  # Narrow again: the time stays as it is.
+  run_statusline_env "$NEW_JSON" "COLUMNS=30"
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ "$(cat "$(stamp)")" = "$first" ]
+}
+
+@test "mod hint: three-line has it at the end of line 1" {
+  write_conf "layout=three-line"
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [ "$status" -eq 0 ]
+  [[ "$(plain_line 1)" == *"Opus"*"  ${HINT}" ]] || { echo "1: $(plain_line 1)"; return 1; }
+  [[ "$(plain_line 2)" == "/tmp"* ]] || { echo "2: $(plain_line 2)"; return 1; }
+  [[ "$(plain_line 2)" != *"moving bars"* ]]
+  [ -f "$(stamp)" ]
+  # After the update notice, on its line.
+  printf '%s 9.9.9\n' "$(date +%s)" > "${TEST_HOME}/.claude/.statusline-update-cache"
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [[ "$(plain_line 1)" == *"↑ 9.9.9  ${HINT}" ]] || { echo "1: $(plain_line 1)"; return 1; }
+}
+
+@test "mod hint: stacked has it at the end of line 2" {
+  write_conf "layout=stacked"
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [ "$status" -eq 0 ]
+  [[ "$(plain_line 1)" == "/tmp"*"Opus"* ]] || { echo "1: $(plain_line 1)"; return 1; }
+  [[ "$(plain_line 1)" != *"moving bars"* ]]
+  [[ "$(plain_line 2)" == *"2h13m  ${HINT}" ]] || { echo "2: $(plain_line 2)"; return 1; }
+  [ -f "$(stamp)" ]
+  printf '%s 9.9.9\n' "$(date +%s)" > "${TEST_HOME}/.claude/.statusline-update-cache"
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [[ "$(plain_line 2)" == *"↑ 9.9.9  ${HINT}" ]] || { echo "2: $(plain_line 2)"; return 1; }
+}
+
+@test "mod hint: it makes no row of its own in a preset" {
+  # Nothing else for line 2 of stacked: it goes to the end of line 1.
+  write_conf "layout=stacked"
+  run_statusline_env "$NEW_JSON" "COLUMNS=200"
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(plain_line 1)" == "/tmp"*"  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+  # Nothing else for line 1 of three-line: it goes to the end of line 2.
+  write_conf "layout=three-line" "show_model=false" "show_context_bar=false"
+  run_statusline_env "$NEW_JSON" "COLUMNS=200"
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(plain_line 1)" == "/tmp  ${HINT}" ]] || { echo "$(plain_line 1)"; return 1; }
+}
+
+@test "mod hint: with a line of your own it shows only where its token is named" {
+  # A line1 of your own without the token: no hint, and no week that runs out.
+  write_conf 'line1="model cost"' 'line2="dir"'
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [ "$status" -eq 0 ]
+  [[ "$(plain_line 1)" == *"Opus"* ]]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ ! -e "$(stamp)" ]
+  # The same goes for a preset with one line changed, classic too: "all" of
+  # its line 1 no longer holds the hint.
+  write_conf 'line2=""'
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [[ "$(plain_line 1)" == *"Opus"* ]]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  write_conf "layout=three-line" 'line3=""'
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [[ "$(plain_line 1)" == *"Opus"* ]]
+  [[ "$(strip_ansi "$output")" != *"moving bars"* ]]
+  [ ! -e "$(stamp)" ]
+  # With the token it stands where the token is.
+  write_conf 'line1="model mod_hint cost"' 'line2="dir"'
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [[ "$(plain_line 1)" == *"Opus  ${HINT}  \$1.25" ]] || { echo "1: $(plain_line 1)"; return 1; }
+  [[ "$(plain_line 2)" == "/tmp" ]]
+  [ -f "$(stamp)" ]
+  write_conf 'line2="mod_hint"'
+  run_statusline_env "$FULL_JSON" "COLUMNS=200"
+  [[ "$(plain_line 1)" == *"Opus"* ]]
+  [[ "$(plain_line 1)" != *"moving bars"* ]]
+  [[ "$(plain_line 2)" == "${HINT}" ]] || { echo "2: $(plain_line 2)"; return 1; }
 }
 
 @test "mod hint: --demo has none, --dump-config tells the setting, --uninstall takes the file" {
@@ -110,10 +361,11 @@ stamp() { printf '%s' "${TEST_HOME}/.claude/.statusline-mod-hint"; }
 }
 
 @test "mod hint: both installers and the wizard name the add-on's install line" {
-  local line="/plugin install status-bar-moving-bars@claude-code-status-bar"
-  grep -qF "$line" "${REPO_ROOT}/install.sh"
-  grep -qF "$line" "${REPO_ROOT}/install.ps1"
-  grep -qF "$line" "${REPO_ROOT}/commands/configure.md"
+  # The one line that also adds the marketplace, so it stands by itself.
+  local line="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar"
+  grep -qF -- "$line" "${REPO_ROOT}/install.sh"
+  grep -qF -- "$line" "${REPO_ROOT}/install.ps1"
+  grep -qF -- "$line" "${REPO_ROOT}/commands/configure.md"
   # And the marketplace has it under that name.
   grep -q '"name": "status-bar-moving-bars"' "${REPO_ROOT}/.claude-plugin/marketplace.json"
   grep -q '"name": "claude-code-status-bar"' "${REPO_ROOT}/.claude-plugin/marketplace.json"

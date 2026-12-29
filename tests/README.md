@@ -4,6 +4,8 @@ BATS test suite for `statusline-command.sh`. Each test sandboxes `HOME` to a
 fresh temp directory so the developer's real `~/.claude/statusline.conf` and
 credentials never leak into a run.
 
+The suite covers schema parsing, segments, all eight themes (truecolour, 256-colour fallback, and `NO_COLOR`), config overrides, context window formatting and compaction awareness, the live activity helper, the colourful activity line, the git segments, the styling options, the PR link, the self-update and `auto_update` paths, and the subagent panel renderer. CI runs the suite on Linux, macOS, and Windows (MSYS2), plus ShellCheck.
+
 ## Install BATS
 
 | Platform | Command |
@@ -38,3 +40,6 @@ bats tests/basic.bats
 - `cc21.bats` — Claude Code 2.1.x schema: nested `cost`, `current_usage`, Fable tier colour, effort/fast-mode segments, rate-limit scoping, countdown labels, PR segment, worktree fallback.
 - `activity.bats` — live activity helper: age-out, failure indicator, elapsed time, incremental parsing, `activity_ttl_seconds`, width trim.
 - `subagent.bats` — subagent panel renderer: icons, rates, width fitting, toggles.
+- The other `.bats` files cover one feature each and are named after it, such as `git_untrusted.bats`, `usage_promo.bats` and `mod_hint.bats`.
+
+The two add-ons have tests of their own: `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.

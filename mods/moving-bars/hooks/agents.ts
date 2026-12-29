@@ -8,8 +8,8 @@ import type { Run } from './cells'
 import { size } from './reading'
 import type { Theme } from './theme'
 
-/** What is told of one agent. `tokenCount` is what its last request held and all it wrote: what is in its context. */
-export type Agent = { status: string; label?: string; description?: string; name?: string; type?: string; startTime?: number; tokenCount?: number; contextWindowSize?: number; model?: string; cost?: { usd: number } }
+/** What is told of one agent. `tokenCount` is what its last request held and all it wrote: what is in its context. `level` is how many agents stand between it and the chat: none for one that the chat started itself. */
+export type Agent = { status: string; label?: string; description?: string; name?: string; type?: string; startTime?: number; tokenCount?: number; contextWindowSize?: number; model?: string; cost?: { usd: number }; level?: number }
 
 /** A name is no longer than this, so the numbers stay in sight. */
 const NAME_WIDE = 44
@@ -28,15 +28,27 @@ export const isOver = (status: string): boolean => markOf(status) !== null
 /** Its latest words about itself, or what it was started for. One line. */
 const nameOf = ({ label, description, name, type }: Agent): string => clean((label || description || name || type || 'task').split(/\r?\n/)[0]!) || 'task'
 const leadOf = (agent: Agent): string => `${markOf(agent.status) === null ? '' : `${markOf(agent.status)!.sign} `}${nameOf(agent)}`
-/** One width for the names of all the rows, so that their numbers stand under each other. */
-export const namesWide = (agents: readonly Agent[]): number => Math.min(NAME_WIDE, Math.max(8, ...agents.map(one => cellsIn(leadOf(one)))))
+/** Claude Code draws a connector before the row of an agent that another agent started, and it takes so many of the row's columns for each level. */
+const STEP = 2
+const inOf = ({ level = 0 }: Agent): number => STEP * Math.max(0, level)
+/** How deep an agent stands, by the agent that started it: each one that is found among `all` is a level. */
+export function levelOf(parentId: string | undefined, all: readonly { id: string; parentId?: string }[]): number {
+  const parents = new Map(all.map(({ id, parentId: of }) => [id, of]))
+  let level = 0
+  // No line is longer than the list, whatever the list says.
+  for (let at = parentId; at !== undefined && parents.has(at) && level < all.length; at = parents.get(at)) level += 1
+  return level
+}
+/** One width for the names of all the rows, so that their numbers stand under each other. It counts from where a top row starts. */
+export const namesWide = (agents: readonly Agent[]): number => Math.min(NAME_WIDE, Math.max(8, ...agents.map(one => inOf(one) + cellsIn(leadOf(one)))))
 
 type Dress = { theme: Theme; isPlain: boolean; hasCost: boolean }
 /**
  * One row: the name, the model, how long it runs, how much is in its context, and what it cost.
  * In a narrow row the cost goes first, then the model, the context and the time, and the name is cut last.
+ * `wide` and `columns` are those of a top row: one that stands further in has that much less of both.
  */
-export function agentRow(agent: Agent, wide: number, columns: number, { theme, isPlain, hasCost }: Dress, now: number): Run[] {
+export function agentRow(agent: Agent, wide: number, top: number, { theme, isPlain, hasCost }: Dress, now: number): Run[] {
   const paint = (text: string, color: string): Run => ({ text, ...(!isPlain && { color }) })
   const dim = (text: string): Run => ({ text, dim: true })
   const mark = markOf(agent.status)
@@ -53,7 +65,8 @@ export function agentRow(agent: Agent, wide: number, columns: number, { theme, i
     ...(hasCost && usd >= 0.005 ? [{ run: dim(`$${usd.toFixed(2)}`), goes: 0 }] : []),
   ]
   const name = nameOf(agent)
-  const room = Math.max(1, wide - (mark === null ? 0 : 2))
+  const columns = top - inOf(agent)
+  const room = Math.max(1, wide - inOf(agent) - (mark === null ? 0 : 2))
   for (let gone = 0; gone <= 4; gone += 1) {
     const kept = told.filter(({ goes }) => goes >= gone).map(({ run }) => run)
     const lead = cutTo(name, room)

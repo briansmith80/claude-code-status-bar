@@ -147,36 +147,48 @@ console.log("Set statusLine.refreshInterval=3");
 (No Node.js? Edit `settings.json` directly to add `"refreshInterval": 3` inside
 the `statusLine` block.) Tell the user changes take effect on the next response.
 
-## Step 6 — Offer the moving bars (once, and only where they can run)
+## Step 6: Offer the moving bars (only where they can run)
 
 The moving bars are an optional add-on (`status-bar-moving-bars`): the context
 and the limits as bars above the message box that fill while Claude works. Skip
-this step without a word when either check says so:
+this step without a word when any of these three checks says so:
 
 ```bash
-claude --version   # needs 2.1.358 or newer
+claude --version   # older than 2.1.358: skip
 ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/status-bar-moving-bars*.json 2>/dev/null   # a file here: already used, skip
+grep -s '^show_mod_hint=' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf" | tail -n 1   # show_mod_hint=false: they asked not to hear of it again, skip
 ```
 
 Otherwise ask one AskUserQuestion: "Want to try the moving bars?" with the
 options **Show me how**, **Not now**, and **Don't mention it again**.
 
-- **Show me how**: you cannot run slash commands for the user, so print these
-  two lines for them to type, and say that Claude Code has to be started again
-  after the second one:
+- **Show me how**: you cannot run slash commands for the user, so print this
+  one line for them to type in Claude Code:
 
   ```
-  /plugin marketplace add briansmith80/claude-code-status-bar
-  /plugin install status-bar-moving-bars@claude-code-status-bar
+  /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
   ```
 
-  Then: `/bars demo` shows it moving, `/bars split`, `/bars above` and
-  `/bars under` pick the place, `/bars settings` opens its settings, and
-  `/bars off` or removing the add-on in `/plugin` puts the status bar back as
-  it was. Nothing in `statusline.conf` changes until they pick something there.
-- **Not now**: change nothing.
+  Right under it, say: "If Claude Code says it can't find the add-on, type
+  `/plugin marketplace update claude-code-status-bar` and try again." People
+  who added this marketplace earlier can hold an older list without the add-on.
+
+  Then tell them the rest, in these words or close to them:
+  - "Then type `/bars demo`. If nothing shows, start Claude Code again."
+  - `/bars split`, `/bars above` and `/bars under` pick the place, and
+    `/bars settings` opens its settings.
+  - "To go back, type `/bars off`, or remove the add-on in `/plugin`. What you
+    picked in its Settings tab stays in `statusline.conf`: press **Put my old
+    settings back** there first."
+  - Nothing in `statusline.conf` changes until they pick another place or
+    something in its Settings tab.
+  - Only if they have the `status-bar-agent-rows` add-on: both can be installed
+    together, and while the moving bars are on they write the rows of the
+    agent list. `/bars off` gives the rows back to that add-on.
+- **Not now**: change nothing. The question comes again at the next run.
 - **Don't mention it again**: write `show_mod_hint=false` (Step 4's rules), which
-  also takes the one-week `new: moving bars` hint out of the status bar.
+  also takes the one-week `new: moving bars` hint out of the status bar. The
+  third check above then skips this step from the next run on.
 
 ---
 
@@ -192,7 +204,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 
 ### Layout
 - `layout` — `classic` (default), `three-line`, `stacked`.
-- `line1` / `line2` / `line3` — space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `update`, `activity`.
+- `line1` / `line2` / `line3`: space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `update`, `mod_hint`, `activity`.
 - `bar_width` (default 10) · `branch_max_length` (default unlimited) · `dir_style` — `auto` (default) / `full` / `basename` · `enable_truncation` (default true) · `max_width`.
 - `use_groups` (default false) · `group_open` / `group_close` (default `[` / `]`).
 
@@ -204,7 +216,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 - `usage_forecast` (default true) — ▲time-to-limit warning when on track to hit a limit before reset; quiet otherwise.
 - `usage_scoped` (default true) — swap the weekly bar to a per-model weekly cap ("wk:Fable") when that cap is running higher than the all-models one. Reads the OAuth usage data in the background; fail-silent where unavailable.
 - `show_usage_promo` (default true) — "2x usage (9d4h)" while Anthropic runs a usage promotion for the account, nothing otherwise. Read from Claude Code's own `~/.claude.json`, no request. With custom `line1`/`line2`/`line3`, add the `usage_promo` token.
-- `show_mod_hint` (default true) — "new: moving bars", a quiet pointer to the optional moving bars add-on. Shows for one week from the first time, only on Claude Code 2.1.358 or newer, and never once the add-on was used. `false` = never.
+- `show_mod_hint` (default true): "new: moving bars", a quiet pointer to the optional moving bars add-on. Shows for one week from the first render that really printed it, only on Claude Code 2.1.358 or newer, and never once the add-on was used. It is the first part to go in a narrow window and never shortens the folder path: it shows only when it fits beside the bar as the bar would have been without it. End of line 1 in `classic` and `three-line`, end of line 2 in `stacked`. With custom `line1`/`line2`/`line3`, add the `mod_hint` token. `false` = never.
 - `usage_cache_seconds` (default 600) — OAuth usage refresh (fallback 5h/7d numbers on old Claude Code; the scoped-weekly data on new ones).
 - `context_warn_threshold` — `auto` (within 20k tokens of auto-compact, default) or a raw % like 80.
 - `auto_hide` (default true) — hide zero/empty values.
@@ -223,7 +235,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 ### Live activity line
 - `activity_colour` (default true) · `activity_ttl_seconds` (default 120) · `activity_fresh_seconds` (default 45) · `activity_pulse` (off) · `activity_scanner` (off, needs `refreshInterval` ~3).
 - `pr_link` (default true) — clickable OSC 8 hyperlink on the PR segment.
-- `subagent_rows` (default true) — false keeps Claude Code's built-in subagent rows.
+- `subagent_rows` (default true): false keeps Claude Code's built-in subagent rows. It counts for both add-ons that write those rows, `status-bar-agent-rows` and the moving bars.
 
 ### Updates
 - `auto_update` (default false) — opt-in: download + install a newer version in the background (atomic, SHA256-verified; never touches statusline.conf or settings.json).
