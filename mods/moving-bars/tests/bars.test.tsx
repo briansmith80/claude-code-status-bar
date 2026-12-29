@@ -305,6 +305,48 @@ test('it goes away when it is off, and stays off in the next session', async ($,
   await ui.unmount()
 })
 
+test('/bars off in another chat is followed here within a minute, and what is picked here stays', async ($, on) => {
+  // The store is every chat's: `other` is what another chat has written there.
+  let other: unknown
+  let isBroken = false
+  const clock = engine(on, { kept: null })
+  on('store.get', (_, e) => {
+    if (isBroken) throw new Error('not now')
+    return { value: (e as { key?: string }).key === 'mode' ? other : undefined } as never
+  })
+  on('store.set', (_, e) => {
+    const { key, value } = e as { key?: string; value?: unknown }
+    if (key === 'mode') other = value
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  const isDrawn = async (): Promise<boolean> => {
+    await clock.advance(60_000)
+    await clock.settle()
+    return (await ui.find({ type: 'Client' })) !== undefined
+  }
+  expect(await isDrawn()).toBe(true)
+  other = 'off'
+  expect(await isDrawn()).toBe(false)
+  other = 'moving'
+  expect(await isDrawn()).toBe(true)
+  // Picked here, it is kept for the others, and nobody picked anything else since.
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect([other, await isDrawn(), await isDrawn()]).toEqual(['off', false, false])
+  await $.command.run({ command: 'bars', args: 'on' } as never)
+  expect([other, await isDrawn()]).toEqual(['moving', true])
+  // A store that can't be read says nothing: they stay as they are.
+  isBroken = true
+  expect(await isDrawn()).toBe(true)
+  isBroken = false
+  other = 'still'
+  expect(await isDrawn()).toBe(true)
+  expect(((await $.command.run({ command: 'bars', args: '' } as never)) as { text: string }).text).toContain('still')
+  await ui.unmount()
+})
+
 test('a limit whose window is over is dropped without anyone asking', async ($, on) => {
   const clock = engine(on, { weekHours: 3 })
   await $.session.start(start)

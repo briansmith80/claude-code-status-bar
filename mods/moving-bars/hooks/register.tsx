@@ -68,7 +68,7 @@ const frame = atom({ plugin: 'status-bar-moving-bars', key: 'frame' } as const, 
 const SAYS: Record<string, readonly [Mode, string]> = {
   on: ['moving', 'Moving bars on.'],
   still: ['still', 'Moving bars on, without the shine and the pulse.'],
-  off: ['off', 'Moving bars off. /bars on brings them back.'],
+  off: ['off', 'Moving bars off, in your other open chats within a minute too. /bars on brings them back.'],
 }
 
 // ---- What the settings say ----
@@ -315,6 +315,8 @@ async function lookRound($: EngineInterface): Promise<void> {
   await lookAtModel($, now).catch(() => undefined)
   const isOther = wasRunning !== undefined && isRunning((await dressNow($, now)).promo, now) !== wasRunning
   if (hasStill || isOther || (await isPanelOpen($))) await update($, minute, n => n + 1)
+  // Not known where it could not be read: then it stays as it is.
+  await followMode($).catch(() => undefined)
   weigh($)
   // With an API key there are no limits, and another session's are not this one's.
   if ((await read($, limits)).length > 0) await hear($, shared(await $.store.get('limits')))
@@ -334,11 +336,22 @@ async function takeStock($: EngineInterface): Promise<void> {
   await lookRound($)
 }
 
+const modeOf = (kept: unknown): Mode => (kept === 'still' || kept === 'off' ? kept : 'moving')
 async function modeNow($: EngineInterface): Promise<Mode> {
   const known = await read($, mode)
   if (known !== null) return known
-  const kept = await $.store.get('mode').catch(() => undefined)
-  return kept === 'still' || kept === 'off' ? kept : 'moving'
+  return modeOf(await $.store.get('mode').catch(() => undefined))
+}
+/** What was kept for every chat when this one last looked. */
+let modeKept: Mode | undefined
+/** `/bars off` in another chat is meant for this one too: what was picked there since the last look is picked here. */
+async function followMode($: EngineInterface): Promise<void> {
+  const kept = modeOf(await $.store.get('mode'))
+  const isNews = modeKept !== undefined && kept !== modeKept
+  modeKept = kept
+  if (!isNews) return
+  await update($, mode, () => kept)
+  void warn($).catch(() => undefined)
 }
 
 // ---- What shows ----
@@ -722,6 +735,7 @@ export const register: Register = on => {
     if (said !== undefined) {
       const [picked, text] = said
       await update($, mode, () => picked)
+      // Kept for the chats that start later, and the open ones follow within a minute.
       await $.store.set('mode', picked).catch(() => undefined)
       weigh($)
       void warn($).catch(() => undefined)

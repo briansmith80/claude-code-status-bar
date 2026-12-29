@@ -73,7 +73,7 @@ The first three fit in a terminal of 80 columns, a fourth from about 105. In les
 |---|---|
 | `/bars on` | Shows the bars |
 | `/bars still` | Shows them without the shine and the pulse |
-| `/bars off` | Hides them and stops the message, here and in your next sessions |
+| `/bars off` | Hides them and stops the message: here, in your other open chats within a minute, and in your next sessions |
 | `/bars under` | Legacy place: the bars move inside the status bar, under the message box. Nothing is drawn above it, and there are no cards or clicks. Needs the status bar |
 | `/bars above` | New mod: the bars go back above the message box |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
@@ -105,7 +105,7 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 | Hide the bars for now | `/bars off`. The status bar gets all its parts back. `/bars on` shows them again |
 | Switch the mod off | `/plugin`, pick `status-bar-moving-bars`, then disable or uninstall. The status bar gets its parts back |
 
-`/bars off` counts here and in the chats you open later. A chat that is already open keeps its bars until you type it there too.
+`/bars off` counts in every chat: here at once, in your other open chats within a minute, and in the ones you open later. `/bars on` and `/bars still` travel the same way.
 
 What stays behind after an uninstall:
 
