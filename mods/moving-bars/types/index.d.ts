@@ -26,8 +26,8 @@ export type Step = { name: string; kind: StepKind; about: string; at: number; ms
 export type Turn = { from: number; until: number | null; steps: number; fails: number; files: string[]; isCut: boolean }
 /** What Claude is doing in this chat, its latest steps, and how often it used what. `waits` says for what it waits, and `since` when something happened last. */
 export type Busy = { now: Doing[]; steps: Step[]; counts: Record<string, number>; turn: Turn | null; waits: string | null; since: number }
-/** An agent at work for this chat. */
-export type Helper = { about: string; at: number }
+/** An agent at work for this chat. `isListed` says that Claude Code's own list has a row for it. */
+export type Helper = { about: string; at: number; isListed: boolean }
 /** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `bonus` is the promotion's line. */
 export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; bonus: string | null; left: number; columns: number }
 /** What the panel tells beside the bars: what the context is filled with, by Claude Code's own estimate, and what the chat cost. */

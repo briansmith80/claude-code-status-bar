@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file.
   - **Above**: everything above the message box.
   - **Under**: the status bar stays where it always was, and its bars move there. No card and no click in that place, as Claude Code gives an add-on plain text there.
 
+  The rows of Claude Code's agent list, under the message box, are written in the same look: the name, the model, how long it has run, how much is in its context and what it cost (`Count files slowly  Haiku  25s  75k ctx  $0.03`). An agent that has a row there is not named a second time above the message box. **Agent rows** in the settings tab, or `subagent_rows=false`, gives the rows back to Claude Code.
+
   `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
 
 - **A pointer to the moving bars** (`show_mod_hint`, on by default). People who have the status bar and not the add-on see `✦ new: moving bars` at the end of the bar, a link to the notes on how to try it. It shows for one week from the first time, only on Claude Code 2.1.358 or newer, never once you have used the add-on, and it is the first part to go in a narrow window. `show_mod_hint=false` switches it off. The installers print the install line too, and `/claude-code-status-bar:configure` asks once whether you want to try it.

@@ -71,6 +71,22 @@ Under the box every word is the status bar's own, in its own place. Only the cel
 
 The first three fit in a terminal of 80 columns, a fourth from about 105. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
 
+## The agent list
+
+When Claude starts agents, Claude Code lists them under the message box, one row each. The moving bars write those rows in their own colours:
+
+```
+◯ Count files slowly      Haiku  25s  75k ctx  $0.03
+◯ Read the changelog top  Haiku  25s  170k ctx  $0.41
+```
+
+- The name, the model, how long it has run, how much is in its context, and what it cost so far. The context takes the colour of a bar that fills up: from half full, and again from four fifths.
+- The cost follows the status bar's own switch for the cost.
+- In a narrow row the cost goes first, then the model, the context and the time. The name is cut last.
+- An agent that has a row there is not told a second time in the line above the message box.
+- The list, its bullets and its keys stay Claude Code's own. So does the row when you switch **Agent rows** off in the settings tab, or set `subagent_rows=false`.
+- If you also have the `status-bar-agent-rows` add-on, the moving bars write the rows while they are on. With `/bars off` that add-on writes them again.
+
 ## Commands
 
 | Type | What happens |
@@ -101,6 +117,7 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 - Four settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
 - You only get a switch for the limits that your account has, once Claude has answered for the first time.
+- **Agent rows** is for the rows of the agent list under the message box. It is no part of a look: `Simple` and `Full` leave it as it is.
 - Without the status bar, in the desktop app and in VS Code you only see the switches that change something there.
 
 ## Turning it off

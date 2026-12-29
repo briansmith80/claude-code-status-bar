@@ -28,6 +28,8 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
   const isBelow = isTerminal && hasWords && isUnder(conf)
   const isHere = (one: Setting): boolean => {
     const { where, key, kind, token } = one
+    // Claude Code has its list of agents on every surface, wherever the bars are.
+    if (key === 'subagent_rows') return true
     // Under the message box the status bar draws its own words, and this one is about the words above it.
     if (isBelow && token === undefined && where === 'work') return false
     // A limit that the account doesn't have needs no switch. Of the one for a model nothing is known while it is switched off.

@@ -9,6 +9,8 @@ import { blockIn, changed, isOn, isSet, lookOf, picksOf, SETTINGS, themeOf, valu
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { answered as afterAnswer, joined, renewed } from '../hooks/known'
+import { agentRow, familyOf, namesWide } from '../hooks/agents'
+import type { Agent } from '../hooks/agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
 import { aboutOf, begun, busyRow, hushed, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
@@ -2108,7 +2110,7 @@ test('letters that take two cells count as two', () => {
   const busy = started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: '全部のテストを実行する 😀 そして結果を見る' } }, T)
   const { left, right } = sorted(`~/仕事/プロジェクト名前 on ↱ main  2x usage (6d3h)`)
   for (let columns = 80; columns > 26; columns -= 1) {
-    const all = [busyRow({ busy, helpers: [{ about: 'バグを探す', at: T }], todo: '██░ 2/3 テスト', columns, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }, T), wordsRow(left, right, columns)]
+    const all = [busyRow({ busy, helpers: [{ about: 'バグを探す', at: T, isListed: false }], todo: '██░ 2/3 テスト', columns, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }, T), wordsRow(left, right, columns)]
     expect([columns, ...all.map(runs => cellsIn(plain(runs)) <= columns)]).toEqual([columns, true, true])
   }
 })
@@ -2346,7 +2348,7 @@ test('the status bar\'s own counts go on from where they were', () => {
 })
 
 test('agents and the list of tasks stand beside it', () => {
-  const helper = (about: string, at: number): Helper => ({ about, at: T + at * S })
+  const helper = (about: string, at: number, isListed = false): Helper => ({ about, at: T + at * S, isListed })
   const agent = started(IDLE, { id: 'a', tool: 'Agent', input: { description: 'Look for bugs' } }, T)
   // An agent is told once, though its call runs as well.
   expect(row(agent, 5, 120, { helpers: [helper('Look for bugs', 0)] })).toBe('⚒ Look for bugs 5s')
@@ -2356,7 +2358,7 @@ test('agents and the list of tasks stand beside it', () => {
 })
 
 test('the row is never too wide, and its right part stands still while the words change', () => {
-  const helpers: Helper[] = [{ about: 'Look for bugs in the parser', at: T }]
+  const helpers: Helper[] = [{ about: 'Look for bugs in the parser', at: T, isListed: false }]
   const todo = '██░ 2/3 Write the tests'
   let busy: Busy = { ...begun(IDLE, T), counts: { Bash: 22, Edit: 9, Read: 4, Grep: 2, Glob: 1 } }
   for (let i = 0; i < 40; i += 1) busy = ended(started(busy, { id: 'x', tool: 'Bash', input: {} }, T), 'x', false, T + i * S)
@@ -2679,7 +2681,7 @@ async function tabbed($: Engine, on: On, conf: string | null, { surface = 'termi
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|● Claude's work|● Tool counts|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
+  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|● Claude's work|● Tool counts|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
@@ -2751,7 +2753,7 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Claude's work|● Tool counts|● Cost", undefined])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Claude's work|● Tool counts|● Agent rows|● Cost", undefined])
   await press('show_tool_counts')
   expect([now()!.includes('show_tool_counts=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()
@@ -2767,7 +2769,7 @@ test('a look is picked with one press, on this surface where it changes somethin
   await ui.unmount()
   for (const surface of ['desktop', 'vscode']) {
     const other = (await $.ui.mount(pane(surface))) as never as Panel
-    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', '● Cost', 'Undo']])
+    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', '● Agent rows', '● Cost', 'Undo']])
     await other.unmount()
   }
 })
@@ -3409,4 +3411,113 @@ test('under the message box what the chat has used stands in the status bar unle
   expect(await rowsUnder(line)).toEqual([`${RESTS[0]}  82h25m  $98.74`, RESTS[1]!])
   await line.unmount()
   await ui.unmount()
+})
+
+// ---- The agent list ----
+
+const worker = (more: Partial<Agent> = {}): Agent => ({ status: 'running', label: 'Count files slowly', description: 'Count files slowly', type: 'general-purpose', startTime: T - 25 * S, tokenCount: 75_300, contextWindowSize: 200_000, model: 'claude-haiku-5-5', cost: { usd: 0.034 }, ...more })
+const DRESS = { theme: DEFAULT_LOOK.theme, isPlain: false, hasCost: true }
+const agentText = (agent: Agent, columns = 100, wide = namesWide([agent]), dress = DRESS): string => plain(agentRow(agent, wide, columns, dress, T))
+
+test('a row of the agent list says which model, how long, how full and what it cost, with one sign at most', () => {
+  expect(agentText(worker())).toBe('Count files slowly  Haiku  25s  75k ctx  $0.03')
+  // Claude Code draws the bullet of one that runs. Only an end has a sign here, and no time: nobody knows when it ended.
+  expect([agentText(worker({ status: 'completed' })), agentText(worker({ status: 'failed' })), agentText(worker({ status: 'killed' }))]).toEqual(['✓ Count files slowly  Haiku  75k ctx  $0.03', '✗ Count files slowly  Haiku  75k ctx  $0.03', '✗ Count files slowly  Haiku  75k ctx  $0.03'])
+  for (const status of ['pending', 'waiting', 'idle']) expect(agentText(worker({ status }))).toBe('Count files slowly  Haiku  25s  75k ctx  $0.03')
+  // What is not known is not told, and no speed is made up from the context.
+  expect(agentText(worker({ tokenCount: 0, startTime: T, cost: { usd: 0 }, model: 'some-other-model' }))).toBe('Count files slowly')
+  expect(agentText({ status: 'running' })).toBe('task')
+  expect(/tok/.test(agentText(worker()))).toBe(false)
+  // The cost goes with the status bar's own switch for it.
+  expect(agentText(worker(), 100, 18, { ...DRESS, hasCost: false })).toBe('Count files slowly  Haiku  25s  75k ctx')
+  // Its latest words about itself, on one line, without signs that draw nothing.
+  expect(agentText(worker({ label: 'Reading\x1b[31m the docs\nand more' }))).toBe('Reading [31m the docs  Haiku  25s  75k ctx  $0.03')
+  expect([familyOf('claude-fable-5-2'), familyOf('us.anthropic.claude-opus-5-6[1m]'), familyOf('gpt'), familyOf(undefined)]).toEqual(['Fable', 'Opus', '', ''])
+})
+
+test('the rows of the agent list line up, and a narrow one drops the cost, the model, the context and the time, and cuts the name last', () => {
+  const [one, two] = [worker(), worker({ label: 'Read the changelog top', tokenCount: 90_000, cost: { usd: 1.239 }, status: 'failed' })]
+  const wide = namesWide([one, two])
+  expect([one, two].map(agent => agentText(agent, 100, wide))).toEqual(['Count files slowly        Haiku  25s  75k ctx  $0.03', '✗ Read the changelog top  Haiku  90k ctx  $1.24'])
+  // A long name is cut, so the numbers stay.
+  expect(namesWide([worker({ label: 'x'.repeat(70) })])).toBe(44)
+  const seen: string[] = []
+  for (let columns = 60; columns > 0; columns -= 1) {
+    const row = agentText(one, columns)
+    expect(cellsIn(row) <= columns).toBe(true)
+    if (seen.at(-1) !== row) seen.push(row)
+  }
+  expect(seen.slice(0, 5)).toEqual(['Count files slowly  Haiku  25s  75k ctx  $0.03', 'Count files slowly  Haiku  25s  75k ctx', 'Count files slowly  25s  75k ctx', 'Count files slowly  25s', 'Count files slowly'])
+  expect(seen.at(-1)).toBe('…')
+})
+
+test('a full context of an agent is told in the colour of a full bar, and a plain terminal gets no colour', () => {
+  const hue = (tokens: number, dress = DRESS) => agentRow(worker({ tokenCount: tokens }), 18, 100, dress, T).find(({ text }) => text.endsWith(' ctx'))
+  expect([hue(75_000), hue(120_000), hue(170_000)]).toEqual([{ text: '75k ctx', dim: true }, { text: '120k ctx', color: DEFAULT_LOOK.theme.med }, { text: '170k ctx', color: DEFAULT_LOOK.theme.high }])
+  expect(agentRow(worker({ tokenCount: 170_000, status: 'failed' }), 20, 100, { ...DRESS, isPlain: true }, T).every(({ color }) => color === undefined)).toBe(true)
+  expect(agentRow(worker({ status: 'failed' }), 20, 100, DRESS, T)[0]).toEqual({ text: '✗ ', color: DEFAULT_LOOK.theme.high })
+})
+
+test('an agent with a row in the list under the message box is not told above it as well', () => {
+  const helper = (about: string, at: number, isListed: boolean): Helper => ({ about, at: T + at * S, isListed })
+  const call = started(begun(IDLE, T), { id: 'a', tool: 'Agent', input: { description: 'Look for bugs' } }, T)
+  // Claude waits for its call: that is what it does, and the list tells the rest.
+  expect(row(call, 5, 120, { helpers: [helper('Look for bugs', 0, true)], isStill: true })).toBe('⠋ Waiting for the agent 5s')
+  expect(row(call, 5, 120, { helpers: [helper('Look for bugs', 0, false)], isStill: true })).toBe('⚒ Look for bugs 5s')
+  const two = started(call, { id: 'b', tool: 'Agent', input: { description: 'Read the docs' } }, T + S)
+  expect(row(two, 5, 120, { helpers: [helper('x', 0, true), helper('y', 1, true)], isStill: true })).toBe('⠋ Waiting for the agents 5s')
+  // In the background: its call was answered, and Claude goes on.
+  const on = begun(IDLE, T)
+  expect(row(on, 5, 120, { helpers: [helper('x', 0, true)], isStill: true })).toBe('⠋ Thinking 5s')
+  const read = started(on, { id: 'r', tool: 'Read', input: { file_path: 'a.ts' } }, T + S)
+  expect(row(read, 5, 120, { helpers: [helper('x', 0, true), helper('y', 0, false)], isStill: true }).slice(2)).toBe('Reading a.ts 4s|⚒ y 5s|▃')
+  // The turn is over: nothing of them here, though they run on.
+  expect(row(stopped(on, T + 2 * S), 5, 120, { helpers: [helper('x', 0, true)] })).toBe('✓ Answered in 2s')
+})
+
+const listed = (id: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ id, description: 'Count files slowly', label: 'Count files slowly', type: 'general-purpose', status: 'running', kind: 'local_agent', taskStatus: 'running', startTime: T - 25 * S, cwd: '/', model: 'claude-haiku-5-5', contextWindowSize: 200_000, tokenCount: 75_300, tokenSamples: [0, 75_300], cost: { usd: 0.034 }, hasRow: true, ...more })
+async function agentList($: Engine, on: On, given: Parameters<typeof engine>[1] = {}) {
+  const clock = mock.clock(on, { now: T })
+  engine(on, { ...given, clock })
+  // The third is over: it keeps a row that nobody sees, and its long name moves no numbers.
+  const all = [listed('a1'), listed('a2', { label: 'Read the changelog top', description: 'Read the changelog top', tokenCount: 170_000 }), listed('a3', { label: 'A long name of one that ended a while ago', status: 'completed' })]
+  on('agent.list', () => ({ value: all }) as never)
+  on('ui.render', { component: 'AgentRow' }, ((_: unknown, e: { props: { body?: string } }) => ({ type: 'Text', props: {}, children: [e.props.body ?? "Claude Code's own"] })) as never)
+  await $.session.start(start)
+  await clock.settle()
+  const rowOf = async (at: number, more: Record<string, unknown> = {}): Promise<string> => {
+    const ui = await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'AgentRow', requestId: String(all[at]!.id), surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...all[at], rowIds: ['a1', 'a2', 'a3'], columns: 100, isHidden: false, ...more } } as never)
+    const drawn = JSON.stringify(await ui.drawn())
+    const words = ((await ui.findAll({ type: 'Text' })) as { text: string }[]).map(one => one.text)
+    await ui.unmount()
+    return `${words.at(0) ?? ''}${drawn.includes(DEFAULT_LOOK.theme.high) ? ' (red)' : ''}`
+  }
+  return { rowOf, clock }
+}
+
+test('the rows of the agent list are drawn in the look of the bars, lined up, over another mod\'s words for them', async ($, on) => {
+  const { rowOf } = await agentList($, on)
+  expect([await rowOf(0), await rowOf(1), await rowOf(0, { body: 'another mod' }), await rowOf(0, { columns: 30 }), await rowOf(2)]).toEqual([
+    'Count files slowly      Haiku  25s  75k ctx  $0.03',
+    'Read the changelog top  Haiku  25s  170k ctx  $0.03 (red)',
+    'Count files slowly      Haiku  25s  75k ctx  $0.03',
+    'Count files slowly      25s',
+    '✓ A long name of one that ended a while ago  Haiku  75k ctx  $0.03',
+  ])
+})
+
+test('the rows of the agent list are Claude Code\'s own with the bars off, or with the rows switched off', async ($, on) => {
+  const off = await agentList($, on, { kept: { mode: 'off' } })
+  expect([await off.rowOf(0), await off.rowOf(0, { body: 'another mod' })]).toEqual(["Claude Code's own", 'another mod'])
+})
+
+test('the switch for the agent rows keeps Claude Code\'s own rows, and is no part of a look', async ($, on) => {
+  const { rowOf } = await agentList($, on, { conf: 'subagent_rows=false\n' })
+  expect(await rowOf(0)).toBe("Claude Code's own")
+  const off = changed('', { subagent_rows: false })
+  expect([blockIn(off), isSet(off, 'subagent_rows'), blockIn(changed(off, { subagent_rows: true }))]).toEqual(['subagent_rows=false\n', false, ''])
+  for (const look of ['simple', 'full'] as const) {
+    expect('subagent_rows' in picksOf(look)).toBe(false)
+    expect([lookOf(changed(off, picksOf(look))), isSet(changed(off, picksOf(look)), 'subagent_rows')]).toEqual([look, false])
+  }
 })

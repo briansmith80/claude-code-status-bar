@@ -11,8 +11,8 @@ import { likeOf } from './words'
 
 /** `place` is where the bars are, which is no part to switch on. */
 type Where = 'bar' | 'words' | 'work' | 'chat' | 'place'
-/** One switch. `token` is the status bar's word for its place in a line, and `like` how that part is written there. */
-export type Setting = { key: string; name: string; where: Where; isUsual: boolean; token?: string; like?: RegExp; kind?: Gauge['kind'] }
+/** One switch. `token` is the status bar's word for its place in a line, and `like` how that part is written there. `isApart` is no part of a look. */
+export type Setting = { key: string; name: string; where: Where; isUsual: boolean; token?: string; like?: RegExp; kind?: Gauge['kind']; isApart?: boolean }
 
 const one = (where: Where, key: string, name: string, isUsual: boolean, more: Omit<Setting, 'where' | 'key' | 'name' | 'isUsual'> = {}): Setting => ({ where, key, name, isUsual, ...more })
 export const SETTINGS: readonly Setting[] = [
@@ -31,6 +31,7 @@ export const SETTINGS: readonly Setting[] = [
   one('words', 'show_pr', 'Pull request', true, { token: 'pr', like: /^PR #\d/ }),
   one('work', 'show_activity', "Claude's work", true, { token: 'activity' }),
   one('work', 'show_tool_counts', 'Tool counts', true),
+  one('work', 'subagent_rows', 'Agent rows', true, { isApart: true }),
   one('chat', 'show_tokens', 'Tokens', false, { token: 'tokens', like: likeOf('tokens') }),
   one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time') }),
   one('chat', 'show_cost', 'Cost', true, { token: 'cost', like: likeOf('cost') }),
@@ -102,7 +103,7 @@ export type Look = 'simple' | 'full' | 'own'
 /** The bars, and which model at which effort: one row. What the chat has used is then told in the panel alone, as much of it as before. */
 const SIMPLE: readonly string[] = ['show_context_bar', 'show_usage_5h', 'show_usage_7d', 'usage_scoped', 'show_model', 'show_effort']
 export type Picks = Readonly<Record<string, boolean>>
-export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token }) => where !== 'place' && (look === 'full' || where !== 'chat' || token === undefined)).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
+export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token, isApart }) => where !== 'place' && isApart !== true && (look === 'full' || where !== 'chat' || token === undefined)).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
 export function lookOf(text: string): Look {
   const isLike = (look: 'simple' | 'full'): boolean => Object.entries(picksOf(look)).every(([key, is]) => isSet(text, key) === is)
   return isLike('simple') ? 'simple' : isLike('full') ? 'full' : 'own'

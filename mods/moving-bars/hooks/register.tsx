@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement } from 'claude-code'
 
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
+import { agentRow, isOver, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
@@ -62,7 +63,7 @@ const lower = atom({ plugin: 'status-bar-moving-bars', key: 'lower' } as const, 
 const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
 const busy = atom({ plugin: 'status-bar-moving-bars', key: 'busy' } as const, null, { shape: 'busy-2' })
-const helpers = atom({ plugin: 'status-bar-moving-bars', key: 'helpers' } as const, [], { shape: 'helpers-1' })
+const helpers = atom({ plugin: 'status-bar-moving-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
 /** Goes up while the bars under the message box move: each step is one drawing of them. */
 const frame = atom({ plugin: 'status-bar-moving-bars', key: 'frame' } as const, 0)
 
@@ -426,6 +427,14 @@ let changes: Promise<void> = Promise.resolve()
 function change($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart = true): void {
   changes = changes.then(() => changeNow($, by, isStart)).catch(() => undefined)
 }
+/** From a drawing, which may not write: right after it, and again while the drawing is still at it. `by` has to give the same when it is done twice. */
+function changeSoon($: EngineInterface, by: (is: Busy, now: number) => Busy): void {
+  soon($, () => {
+    const done = changes.then(() => changeNow($, by, false))
+    changes = done.catch(() => undefined)
+    return done
+  }, () => undefined)
+}
 async function changeNow($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart: boolean): Promise<void> {
   const known = await read($, busy)
   if (known === null && !isStart) return
@@ -459,7 +468,7 @@ const HELPERS_MS = 5000
 let looking: Timer | undefined
 async function lookAtHelpers($: EngineInterface): Promise<void> {
   const all = await $.agent.list().catch(() => [])
-  const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime }): Helper => ({ about: clean(description || type), at: startTime }))
+  const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime, hasRow }): Helper => ({ about: clean(description || type), at: startTime, isListed: hasRow }))
   if (JSON.stringify(at) !== JSON.stringify(await read($, helpers))) await update($, helpers, () => at)
   looking?.cancel()
   looking = at.length === 0 ? undefined : $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined))
@@ -924,7 +933,7 @@ export const register: Register = on => {
     const said = saidBy(all)
     if (said !== null && hasHeard) {
       const counts = countsIn(said.busy)
-      if (Object.keys(counts).length > 0) change($, is => recounted(is, counts), false)
+      if (Object.keys(counts).length > 0) changeSoon($, is => recounted(is, counts))
     }
     // Where the tools are heard here, its own line about them would only be written down for nothing.
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
@@ -1086,5 +1095,30 @@ export const register: Register = on => {
             })}
       </Box>
     )
+  })
+
+  // A row of Claude Code's own list of agents, in the colours of the bars. Another mod's words for it are left out then.
+  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
+    try {
+      const now = await $.clock.now()
+      const [{ look, isPlain, conf }, picked] = await Promise.all([dressNow($, now), modeNow($)])
+      if (picked === 'off' || !isSet(conf, 'subagent_rows')) return await next(e)
+      const listed = new Set(e.props.rowIds)
+      // All the rows, so their numbers stand under each other. One that is over keeps a row that nobody sees, and counts for nothing.
+      const all = await $.agent.list().then(some => some.filter(({ id, status }) => listed.has(id) && (id === e.props.id || !isOver(status))), () => [])
+      const columns = e.props.columns !== undefined && e.props.columns > 10 ? e.props.columns : 80
+      const { Text } = $.ui.resolve(e)
+      return (
+        <Text wrap="truncate-end">
+          {agentRow(e.props, namesWide([e.props, ...all]), columns, { theme: look.theme, isPlain, hasCost: isSet(conf, 'show_cost') }, now).map(({ text, color, dim, bold }) => (
+            <Text {...(color !== undefined && { color })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
+              {text}
+            </Text>
+          ))}
+        </Text>
+      )
+    } catch {
+      return next(e)
+    }
   })
 }

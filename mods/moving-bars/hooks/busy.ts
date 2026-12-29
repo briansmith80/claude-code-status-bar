@@ -184,6 +184,9 @@ export function rowAt({ busy, helpers, todo, columns, look: { theme }, hasCounts
   const hue: Record<StepKind, string> = theme.ramp === null ? { look: theme.ok, change: theme.ok, run: theme.ok, other: theme.ok } : { look: 'cyan', change: theme.ok, run: theme.med, other: theme.pace }
   const { turn, waits } = busy
   const running = busy.now.filter(one => helpers.length === 0 || !isHelper(one))
+  // One that has a row in Claude Code's own list is told there, and not here as well.
+  const loud = helpers.filter(({ isListed }) => !isListed)
+  const calls = busy.now.filter(isHelper)
   const isOn = turn !== null && turn.until === null
 
   // ---- On the right: the marks and the counts ----
@@ -212,14 +215,17 @@ export function rowAt({ busy, helpers, todo, columns, look: { theme }, hasCounts
     // Which one of several it asks about, nobody says.
     if (waits !== null) return [paint('? ', theme.med, true), paint(WAITS[waits] ?? 'Waiting for you', theme.med, true), ...(running.length !== 1 || waits === 'worker request' ? [] : [dim(`: ${cut(running[0]!.says, letters)}`)]), ...timed(now - busy.since, true)]
     if (last !== undefined) return [wheel, { text: cut(last.says, letters) }, ...timed(now - last.at), ...(running.length > 1 ? [dim(` and ${running.length - 1} more`)] : [])]
-    if (isOn) return helpers.length > 0 ? [] : [wheel, dim('Thinking'), ...timed(now - busy.since, true)]
+    if (isOn && loud.length > 0) return []
+    // Its call is not answered yet: Claude does nothing but wait for it.
+    if (isOn && helpers.length > 0 && calls.length > 0) return [wheel, dim(calls.length === 1 ? 'Waiting for the agent' : 'Waiting for the agents'), ...timed(now - Math.min(...calls.map(({ at }) => at)), true)]
+    if (isOn) return [wheel, dim('Thinking'), ...timed(now - busy.since, true)]
     if (turn === null || turn.until === null) return []
     if (turn.steps === 0) return [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: turn.isCut ? 'Stopped' : 'Answered' }, dim(` ${turn.isCut ? 'after' : 'in'} ${lasted(turn.until - turn.from)}`)]
     return [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: `${turn.isCut ? 'Stopped after ' : ''}${count(turn.steps, 'step')}` }, dim(` in ${lasted(turn.until - turn.from)}`), ...(turn.files.length > 0 ? [dim(' · '), { text: count(turn.files.length, 'file') }, dim(' changed')] : []), ...(turn.fails > 0 ? [dim(' · '), paint(`${turn.fails} failed`, theme.high)] : [])]
   }
-  const first = helpers[0]
+  const first = loud[0]
   const others = (letters: number): Run[][] => [
-    ...(first === undefined ? [] : [[paint('⚒ ', theme.med), { text: helpers.length === 1 ? cut(first.about, Math.min(letters, 40)) : count(helpers.length, 'agent') }, ...timed(now - Math.min(...helpers.map(({ at }) => at)), true)]]),
+    ...(first === undefined ? [] : [[paint('⚒ ', theme.med), { text: loud.length === 1 ? cut(first.about, Math.min(letters, 40)) : count(loud.length, 'agent') }, ...timed(now - Math.min(...loud.map(({ at }) => at)), true)]]),
     ...(todo === '' ? [] : [styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run))]),
   ]
   const room = columns - (right.length === 0 ? 0 : wideOf(right) + GAP)
@@ -228,7 +234,7 @@ export function rowAt({ busy, helpers, todo, columns, look: { theme }, hasCounts
   for (const [n, least] of [[2, 16], [1, doing(1).length > 0 ? 14 : 1], [0, 1]] as const) {
     for (let letters = LONGEST; letters >= least; letters -= letters > 40 ? 8 : 1) {
       const left = leftOf(letters, n)
-      if (wideOf(left) > room || (n === 0 && left.length === 0 && helpers.length > 0)) continue
+      if (wideOf(left) > room || (n === 0 && left.length === 0 && loud.length > 0)) continue
       const from = columns - wideOf(right)
       return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks }
     }
