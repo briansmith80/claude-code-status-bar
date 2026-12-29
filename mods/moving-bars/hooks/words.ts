@@ -34,6 +34,8 @@ const LIKE: readonly (readonly [Kind, RegExp])[] = [
 /** How one kind is written there. */
 export const likeOf = (kind: Kind): RegExp => LIKE.find(([one]) => one === kind)![1]
 const OF_CHAT: readonly Kind[] = ['tokens', 'time', 'cost', 'rate']
+/** Whether a part of a line tells what the chat has used. */
+export const isOfChat = (words: string): boolean => OF_CHAT.includes(LIKE.find(([, like]) => like.test(words))?.[0] ?? 'other')
 const ON_THE_RIGHT: readonly Kind[] = ['limit', 'promo', ...OF_CHAT]
 const BESIDE_BARS: readonly Kind[] = ['model', 'effort', 'fast']
 

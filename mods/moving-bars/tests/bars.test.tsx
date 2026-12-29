@@ -8,7 +8,7 @@ import { cellsIn, cutTo, rowOf, TRACK } from '../hooks/cells'
 import { blockIn, changed, isOn, isSet, lookOf, picksOf, SETTINGS, themeOf, valueIn, withBlock } from '../hooks/conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
-import { joined, renewed } from '../hooks/known'
+import { answered as afterAnswer, joined, renewed } from '../hooks/known'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
 import { aboutOf, begun, busyRow, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
@@ -25,7 +25,7 @@ import type { Spot } from '../hooks/under'
 import { fitting, readAll, viewOf } from '../hooks/view'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
-import { chatIn, sideBySide, sorted, wordsRow } from '../hooks/words'
+import { chatIn, isOfChat, sideBySide, sorted, wordsRow } from '../hooks/words'
 import type { Busy, Context, Gauge, Helper, Limit, ModelLimit, Promo } from '../types'
 import { CONTEXTS, VECTORS } from './vectors'
 
@@ -541,6 +541,45 @@ test('after a login to another account the first answer counts, here and for the
   expect(/5h .* 3%.*wk .* 5%/.test(await said(ui))).toBe(true)
   expect((written.at(-1) as Limit[]).map(({ used }) => used)).toEqual([3, 5])
   await ui.unmount()
+})
+
+test('a limit that the other account does not have goes once two answers leave it out, here and for the other sessions', async ($, on) => {
+  const written: unknown[] = []
+  const now = Date.now()
+  const old: Limit[] = [{ kind: 'five_hour', used: 60, resetAt: now + 2 * HOUR, at: now - 1000 }, { kind: 'seven_day', used: 85, resetAt: now + 90 * HOUR, at: now - 1000 }]
+  const clock = engine(on, { kept: null, five: 60 })
+  on('store.get', (_, e) => ({ value: (e as { key?: string }).key === 'limits' ? (written.at(-1) ?? old) : undefined }) as never)
+  on('store.set', (_, e) => {
+    if ((e as { key?: string }).key === 'limits') written.push((e as { value?: unknown }).value)
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await measure($, windows(now, 60, 85))
+  await (ui as never as Ui).advance(1100)
+  expect(/5h .* 60%.*wk .* 85%/.test(await said(ui))).toBe(true)
+  // The account that answers now has a 5-hour limit and no weekly one. Left out once may be a slip, twice is not.
+  const answer = async (five: number, week?: number): Promise<[boolean, boolean, unknown]> => {
+    await state($, 'busy')
+    await measure($, windows(now, five, week, -HOUR))
+    await state($, 'idle')
+    await clock.settle()
+    await (ui as never as Ui).advance(1100)
+    const text = await said(ui)
+    return [new RegExp(`5h .* ${five}%`).test(text), /wk/.test(text), (written.at(-1) as Limit[]).map(({ kind, used }) => [kind, used])]
+  }
+  expect(await answer(3)).toEqual([true, true, [['five_hour', 3], ['seven_day', 85]]])
+  expect(await answer(4)).toEqual([true, false, [['five_hour', 4]]])
+  // It is back with the answer that names it, and one slip later it is still there.
+  expect(await answer(5, 9)).toEqual([true, true, [['five_hour', 5], ['seven_day', 9]]])
+  expect(await answer(6)).toEqual([true, true, [['five_hour', 6], ['seven_day', 9]]])
+  expect(await answer(7, 9)).toEqual([true, true, [['five_hour', 7], ['seven_day', 9]]])
+  await ui.unmount()
+  // One that is named without its end is kept as it was known.
+  const fresh: Limit[] = [{ kind: 'five_hour', used: 3, resetAt: now + HOUR, at: now }]
+  expect(afterAnswer(old, fresh, ['five_hour', 'seven_day'], now).map(({ kind, used }) => [kind, used])).toEqual([['five_hour', 3], ['seven_day', 85]])
+  expect(afterAnswer(old, fresh, ['five_hour'], now).map(({ kind }) => kind)).toEqual(['five_hour'])
 })
 
 test('what a new session knows before its first turn does not count as new', async ($, on) => {
@@ -2947,8 +2986,8 @@ test('the simple look is one row, at once, and leaves nothing for the status bar
 
 const BLOCKS = /[█░│▏▎▍▌▋▊▉]/g
 /** The rows as they are at rest: every fill where its number is. */
-function atRest(text: string, isPlain = false): Styled[][] {
-  const rows = rowsIn(text)
+function atRest(text: string, isPlain = false, isGone?: (part: string) => boolean): Styled[][] {
+  const rows = rowsIn(text, isGone)
   const { bars } = advance({ kept: new Map(), last: T, wasWorking: false }, spotsIn(rows).map(spot => ({ kind: spot.kind, reading: toldBy(spot) })), false, true, T)
   const view = (spot: Spot) => viewOf(bars.find(one => one.kind === spot.kind)!, spot.width, false, { bars, columns: 0, t: T, isWorking: false, isStill: true, look: DEFAULT_LOOK })
   return rows.map(row => drawnRow(row, spot => cellsOf(spot, view(spot), DEFAULT_LOOK.theme.pace, isPlain), () => null))
@@ -3196,8 +3235,8 @@ test('the settings tab says where the bars are, and a look leaves them there', a
   expect([await where(), /Tool counts.*Also next to the folder/.test(await words()), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['above', true, true])
   await ui.select({ key: 'where', value: 'under' })
   await clock.settle()
-  // The two switches for the words above have nothing to switch then.
-  expect([await where(), blockIn(now()!), /Tool counts|Also next to the folder/.test(await words()), /No cards or clicks.*The words around them/.test(await wordsIn(ui)), (await row.findAll({ type: 'Client' })).length]).toEqual(['under', 'bars_under=true\n', false, true, 0])
+  // The switch for the words above has nothing to switch then, and the chat's numbers are in the status bar there.
+  expect([await where(), blockIn(now()!), /Tool counts|Also next to the folder/.test(await words()), /Also in the status bar/.test(await words()), /No cards or clicks.*The words around them/.test(await wordsIn(ui)), (await row.findAll({ type: 'Client' })).length]).toEqual(['under', 'bars_under=true\n', false, true, true, 0])
   for (const look of ['simple', 'full'] as const) {
     await ui.select({ key: 'look', value: look })
     await clock.settle()
@@ -3214,4 +3253,37 @@ test('the settings tab says where the bars are, and a look leaves them there', a
     expect([surface, await other.find({ key: 'where' })]).toEqual([surface, undefined])
     await other.unmount()
   }
+})
+
+test('under the message box what the chat has used is left to the panel where somebody picked that', async ($, on) => {
+  const rest = (text: string, isGone?: (part: string) => boolean): string => JSON.stringify(atRest(text, false, isGone).map(row => row.flatMap(({ text: letters, color, dim, bold, href }) => [...letters].map(letter => [letter, color, dim, bold, href]))))
+  // Each goes with the blanks before it, and all else stays as it was, colours too.
+  for (const [all, left] of [
+    [ALL_SAID, `${MODEL}  ${EFFORT}  ${CTX}  ${FIVE}  ${WEEK}\n${PLACE}  ${LINES}  ${STASH}\n${DOING}`],
+    [`${TIME}  ${FIVE}  ${COST}`, FIVE],
+    [`  ${TOKENS}  ${FIVE}`, `  ${FIVE}`],
+    [`${MODEL}   ${RATE}   ${FIVE}`, `${MODEL}   ${FIVE}`],
+    // A row with nothing else goes whole, and an empty one of the status bar's stays.
+    [`${TIME}  ${COST}\n${FIVE}\n\n${PLACE}`, `${FIVE}\n\n${PLACE}`],
+    [`${COST}  ${RATE}`, ''],
+    [SAID_UNDER, SAID_UNDER],
+  ] as const) expect([all, rest(all, isOfChat)]).toEqual([all, left === '' ? '[]' : rest(left)])
+  // Nobody picked it: every word stands.
+  expect(rest(ALL_SAID, undefined)).toBe(rest(ALL_SAID))
+  // The simple look is the bars and the model alone, above the message box and under it.
+  expect(picksOf('simple').show_chat_above).toBe(false)
+
+  const { ui, line, tick } = await under($, on, `${MODEL}  ${CTX}  ${FIVE}  ${WEEK}  ${TIME}  ${COST}\n${PLACE}`, { conf: 'bars_under=true\nshow_chat_above=false\n' })
+  await tick(90)
+  expect(await rowsUnder(line)).toEqual(RESTS)
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('under the message box what the chat has used stands in the status bar unless somebody switched that off', async ($, on) => {
+  const { ui, line, tick } = await under($, on, `${MODEL}  ${CTX}  ${FIVE}  ${WEEK}  ${TIME}  ${COST}\n${PLACE}`)
+  await tick(90)
+  expect(await rowsUnder(line)).toEqual([`${RESTS[0]}  82h25m  $98.74`, RESTS[1]!])
+  await line.unmount()
+  await ui.unmount()
 })

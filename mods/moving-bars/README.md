@@ -2,10 +2,14 @@
 
 Moving bars just above Claude Code's message box: how full the conversation is (`ctx`), your 5-hour limit (`5h`) and your weekly limit (`wk`). If your plan has a weekly limit for one model, that one gets a bar too (`fable`, `opus`), where there is room for four. They move when there is something to see.
 
+Needs Claude Code 2.1.358 or newer. The status bar is not needed, but the two work together.
+
 - **They fill smoothly** instead of jumping to a new number. The context goes up while Claude works, not only when it is done.
 - **A shine runs along them** while Claude works.
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
+- **The status bar's words sit around them**, if you have the status bar: the model and its effort beside the bars, the folder, branch and changes under them, and what the chat used on the right.
+- **A row for what Claude is doing:** the tool it is using now and for how long, a mark for each of its last steps, and how often it used each tool.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
 - **Choose what you see in the panel's `Settings` tab.** Pick a look (`Simple` or `Full`) and a theme, or switch each part on and off yourself. The bars follow at once. See [Settings](#settings).
@@ -29,6 +33,27 @@ It works with or without the status bar. If you have both, you don't see the sam
 - With `use_groups=true` the bars below stay too.
 
 The room they leave goes to the other parts of the status bar, such as the cost. That needs a status bar newer than 2.31.1.
+
+## What you need
+
+- **Claude Code 2.1.358 or newer.** That is the version the mod is built and tested on. An older one may refuse the whole mod, and then you see nothing of it.
+- **The status bar is optional.** Without it you get the bars, the row of what Claude is doing, the card and the panel. With it you also get its words around the bars, the weekly limit of one model, the `2x usage` note, the place under the message box and most of the settings tab.
+
+## Above or under the message box
+
+The bars can be in one of two places. Pick it with `/bars above` and `/bars under`, or with **Where** in the settings tab.
+
+| | Above the box (new mod) | Under the box (legacy bar) |
+|---|---|---|
+| What you see | The mod's own rows above the message box | The status bar where it always was, with its bars moving |
+| Smooth fill, shine and pulse | Yes | Yes |
+| Card when you point at a bar | Yes | No |
+| Click a bar to open the panel | Yes | No, type `/bars panel` |
+| Message when a limit gets close | Yes | Yes |
+| Settings tab | Yes | Yes |
+| Where it works | Terminal and desktop app | Terminal, with the status bar installed. In the classic layout the bars hold still |
+
+Under the box every word is the status bar's own, in its own place. Only the cells of each bar are drawn again, so a bar always says what the number next to it says. Claude Code gives a mod plain text there and nothing else, which is why there is no card and no click.
 
 ## Where it shows
 
@@ -65,13 +90,38 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
 - `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows everything in the list.
-- The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that.
+- The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.
-- Two settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, and `show_chat_above`, for the numbers next to the folder.
+- Three settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, `show_chat_above`, for the numbers next to the folder, and `bars_under`, for the place under the message box. The status bar itself takes no notice of them.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
 - You only get a switch for the limits that your account has, once Claude has answered for the first time.
 - Without the status bar, in the desktop app and in VS Code you only see the switches that change something there.
+
+## Turning it off
+
+| To do this | Do that |
+|---|---|
+| Hide the bars for now | `/bars off`. The status bar gets all its parts back. `/bars on` shows them again |
+| Switch the mod off | `/plugin`, pick `status-bar-moving-bars`, then disable or uninstall. The status bar gets its parts back |
+
+`/bars off` counts here and in the chats you open later. A chat that is already open keeps its bars until you type it there too.
+
+What stays behind after an uninstall:
+
+- **The lines you picked in the settings tab.** They are the status bar's own settings, in a marked block at the end of `statusline.conf`, so they keep counting. Press **Put my old settings back** before you uninstall, or delete the lines from `# >>> Picked in the settings tab` to `# <<< Without these lines` yourself.
+- **`statusline.conf.before-settings`**, the copy of your settings from before the first change. Delete it when you don't need it.
+- **The mod's own small file** with your last limits and your `/bars` choice, which Claude Code keeps for it.
+
+## What it reads and changes
+
+Nothing is sent anywhere, and it never reads your login.
+
+- **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. From the status bar's folder it reads `statusline.conf` and three small files the status bar writes there: its version, the extra usage note and the limits it asked for.
+- **It hears each tool call** to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It keeps them for this chat only and writes them nowhere.
+- **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under` or `/bars above`. Your own lines are never touched.
+- **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. That is one word passed along inside Claude Code, and it is gone when the chat ends.
+- **It can compact the chat**, only when you press the button in the panel and say yes.
 
 ## Where the numbers come from
 

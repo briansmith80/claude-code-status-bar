@@ -43,6 +43,15 @@ export const joined = (known: readonly Limit[], heard: readonly Limit[], now: nu
 export const renewed = (known: readonly Limit[], fresh: readonly Limit[], now: number): Limit[] =>
   joined(known.filter(({ kind }) => !fresh.some(one => one.kind === kind)), fresh, now)
 
+/**
+ * After an answer of Claude's, which names the limits of the account: one that is not among `stays` is another account's, and
+ * goes. One that the answer names without saying when it ends is kept as it was known.
+ */
+export const answered = (known: readonly Limit[], fresh: readonly Limit[], stays: readonly string[], now: number): Limit[] =>
+  renewed(known.filter(({ kind }) => stays.includes(kind)), fresh, now)
+/** The limits that an answer left out. Once may be a slip, so only one that the answer before left out too goes. */
+export const leftOut = (named: readonly string[]): string[] => KINDS.filter(kind => !named.includes(kind))
+
 /** What another session wrote down, if it is what it should be. */
 export const shared = (kept: unknown): Limit[] =>
   Array.isArray(kept) ? kept.filter((one): one is Limit => KINDS.includes(one?.kind) && [one.used, one.resetAt, one.at].every(Number.isFinite) && one.used >= 0 && one.used <= 100) : []

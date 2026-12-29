@@ -11,7 +11,7 @@ import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
 import { advance } from './motion'
 import type { Pace } from './motion'
-import { isSame, joined, limitsFrom, renewed, shared } from './known'
+import { answered, isSame, joined, leftOut, limitsFrom, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf, tabsOf } from './panel'
 import { isRunning, promoFrom } from './promo'
 import { readingOf } from './reading'
@@ -27,7 +27,7 @@ import { fitting, GAP, GOOD, readAll, viewOf } from './view'
 import type { Fit, Scene } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
-import { chatIn, sideBySide, sorted, wordsRow } from './words'
+import { chatIn, isOfChat, sideBySide, sorted, wordsRow } from './words'
 import type { Part as Word } from './words'
 
 // Moving bars above the message box: the context and the two usage limits. This
@@ -229,6 +229,8 @@ type Timer = ReturnType<EngineInterface['clock']['after']>
 let atReset: Timer | undefined
 /** What is measured before the first turn may be what the last session knew, so nobody knows how old it is. */
 let hasWorked = false
+/** The limits that Claude's last answer did not name. */
+let missed: readonly string[] = []
 /** Adds what was heard to what is known, and drops each limit once its window is over: the old number is wrong then. */
 async function hear($: EngineInterface, heard: readonly Limit[], add = joined): Promise<void> {
   const now = await $.clock.now()
@@ -466,7 +468,7 @@ let unseenSteps = 0
 /** The window lost the focus, by what was heard last. */
 let isAway = false
 /** The text as it was read last: it is the same for as long as nothing happens. */
-let inText: { text: string; rows: Row[] } | undefined
+let inText: { text: string; hasChat: boolean; rows: Row[] } | undefined
 
 /** A drawing may not write, but it has long drawn when a step is due. */
 function keepStepping($: EngineInterface, isMoving: boolean): void {
@@ -489,13 +491,14 @@ function leaveUnder($: EngineInterface): void {
   keepStepping($, false)
 }
 
-type UnderScene = { demoFrom: number; isWorking: boolean; isHeld: boolean; look: Look; isPlain: boolean; maxRows: number }
+type UnderScene = { demoFrom: number; isWorking: boolean; isHeld: boolean; hasChat: boolean; look: Look; isPlain: boolean; maxRows: number }
 /**
  * The status bar's rows with its bars as they are at this moment, or null where there is nothing to move: no bar of its own in
  * the text, or more rows than fit, which Claude Code would cut.
  */
-function underRows(text: string, { demoFrom: from, isWorking, isHeld, look, isPlain, maxRows }: UnderScene, now: number): { rows: Styled[][]; isMoving: boolean } | null {
-  if (inText?.text !== text) inText = { text, rows: rowsIn(text) }
+function underRows(text: string, { demoFrom: from, isWorking, isHeld, hasChat, look, isPlain, maxRows }: UnderScene, now: number): { rows: Styled[][]; isMoving: boolean } | null {
+  // What the chat has used is told in the panel alone where somebody picked that, as above the message box.
+  if (inText?.text !== text || inText.hasChat !== hasChat) inText = { text, hasChat, rows: rowsIn(text, hasChat ? undefined : isOfChat) }
   const { rows } = inText
   const spots = spotsIn(rows)
   if (spots.length === 0 || rows.length > maxRows) return null
@@ -672,10 +675,14 @@ export const register: Register = on => {
       else {
         const now = await $.clock.now()
         const fresh = limitsFrom(e.rateLimits, now)
-        await hear($, fresh, renewed)
+        // After a login to an account that has one limit less, the old one would stand until its window is over.
+        const out = leftOut(e.rateLimits.map(({ kind }) => kind))
+        const stays = ['five_hour', 'seven_day'].filter(kind => !out.includes(kind) || !missed.includes(kind))
+        missed = out
+        await hear($, fresh, (known, heard, at) => answered(known, heard, stays, at))
         await $.store
           .get('limits')
-          .then(kept => $.store.set('limits', renewed(shared(kept), fresh, now)))
+          .then(kept => $.store.set('limits', answered(shared(kept), fresh, stays, now)))
           .catch(() => undefined)
       }
     }
@@ -896,7 +903,7 @@ export const register: Register = on => {
     if (isBelow) {
       // As above: still where somebody asked for that, where nobody looks, and in the classic layout.
       const isHeld = picked === 'still' || isAway || e.viewport?.isFullscreen === false
-      const under = underRows(all, { demoFrom: from, isWorking: e.props.isWorking, isHeld, look, isPlain, maxRows: e.props.maxRows }, now)
+      const under = underRows(all, { demoFrom: from, isWorking: e.props.isWorking, isHeld, hasChat: isSet(conf, 'show_chat_above'), look, isPlain, maxRows: e.props.maxRows }, now)
       keepStepping($, under?.isMoving ?? false)
       if (under !== null) {
         const { Box, Link, Text } = $.ui.resolve(e)

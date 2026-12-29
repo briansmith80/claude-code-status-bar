@@ -28,8 +28,8 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
   const isBelow = isTerminal && hasWords && isUnder(conf)
   const isHere = (one: Setting): boolean => {
     const { where, key, kind, token } = one
-    // Under the message box the status bar draws its own words, and these two are about the words above it.
-    if (isBelow && token === undefined && (where === 'work' || where === 'chat')) return false
+    // Under the message box the status bar draws its own words, and this one is about the words above it.
+    if (isBelow && token === undefined && where === 'work') return false
     // A limit that the account doesn't have needs no switch. Of the one for a model nothing is known while it is switched off.
     if (kind === 'five_hour' || kind === 'seven_day') return kinds === null || kinds.includes(kind)
     if (kind === 'model_week') return kinds?.length !== 0 && (modelName !== null || !isOn(conf, one))
@@ -44,7 +44,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
     return (
       <Button key={one.key} plain onPress={() => turns.pick({ [one.key]: !is })}>
         <Text {...(is ? !isPlain && { color: 'success' } : { dimColor: true })}>{is ? '●' : '○'}</Text>
-        <Text wrap="truncate-end" {...(!is && { dimColor: true })}>{` ${one.kind === 'model_week' && modelName !== null ? `${modelName} weekly` : one.name}`}</Text>
+        <Text wrap="truncate-end" {...(!is && { dimColor: true })}>{` ${one.kind === 'model_week' && modelName !== null ? `${modelName} weekly` : isBelow && one.key === 'show_chat_above' ? 'Also in the status bar' : one.name}`}</Text>
       </Button>
     )
   }

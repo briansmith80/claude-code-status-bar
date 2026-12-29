@@ -41,11 +41,31 @@ const styleAt = (runs: readonly Styled[], at: number): Style => {
   return style
 }
 
-/** The text's rows. A bar that is there twice only moves the first time. */
-export function rowsIn(text: string): Row[] {
+/** A line without the parts that are not wanted, each with the blanks before it. Null where nothing is left of it. */
+function without(runs: Styled[], isGone: (part: string) => boolean): Styled[] | null {
+  const parts = runs.map(run => run.text).join('').split(/( {2,})/)
+  const gone = parts.map((part, i) => i % 2 === 0 && part !== '' && isGone(part.trim()))
+  if (!gone.some(Boolean)) return runs
+  const out: Styled[] = []
+  let [at, hasPart] = [0, false]
+  parts.forEach((part, i) => {
+    const from = at
+    at += part.length
+    // The blanks a line starts with are its own. Others stand before a part, and go with it.
+    const isKept = i % 2 === 0 ? !gone[i] : (i === 1 && parts[0] === '') || (hasPart && gone[i + 1] === false && parts[i + 1] !== '')
+    if (isKept) out.push(...sliced(runs, from, at))
+    if (i % 2 === 0 && part !== '' && !gone[i]) hasPart = true
+  })
+  return hasPart ? out : null
+}
+
+/** The text's rows. A bar that is there twice only moves the first time. A part that `isGone` says so of is left out, and a row with it where it has nothing else. */
+export function rowsIn(text: string, isGone?: (part: string) => boolean): Row[] {
   const seen = new Set<string>()
-  return text.split('\n').map(line => {
-    const runs = styled(line)
+  return text.split('\n').flatMap(line => {
+    const all = styled(line)
+    const runs = isGone === undefined ? all : without(all, isGone)
+    if (runs === null) return []
     const plain = runs.map(run => run.text).join('')
     const row: Row = []
     let [at, done] = [0, 0]
@@ -83,7 +103,7 @@ export function rowsIn(text: string): Row[] {
       done = digits + number[0].length
     })
     row.push({ is: 'words', runs: sliced(runs, done, plain.length) })
-    return row
+    return [row]
   })
 }
 

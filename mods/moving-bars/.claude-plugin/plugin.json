@@ -1,7 +1,7 @@
 {
   "name": "status-bar-moving-bars",
   "version": "0.1.0",
-  "description": "Moving bars above the message box: your context window, 5-hour limit and weekly limit, filling smoothly, with a pulse when you are going too fast or the chat is about to be compacted. In the terminal and the desktop app, and as still bars in VS Code.",
+  "description": "Moving bars for your context window, 5-hour limit and weekly limit: they fill smoothly and pulse when you are going too fast or the chat is about to be compacted. Above the message box with cards, a panel and a settings tab, or inside the status bar under it. In the terminal and the desktop app, and as still bars in VS Code. Needs Claude Code 2.1.358 or newer.",
   "author": {
     "name": "briansmith80",
     "url": "https://github.com/briansmith80"
