@@ -728,7 +728,7 @@ export const register: Register = on => {
       await saving
       const done = await read($, saved)
       if (done?.isAlarm) return { text: done.text, isTextDisplayOnly: true }
-      return { text: word === 'under' ? 'The bars now move in the status bar, under the message box. /bars above puts them back.' : 'The bars are above the message box again.', isTextDisplayOnly: true }
+      return { text: word === 'under' ? 'The bars now move in the legacy status bar, under the message box. /bars above brings the new mod back.' : 'The new mod is above the message box again.', isTextDisplayOnly: true }
     }
     if (word !== 'demo') {
       const now = await modeNow($)

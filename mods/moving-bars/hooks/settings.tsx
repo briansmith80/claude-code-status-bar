@@ -86,7 +86,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
             key="where"
             label="Where"
             value={isBelow ? 'under' : 'above'}
-            options={[{ value: 'above', label: 'Above the message box' }, { value: 'under', label: 'Under it, in the status bar' }]}
+            options={[{ value: 'above', label: 'Above the box (new mod)' }, { value: 'under', label: 'Under the box (legacy bar)' }]}
             onSelect={value => turns.pick({ bars_under: value === 'under' })}
           />
         )}
