@@ -86,7 +86,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
             key="where"
             label="Where"
             value={isBelow ? 'under' : isSplit(conf) ? 'split' : 'above'}
-            options={[{ value: 'above', label: 'Above the box (new mod)' }, { value: 'split', label: 'Bars above, folder under' }, { value: 'under', label: 'Under the box (legacy bar)' }]}
+            options={[{ value: 'above', label: 'Above the box (new mod)' }, { value: 'split', label: 'Split (above and under)' }, { value: 'under', label: 'Under the box (legacy bar)' }]}
             onSelect={value => turns.pick(value === 'under' ? { bars_under: true } : { bars_under: false, words_under: value === 'split' })}
           />
         )}
