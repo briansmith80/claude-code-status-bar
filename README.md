@@ -523,8 +523,8 @@ Updating the status bar changes nothing by itself. The moving bars are a separat
 
 | Type | What you get |
 |---|---|
+| `/bars split` | The bars above the message box, the folder and the chat's numbers under it. This is what you start with |
 | `/bars above` | Everything above the message box: the bars, the status bar's words, and what Claude is doing |
-| `/bars split` | The bars above the message box, the folder and the chat's numbers under it |
 | `/bars under` | Your status bar where it always was, with its bars moving |
 
 `/bars settings` opens a tab where you switch parts on and off, pick a look and a theme. What you pick there goes into a few lines of its own at the end of `statusline.conf`. A copy of the file is made first, and one button puts everything back.

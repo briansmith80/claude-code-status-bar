@@ -239,6 +239,8 @@ function engine(on: On, { conf = '', promo = () => '', usage = () => '', kept = 
   const now = Date.now()
   const clock = given ?? mock.clock(on, { now })
   if (kept !== null) mock.store(on, kept)
+  // Most of what follows is about the place above the message box, so that is picked unless a test picks another.
+  if (!/^words_under=/m.test(conf)) conf = `${conf}${conf === '' || conf.endsWith('\n') ? '' : '\n'}words_under=false\n`
   const rateLimits = [
     { kind: 'five_hour', percentUsed: five, resetsAt: new Date(now + 2 * HOUR).toISOString() },
     { kind: 'seven_day', percentUsed: 31.9, resetsAt: new Date(now + weekHours * HOUR).toISOString() },
@@ -2639,7 +2641,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     // What only the panel tells stays as it was.
     expect([conf, lookOf(simple), ...(['show_cost', 'show_duration'] as const).map(key => isSet(simple, key))]).toEqual([conf, 'simple', isSet(conf, 'show_cost'), isSet(conf, 'show_duration')])
     const full = changed(simple, picksOf('full'))
-    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === (key !== 'bars_under' && key !== 'words_under'))]).toEqual([conf, 'full', true])
+    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === (key !== 'bars_under'))]).toEqual([conf, 'full', true])
     const both = changed(changed(simple, {}, 'dracula'), { show_stash: true })
     expect([conf, lookOf(both), themeOf(both), isSet(both, 'show_stash'), both.split('# >>>').length]).toEqual([conf, 'own', 'dracula', true, 2])
     expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true' })
@@ -2828,7 +2830,7 @@ test('it says when a part shows later', async ($, on) => {
 })
 
 test('what the chat has used stands on the right, in the panel, or nowhere', async ($, on) => {
-  const files: Files = { all: new Map([['/home/me/.claude/statusline.conf', 'show_cost_rate=true\nshow_tokens=true\n'], ['/home/me/.claude/.statusline-version', '2.31.1\n']]), said: [] }
+  const files: Files = { all: new Map([['/home/me/.claude/statusline.conf', 'show_cost_rate=true\nshow_tokens=true\nwords_under=false\n'], ['/home/me/.claude/.statusline-version', '2.31.1\n']]), said: [] }
   const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { files })
   await left()
   const inPanel = async (): Promise<string> => {
@@ -3062,7 +3064,7 @@ test('the switch of one model\'s limit stays where it is when it is switched on 
 })
 
 test('the simple look is one row, at once, and leaves nothing for the status bar below', async ($, on) => {
-  const files: Files = { all: new Map([['/home/me/.claude/statusline.conf', 'show_cost_rate=true\nshow_tokens=true\n'], ['/home/me/.claude/.statusline-version', '2.31.1\n']]), said: [] }
+  const files: Files = { all: new Map([['/home/me/.claude/statusline.conf', 'show_cost_rate=true\nshow_tokens=true\nwords_under=false\n'], ['/home/me/.claude/.statusline-version', '2.31.1\n']]), said: [] }
   const { ui, line, left, draw } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { files })
   await left()
   expect((await wordsAbove(ui)).length).toBe(3)
@@ -3302,16 +3304,17 @@ test('/bars under and /bars above move the bars, in the status bar\'s settings',
   const up = (await $.command.run({ command: 'bars', args: 'above' } as never)) as { text?: string }
   await clock.settle()
   await tick(3)
-  expect([/above the message box/.test(up.text ?? ''), now(), (await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line)]).toEqual([true, '# mine\nshow_cost=false\n', true, []])
-  // And one of each: the bars above, the status bar's other words in its own row.
+  // All of it above is not the usual place, so that is written down.
+  expect([/above the message box/.test(up.text ?? ''), now(), (await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line)]).toEqual([true, '# mine\nshow_cost=false\n# >>> Picked in the settings tab of the moving bars. It wins over the lines above.\nwords_under=false\n# <<< Without these lines everything is as it was.\n', true, []])
+  // And one of each, which is the usual place: the bars above, the status bar's other words in its own row. Nothing is left to say then.
   const both = (await $.command.run({ command: 'bars', args: 'split' } as never)) as { text?: string }
   await clock.settle()
   await tick(3)
-  expect([/the folder and the numbers under it/.test(both.text ?? ''), blockIn(now()!), (await ui.findAll({ type: 'Client' })).length > 0]).toEqual([true, 'words_under=true\n', true])
+  expect([/the folder and the numbers under it/.test(both.text ?? ''), now(), (await ui.findAll({ type: 'Client' })).length > 0]).toEqual([true, '# mine\nshow_cost=false\n', true])
   await $.command.run({ command: 'bars', args: 'above' } as never)
   await clock.settle()
   await tick(3)
-  expect([now(), await rowsUnder(line)]).toEqual(['# mine\nshow_cost=false\n', []])
+  expect([blockIn(now()!), await rowsUnder(line)]).toEqual(['words_under=false\n', []])
   await line.unmount()
   await ui.unmount()
 })
@@ -3346,7 +3349,7 @@ test('the settings tab says where the bars are, and a look leaves them there', a
   const { ui, clock, words, now } = await tabbed($, on, '')
   const row = (await $.ui.mount(band('terminal'))) as never as Ui & Mounted
   const where = async (): Promise<unknown> => ((await ui.find({ key: 'where' })) as unknown as { props: { value: string } } | null)?.props.value
-  expect([await where(), /Tool counts.*Also next to the folder/.test(await words()), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['above', true, true])
+  expect([await where(), /Tool counts.*Also next to the folder/.test(await words()), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['split', true, true])
   await ui.select({ key: 'where', value: 'under' })
   await clock.settle()
   // The switch for the words above has nothing to switch then, and the chat's numbers are in the status bar there.

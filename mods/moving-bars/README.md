@@ -41,7 +41,11 @@ The room they leave goes to the other parts of the status bar, such as the cost.
 
 ## Above or under the message box
 
-The bars can be above or under the message box. Pick it with `/bars above` and `/bars under`, or with **Where** in the settings tab. There is a third way, `/bars split`: the bars stay above, and the folder, the branch and the chat's numbers stand under the box, in the status bar's row. Claude Code keeps that row in the fullscreen layout even when it is empty, so split uses it and the bars take one row less.
+There are three places. Pick one with `/bars split`, `/bars above` or `/bars under`, or with **Where** in the settings tab.
+
+**Split is the usual one** when you have the status bar: the bars are above the message box, and the folder, the branch and the chat's numbers stand under it, in the status bar's row. Claude Code keeps that row in the fullscreen layout even when it is empty, so split uses it and the bars take one row less. Without the status bar there are only the bars, above the box.
+
+The other two put everything in one place:
 
 | | Above the box (new mod) | Under the box (legacy bar) |
 |---|---|---|

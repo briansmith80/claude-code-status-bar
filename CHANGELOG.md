@@ -26,8 +26,8 @@ All notable changes to this project will be documented in this file.
 
   You pick where it all goes, with `/bars above`, `/bars split` or `/bars under`, or with **Where** in the settings tab:
 
+  - **Split**, which is what you start with: the bars above the message box, the folder and the chat's numbers under it, in the status bar's own row.
   - **Above**: everything above the message box.
-  - **Split**: the bars above the message box, the folder and the chat's numbers under it, in the status bar's own row.
   - **Under**: the status bar stays where it always was, and its bars move there. No card and no click in that place, as Claude Code gives an add-on plain text there.
 
   `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.

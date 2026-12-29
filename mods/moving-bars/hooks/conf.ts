@@ -37,7 +37,7 @@ export const SETTINGS: readonly Setting[] = [
   one('chat', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate', like: likeOf('rate') }),
   one('chat', 'show_chat_above', 'Also next to the folder', true),
   one('place', 'bars_under', 'Under the message box', false),
-  one('place', 'words_under', 'Folder and numbers under the message box', false),
+  one('place', 'words_under', 'Folder and numbers under the message box', true),
 ]
 
 // ---- What it says ----
