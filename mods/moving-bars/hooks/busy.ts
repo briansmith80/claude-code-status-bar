@@ -24,10 +24,38 @@ function fieldOf(input: unknown, ...keys: string[]): string | undefined {
   return undefined
 }
 const FILE = ['file_path', 'notebook_path'] as const
+/** As much of a command as the status bar shows of one. */
+const COMMAND_WIDE = 30
+const SECRET = 'pass(?:word|wd)?|pwd|secret|token|key|auth|credential'
+const VALUE = `"[^"]*"|'[^']*'|[^\\s"']+`
+/**
+ * A command without what looks like a password in it: it is shown above the message box, where somebody else may read along.
+ * This knows the usual ways to write one, not every way, so a command is cut short as well.
+ */
+export const hushed = (command: string): string =>
+  command
+    // `Authorization: Bearer abc`, to the end of its quotes.
+    .replace(/(\bauthorization:\s*)[^"'\n]*/gi, '$1***')
+    .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]+/g, '$1 ***')
+    // `PGPASSWORD=abc`, `--token=abc` and `?api_key=abc`, then `--password abc`.
+    .replace(new RegExp(`([\\w-]*(?:${SECRET})[\\w-]*=)(?:${VALUE})`, 'gi'), '$1***')
+    .replace(new RegExp(`(--?[\\w-]*(?:${SECRET})[\\w-]*\\s+)(?!-)(?:${VALUE})`, 'gi'), '$1***')
+    // `-u name:abc` and `https://name:abc@host`.
+    .replace(/(\s-u\s+[^\s:]+:)\S+/g, '$1***')
+    .replace(/(\/\/[^\s/:@]+:)[^\s/@]+@/g, '$1***@')
 /** In a few words: Claude's own, where it gave some. */
 export function aboutOf(input: unknown): string {
-  const [file, url] = [fieldOf(input, ...FILE), fieldOf(input, 'url')]
-  return clean(fieldOf(input, 'description') ?? (file && lastOf(file)) ?? fieldOf(input, 'pattern', 'query') ?? (url && url.replace(/^\w+:\/\//, '').split(/[/?#]/)[0]) ?? fieldOf(input, 'skill', 'subject', 'command', 'path') ?? '')
+  const [file, url, command] = [fieldOf(input, ...FILE), fieldOf(input, 'url'), fieldOf(input, 'command')]
+  return clean(
+    fieldOf(input, 'description') ??
+      (file && lastOf(file)) ??
+      fieldOf(input, 'pattern', 'query') ??
+      (url && url.replace(/^\w+:\/\//, '').split(/[/?#]/)[0]) ??
+      fieldOf(input, 'skill', 'subject') ??
+      (command && cut(clean(hushed(command)), COMMAND_WIDE)) ??
+      fieldOf(input, 'path') ??
+      '',
+  )
 }
 /** `mcp__server__tool` is long, and its end says enough. */
 const nameOf = (tool: string): string => clean(tool.split('__').at(-1) || tool)

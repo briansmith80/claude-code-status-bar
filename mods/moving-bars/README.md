@@ -118,7 +118,7 @@ What stays behind after an uninstall:
 Nothing is sent anywhere, and it never reads your login.
 
 - **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. From the status bar's folder it reads `statusline.conf` and three small files the status bar writes there: its version, the extra usage note and the limits it asked for.
-- **It hears each tool call** to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It keeps them for this chat only and writes them nowhere.
+- **It hears each tool call** to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It keeps them for this chat only and writes them nowhere. Of a shell command it shows 30 letters at most, and what looks like a password or a token in it is shown as `***`. That catches the usual ways to write one, not every way.
 - **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under` or `/bars above`. Your own lines are never touched.
 - **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. That is one word passed along inside Claude Code, and it is gone when the chat ends.
 - **It can compact the chat**, only when you press the button in the panel and say yes.

@@ -10,7 +10,7 @@ import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from '../hooks/demo'
 import { forecast, pacingTarget } from '../hooks/pacing'
 import { answered as afterAnswer, joined, renewed } from '../hooks/known'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
-import { aboutOf, begun, busyRow, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
+import { aboutOf, begun, busyRow, hushed, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
 import { advance, begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
@@ -2157,7 +2157,34 @@ test('what a call is about is said in few words, and nothing in them can steer t
     [null, ''],
     ['text', ''],
   ] as const) expect([input, aboutOf(input)]).toEqual([input, says])
-  expect(aboutOf({ command: 'x'.repeat(500) }).length).toBe(80)
+  expect([aboutOf({ pattern: 'x'.repeat(500) }).length, aboutOf({ command: 'x'.repeat(500) }).length]).toEqual([80, 30])
+})
+
+test('a command is shown short, and without what looks like a password', () => {
+  for (const [command, says] of [
+    ['PGPASSWORD=hunter2 psql -h db', 'PGPASSWORD=*** psql -h db'],
+    ['export API_KEY="a b c"; run', 'export API_KEY=***; run'],
+    ["TOKEN='a b' x", 'TOKEN=*** x'],
+    ['gh auth login --with-token abc123', 'gh auth login --with-token ***'],
+    ['tool --password=hunter2 --user me', 'tool --password=*** --user me'],
+    ['tool --no-auth --verbose', 'tool --no-auth --verbose'],
+    ['curl -u me:hunter2 https://x.y', 'curl -u me:*** https://x.y'],
+    ['git clone https://me:hunter2@github.com/a/b', 'git clone https://me:***@gith…'],
+    ['curl -H "Authorization: Bearer abc.def" x', 'curl -H "Authorization: ***" x'],
+    ['echo Bearer abc.def-1', 'echo Bearer ***'],
+    ['curl "https://x.y/?api_key=abc&n=1"', 'curl "https://x.y/?api_key=**…'],
+    // Nothing secret in it: as it is, to the status bar's own length.
+    ['git log --oneline -5', 'git log --oneline -5'],
+    ['cat key file.txt', 'cat key file.txt'],
+    ['git commit -m "a long message about the work"', 'git commit -m "a long message…'],
+  ] as const) {
+    expect([command, aboutOf({ command })]).toEqual([command, says])
+    expect([command, /hunter2|abc/.test(aboutOf({ command }))]).toEqual([command, false])
+  }
+  // Also when it stands far to the right, where the cut alone would have hidden it by luck.
+  expect(hushed(`${'x'.repeat(60)} --token abc123`).endsWith('--token ***')).toBe(true)
+  // Claude's own words for it are shown as they are.
+  expect(aboutOf({ description: 'Connect to the database', command: 'PGPASSWORD=hunter2 psql' })).toBe('Connect to the database')
 })
 
 test('it says what runs in plain words, and what came of it when Claude is done', () => {
