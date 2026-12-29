@@ -1590,8 +1590,9 @@ test('the status bar leaves out what the terminal shows above, and gets it back 
   const { ui, line, left, leftUnder, word } = await below($, on, text, { view: LOW })
   expect([await left(), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
   await ui.unmount()
-  // Put away, back, a question in their place, room for one, and no row to spare.
-  expect([await leftUnder({ isCollapsed: true }), word.now]).toEqual([text, undefined])
+  // Put away with the [-] they are only out of sight, whatever rows the band is given then. Back, a question in their place, room for one, and no row to spare.
+  expect([await leftUnder({ isCollapsed: true }), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
+  expect([await leftUnder({ isCollapsed: true, maxRows: 0 }), word.now]).toEqual([MODEL, 'me-1 usage_5h usage_7d'])
   expect(await leftUnder({})).toBe(MODEL)
   expect([await leftUnder({ hasSurvey: true }), word.now]).toEqual([text, undefined])
   expect([await leftUnder({ bodyColumns: 29 }), word.now]).toEqual([`${WEEK}  ${MODEL}`, 'me-1 usage_5h'])
@@ -1644,8 +1645,8 @@ test('the promotion leaves the status bar only where a card can tell it', async 
   expect(await left()).toBe(MODEL)
   await other.unmount()
   await ui.unmount()
-  // Put away, everything is back, and a survey does the same.
-  expect(await leftUnder({ isCollapsed: true })).toBe(text)
+  // Put away, nothing comes back. A survey brings everything back.
+  expect(await leftUnder({ isCollapsed: true })).toBe(MODEL)
   expect(await leftUnder({})).toBe(MODEL)
   expect(await leftUnder({ hasSurvey: true })).toBe(text)
   await line.unmount()
@@ -1777,7 +1778,7 @@ test('bars that went come back below, also when that could not be written at fir
   expect(await left()).toBe('')
   await ui.unmount()
   isBroken = true
-  const away = (await $.ui.mount(band('terminal', { isCollapsed: true }))) as never as Mounted
+  const away = (await $.ui.mount(band('terminal', { maxRows: 0 }))) as never as Mounted
   expect(await left()).toBe('')
   // Refused while something is still drawn. Nothing is drawn again after that, so it has to come by itself.
   await clock.advance(500)
@@ -1788,12 +1789,12 @@ test('bars that went come back below, also when that could not be written at fir
   // And if it takes too long, the next drawing sees to it.
   expect(await leftUnder({})).toBe('')
   isBroken = true
-  expect(await leftUnder({ isCollapsed: true })).toBe('')
+  expect(await leftUnder({ maxRows: 0 })).toBe('')
   await clock.advance(5000)
   isBroken = false
   await clock.advance(5000)
   expect(await left()).toBe('')
-  expect(await leftUnder({ isCollapsed: true })).toBe(FIVE)
+  expect(await leftUnder({ maxRows: 0 })).toBe(FIVE)
   await line.unmount()
 })
 
@@ -2103,7 +2104,8 @@ test('all the words stand above where there is room, and are in one place only',
     [{ maxRows: 1 }, [], `${later}\n${DOING}`],
     // Not even room for one bar.
     [{ bodyColumns: 13 }, [], ALL_SAID.replace(`${CTX}  `, '')],
-    [{ isCollapsed: true }, [], ALL_SAID.replace(`${CTX}  `, '')],
+    // Put away with the [-]: nothing more comes back below.
+    [{ isCollapsed: true }, [lead, under, doing], ''],
   ] as const) {
     const other = await $.ui.mount(band('terminal', props))
     expect([props, await left(), await wordsAbove(other)]).toEqual([props, stays, [...up]])

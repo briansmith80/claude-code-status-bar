@@ -345,6 +345,8 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 
 /** Whether the person has put the bars away with Claude Code's own `[-]`. */
 let isHidden = false
+/** The rows the terminal's band had when it was last on screen: put away, it may be given none. */
+let rowsShown: number | undefined
 
 /** What the status bar calls them. It drops the promotion early where room is short, and the words above may be all that tells it. */
 const PARTS: Partial<Record<Above, string>> = { context: 'context', five_hour: 'usage_5h', seven_day: 'usage_7d', model_week: 'usage_model', promo: 'usage_promo', words: 'usage_promo' }
@@ -783,21 +785,24 @@ export const register: Register = on => {
     const gauges = all.filter(({ kind }) => !hidden.includes(kind))
     const isOn = isWanted && (isDemo || gauges.length > 0)
     // The terminal puts it right under the last line of the chat. Where rows are short, that line is worth more than a gap.
-    const isApart = e.surface === 'terminal' && e.props.maxRows >= ROOMY
+    // Put away with the [-], it is only out of sight: the status bar stays as short as it was, and does not get its own bars back.
+    if (e.surface === 'terminal' && !e.props.isCollapsed) rowsShown = e.props.maxRows
+    const rows = e.surface === 'terminal' && e.props.isCollapsed ? Math.max(e.props.maxRows, rowsShown ?? ROOMY) : e.props.maxRows
+    const isApart = e.surface === 'terminal' && rows >= ROOMY
     // The demo's numbers stand for nothing, so it changes nothing below.
-    const isThere = e.surface === 'terminal' && picked !== 'off' && !e.props.isCollapsed && e.props.maxRows > 0
+    const isThere = e.surface === 'terminal' && picked !== 'off' && rows > 0
     const told = readAll(gauges, now)
     const wide = e.props.bodyColumns
     const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
-    const hasWords = words !== null && e.props.maxRows >= 2
+    const hasWords = words !== null && rows >= 2
     const hasActivity = isSet(conf, 'show_activity')
     const isLive = doing !== null && hasActivity
     const hasCounts = isSet(conf, 'show_tool_counts')
     const written = words === null || !hasActivity ? '' : isLive || hasCounts ? words.busy : uncounted(words.busy)
-    const hasBusy = (isLive || written !== '') && e.props.maxRows >= (hasWords ? 3 : 2)
+    const hasBusy = (isLive || written !== '') && rows >= (hasWords ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
       raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy || (written === '' && words !== null && words.busy !== '') ? (['busy'] as const) : [])]

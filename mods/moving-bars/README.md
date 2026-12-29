@@ -80,7 +80,7 @@ The first three fit in a terminal of 80 columns, a fourth from about 105. In les
 | `/bars settings` | Opens the panel on its `Settings` tab |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
 
-The `[-]` beside the bars is Claude Code's own button to hide them. Press `Ctrl+X` and then `Ctrl+A` to get them back. `/bars` tells you so too when they are hidden.
+The `[-]` beside the bars is Claude Code's own button to hide them. Press `Ctrl+X` and then `Ctrl+A` to get them back. `/bars` tells you so too when they are hidden. While they are hidden the status bar stays as short as it was: its own bars do not come back. For bars under the message box, use `/bars under`.
 
 If less motion is asked for on your computer or in Claude Code, the bars hold still by themselves. They also rest while their window is not in front, if your terminal says so.
 
