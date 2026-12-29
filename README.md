@@ -510,9 +510,28 @@ Install it in Claude Code:
 
 In the desktop app: `+` next to the message box, **Plugins**, **Add marketplace**, type `briansmith80/claude-code-status-bar`, then add `status-bar-moving-bars`.
 
-Then type `/bars demo` to see it move. `/bars still` stops the motion and `/bars off` hides the bars. It uses your `colour_theme` and works with or without the status bar. More in [its own notes](mods/moving-bars/README.md), with how to hide the same numbers in the status bar.
+Then type `/bars demo` to see it move. `/bars still` stops the motion and `/bars off` hides the bars. It uses your `colour_theme` and works with or without the status bar. It needs Claude Code 2.1.358 or newer. More in [its own notes](mods/moving-bars/README.md).
 
-Claude Code warns about every add-on of this kind that it "may approve or rewrite every tool call", as it can't look inside. This one does neither: it reads your usage and `statusline.conf`, keeps your last limits in its own file on your computer, draws the bars, and sends nothing.
+### Already use the status bar?
+
+Updating the status bar changes nothing by itself. The moving bars are a separate install, and you can go back at any time.
+
+1. Check your Claude Code with `claude --version`. It has to be 2.1.358 or newer.
+2. Install the add-on with the line above and start Claude Code again.
+3. Type `/bars demo` to see it move.
+4. Pick where it goes:
+
+| Type | What you get |
+|---|---|
+| `/bars above` | Everything above the message box: the bars, the status bar's words, and what Claude is doing |
+| `/bars split` | The bars above the message box, the folder and the chat's numbers under it |
+| `/bars under` | Your status bar where it always was, with its bars moving |
+
+`/bars settings` opens a tab where you switch parts on and off, pick a look and a theme. What you pick there goes into a few lines of its own at the end of `statusline.conf`. A copy of the file is made first, and one button puts everything back.
+
+To go back, type `/bars off`, or remove the add-on in `/plugin`. Your status bar is then as it was.
+
+Claude Code warns about every add-on of this kind that it "may approve or rewrite every tool call", as it can't look inside. This one approves and rewrites none. It reads your usage, the status bar's text and `statusline.conf`, and notes which tools Claude runs to show what it is doing. It writes `statusline.conf` only when you pick something, and compacts the chat only when you press that button and say yes. It keeps your last limits in its own file on your computer and sends nothing.
 
 ## Subagent status line
 

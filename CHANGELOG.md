@@ -22,7 +22,17 @@ All notable changes to this project will be documented in this file.
 
   At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
 
-  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice, and their room goes to the other parts. The `2x usage` badge moves to the card of the two limits where there is room for it.
+  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice. Its other words (model, effort, folder, branch, time, cost) stand beside and under the bars, and a row under them tells what Claude is doing right now. The `2x usage` badge moves to the card of the two limits where there is room for it.
+
+  You pick where it all goes, with `/bars above`, `/bars split` or `/bars under`, or with **Where** in the settings tab:
+
+  - **Above**: everything above the message box.
+  - **Split**: the bars above the message box, the folder and the chat's numbers under it, in the status bar's own row.
+  - **Under**: the status bar stays where it always was, and its bars move there. No card and no click in that place, as Claude Code gives an add-on plain text there.
+
+  `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
+
+- **Already use the status bar?** Nothing changes when you update. To try the moving bars, install the add-on with the line above, type `/bars demo`, then pick a place. To go back, type `/bars off` or remove the add-on in `/plugin`: the status bar is as it was.
 
 ### Fixed
 
@@ -31,7 +41,8 @@ All notable changes to this project will be documented in this file.
 ### Good to know
 
 - The moving bars hold still in the terminal's classic layout, and nothing shows in the desktop app's Chat and Cowork tabs, where add-ons can't draw.
-- They were tested on Claude Code 2.1.358. We don't know the oldest version they work on.
+- They need Claude Code 2.1.358 or newer. That is the version they were tested on, in the terminal, the desktop app and VS Code, on Windows.
+- `--uninstall` now takes the copy of your settings that the moving bars made (`statusline.conf.before-settings`) along with `statusline.conf`, or keeps both.
 ## [2.31.1] - 2026-12-27
 
 The context bar counts right again with current Claude Code.
