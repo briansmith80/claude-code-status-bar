@@ -4,7 +4,7 @@
 import type { ElementTable, RenderElement } from 'claude-code'
 
 import type { Gauge, Saved } from '../types'
-import { isOn, lookOf, picksOf, SETTINGS, themeOf } from './conf'
+import { isOn, isUnder, lookOf, picksOf, SETTINGS, themeOf } from './conf'
 import type { Picks, Setting } from './conf'
 import { THEME_NAMES } from './theme'
 
@@ -25,8 +25,11 @@ const HEADS = [
 
 export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Select'>, { conf, hasBlock, hasWords, isTerminal, isPlain, kinds, modelName, saved, columns, turns }: Shown): RenderElement {
   const width = Math.max(1, columns - 2)
+  const isBelow = isTerminal && hasWords && isUnder(conf)
   const isHere = (one: Setting): boolean => {
-    const { where, key, kind } = one
+    const { where, key, kind, token } = one
+    // Under the message box the status bar draws its own words, and these two are about the words above it.
+    if (isBelow && token === undefined && (where === 'work' || where === 'chat')) return false
     // A limit that the account doesn't have needs no switch. Of the one for a model nothing is known while it is switched off.
     if (kind === 'five_hour' || kind === 'seven_day') return kinds === null || kinds.includes(kind)
     if (kind === 'model_week') return kinds?.length !== 0 && (modelName !== null || !isOn(conf, one))
@@ -51,7 +54,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
     const rows = Array.from({ length: Math.ceil(all.length / each) }, (_, i) => all.slice(i * each, (i + 1) * each))
     return (
       <Box flexDirection="column">
-        <Text bold>{title}</Text>
+        <Text bold>{where === 'words' && isBelow ? 'The words around them' : title}</Text>
         {rows.map(row => (
           <Box>
             {row.map(one => (
@@ -78,6 +81,16 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
           />
         )}
         {!isPlain && <Select key="theme" label="Theme" value={themeOf(conf)} options={THEME_NAMES.map(value => ({ value }))} onSelect={turns.theme} />}
+        {isTerminal && hasWords && (
+          <Select
+            key="where"
+            label="Where"
+            value={isBelow ? 'under' : 'above'}
+            options={[{ value: 'above', label: 'Above the message box' }, { value: 'under', label: 'Under it, in the status bar' }]}
+            onSelect={value => turns.pick({ bars_under: value === 'under' })}
+          />
+        )}
+        {isBelow && <Text dimColor>No cards or clicks under the box. /bars panel opens this.</Text>}
       </Box>
       {sections}
       {saved !== null && <Text {...(saved.isAlarm ? { color: 'error' } : { dimColor: true })}>{saved.text}</Text>}

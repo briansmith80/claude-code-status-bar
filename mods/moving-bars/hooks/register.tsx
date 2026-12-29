@@ -1,14 +1,16 @@
 import { atom, read, update } from 'claude-code'
-import type { ContextCategory, EngineInterface, Register } from 'claude-code'
+import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement } from 'claude-code'
 
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
-import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, SETTINGS, withBlock } from './conf'
+import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isUnder, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
+import { advance } from './motion'
+import type { Pace } from './motion'
 import { isSame, joined, limitsFrom, renewed, shared } from './known'
 import { PANEL_ROWS, PANEL_WIDE, panelOf, tabsOf } from './panel'
 import { isRunning, promoFrom } from './promo'
@@ -17,10 +19,12 @@ import { modelLimitFrom } from './scoped'
 import { settingsOf } from './settings'
 import { styled, wideOf } from './styled'
 import type { Styled } from './styled'
+import { cellsOf, drawnRow, rowsIn, spotsIn, toldBy } from './under'
+import type { Row, Spot } from './under'
 import { DEFAULT_LOOK, parseConf, THEMES } from './theme'
 import type { Look } from './theme'
-import { fitting, GAP, GOOD, readAll } from './view'
-import type { Fit } from './view'
+import { fitting, GAP, GOOD, readAll, viewOf } from './view'
+import type { Fit, Scene } from './view'
 import { isClose, isTold, toldFrom, warningOf, without } from './warning'
 import type { Told } from './warning'
 import { chatIn, sideBySide, sorted, wordsRow } from './words'
@@ -57,6 +61,8 @@ const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
 const busy = atom({ plugin: 'status-bar-moving-bars', key: 'busy' } as const, null, { shape: 'busy-2' })
 const helpers = atom({ plugin: 'status-bar-moving-bars', key: 'helpers' } as const, [], { shape: 'helpers-1' })
+/** Goes up while the bars under the message box move: each step is one drawing of them. */
+const frame = atom({ plugin: 'status-bar-moving-bars', key: 'frame' } as const, 0)
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -448,6 +454,63 @@ async function showing($: EngineInterface, now: number, canMove: boolean): Promi
   return { gauges, from, isDemo, picked, isOn: isDemo || (picked !== 'off' && gauges.length > 0) }
 }
 
+// ---- Under the message box ----
+
+/** About eight a second. Each is a drawing that goes through Claude Code, not one in the terminal's own hands as above. */
+const UNDER_MS = 120
+/** So many steps that nobody drew, and it stops by itself: a dialog is open, or the status bar is gone. */
+const UNSEEN = 16
+let pace: Pace | undefined
+let stepping: ReturnType<EngineInterface['clock']['every']> | undefined
+let unseenSteps = 0
+/** The window lost the focus, by what was heard last. */
+let isAway = false
+/** The text as it was read last: it is the same for as long as nothing happens. */
+let inText: { text: string; rows: Row[] } | undefined
+
+/** A drawing may not write, but it has long drawn when a step is due. */
+function keepStepping($: EngineInterface, isMoving: boolean): void {
+  unseenSteps = 0
+  if (!isMoving) {
+    stepping?.cancel()
+    stepping = undefined
+    return
+  }
+  stepping ??= $.clock.every(UNDER_MS, () => {
+    unseenSteps += 1
+    if (unseenSteps > UNSEEN) return keepStepping($, false)
+    void update($, frame, n => (n + 1) % 1_000_000).catch(() => undefined)
+  })
+}
+/** Nothing of it is drawn any more. */
+function leaveUnder($: EngineInterface): void {
+  if (pace === undefined && stepping === undefined) return
+  pace = undefined
+  keepStepping($, false)
+}
+
+type UnderScene = { demoFrom: number; isWorking: boolean; isHeld: boolean; look: Look; isPlain: boolean; maxRows: number }
+/**
+ * The status bar's rows with its bars as they are at this moment, or null where there is nothing to move: no bar of its own in
+ * the text, or more rows than fit, which Claude Code would cut.
+ */
+function underRows(text: string, { demoFrom: from, isWorking, isHeld, look, isPlain, maxRows }: UnderScene, now: number): { rows: Styled[][]; isMoving: boolean } | null {
+  if (inText?.text !== text) inText = { text, rows: rowsIn(text) }
+  const { rows } = inText
+  const spots = spotsIn(rows)
+  if (spots.length === 0 || rows.length > maxRows) return null
+  // The demo's numbers stand in for the real ones, each in its own bar.
+  const demo = demoAt(now - from, now)
+  const made = new Map((demo?.gauges ?? []).map(gauge => [gauge.kind, readingOf(gauge, now)]))
+  const isStill = isHeld && demo === null
+  const works = demo?.isWorking ?? isWorking
+  pace ??= { kept: new Map(), last: now, wasWorking: false }
+  const { bars, isMoving } = advance(pace, spots.map(spot => ({ kind: spot.kind, reading: made.get(spot.kind) ?? toldBy(spot) })), works, isStill, now)
+  const scene: Scene = { bars, columns: 0, t: now, isWorking: works, isStill, look }
+  const cells = (spot: Spot): Styled[] => cellsOf(spot, viewOf(bars.find(({ kind }) => kind === spot.kind)!, spot.width, false, scene), look.theme.pace, isPlain)
+  return { rows: rows.map(row => drawnRow(row, cells, spot => made.get(spot.kind)?.percent.replace(/%$/, '') ?? null)), isMoving: (isMoving || demo !== null) && !isStill }
+}
+
 // ---- The panel ----
 
 const PANEL = 'usage'
@@ -509,9 +572,23 @@ const ROOMY = 5
 /** Where the session runs: nothing moves in VS Code's panel. */
 let isInPanel = false
 
+/** Runs as one row that is cut at the edge. */
+const rowOf = ({ Text, Link }: Pick<ElementTable, 'Text' | 'Link'>, runs: readonly Styled[], isPlain: boolean): RenderElement => (
+  <Text wrap="truncate-end">
+    {runs.map(({ text, color, dim, bold, href }) => {
+      const one = (
+        <Text {...(color !== undefined && !isPlain && { color })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
+          {text}
+        </Text>
+      )
+      return href === undefined ? one : <Link href={href}>{one}</Link>
+    })}
+  </Text>
+)
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, panel, settings or demo', immediate: true }).catch(() => undefined)
+    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, panel, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
     // After a reload nobody would take the old one away.
@@ -529,6 +606,7 @@ export const register: Register = on => {
   // Switched off in the list of plugins, or taken out: nothing draws above from here on, and nobody else would give the status bar its room back.
   on('session.end', async ($, e, next) => {
     written = undefined
+    leaveUnder($)
     await $.env.set('STATUSLINE_ABOVE', undefined).catch(() => undefined)
     return next(e)
   })
@@ -614,6 +692,9 @@ export const register: Register = on => {
   })
   on('state.set', { plugin: 'engine', key: 'focus' }, async ($, e, next) => {
     const done = await next(e)
+    isAway = (e as { value?: unknown }).value === 'blurred'
+    // The bars under the message box only move for someone who looks, and nothing else tells their drawing.
+    if (pace !== undefined) void update($, frame, n => n + 1).catch(() => undefined)
     void warn($).catch(() => undefined)
     return done
   })
@@ -641,9 +722,17 @@ export const register: Register = on => {
       const became = await togglePanel($, word === 'settings' ? word : 'usage')
       return { text: became === 'open' ? `Panel opened. /bars ${word} closes it.` : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
+    if (word === 'under' || word === 'above') {
+      if (!(await dressNow($, await $.clock.now())).hasBar) return { text: 'Under the message box the bars are the status bar\'s own, and that is not installed here.', isTextDisplayOnly: true }
+      save($, is => changed(is, { bars_under: word === 'under' }), 'Saved.')
+      await saving
+      const done = await read($, saved)
+      if (done?.isAlarm) return { text: done.text, isTextDisplayOnly: true }
+      return { text: word === 'under' ? 'The bars now move in the status bar, under the message box. /bars above puts them back.' : 'The bars are above the message box again.', isTextDisplayOnly: true }
+    }
     if (word !== 'demo') {
       const now = await modeNow($)
-      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, panel, settings or demo.'}`, isTextDisplayOnly: true }
+      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, panel, settings or demo.'}`, isTextDisplayOnly: true }
     }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
@@ -671,7 +760,18 @@ export const register: Register = on => {
     }
     // Drawn again when a setting was changed, and read then too.
     await read($, saved)
-    const [{ gauges: all, from, isDemo, picked, isOn: isWanted }, { look, isPlain, promo, conf }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
+    const [{ gauges: all, from, isDemo, picked, isOn: isWanted }, { look, isPlain, promo, conf, hasBar }] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now)])
+    // Only a terminal has a status bar under the message box: there they move then, and nothing stands here.
+    if (e.surface === 'terminal' && hasBar && isUnder(conf)) {
+      barsAbove = []
+      raisedAbove = []
+      inCard = promo
+      wasRunning = isRunning(promo, now)
+      standAbove($, now)
+      // Nothing is drawn that could tell.
+      isWatched = null
+      return next(e)
+    }
     const hidden = hiddenIn(conf)
     const gauges = all.filter(({ kind }) => !hidden.includes(kind))
     const isOn = isWanted && (isDemo || gauges.length > 0)
@@ -741,18 +841,7 @@ export const register: Register = on => {
     if (e.surface === 'terminal') leadWide = taken
     const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, wide)
     const columns = wide - taken
-    const drawn = (runs: readonly Styled[]) => (
-      <Text wrap="truncate-end">
-        {runs.map(({ text, color, dim, bold, href }) => {
-          const one = (
-            <Text {...(color !== undefined && !isPlain && { color })} {...(dim && { dimColor: true })} {...(bold && { bold: true })}>
-              {text}
-            </Text>
-          )
-          return href === undefined ? one : <Link href={href}>{one}</Link>
-        })}
-      </Text>
-    )
+    const drawn = (runs: readonly Styled[]): RenderElement => rowOf({ Text, Link }, runs, isPlain)
 
     return (
       <Box mono flexDirection="column" width="100%" {...(isApart && { marginTop: 1 })}>
@@ -784,7 +873,11 @@ export const register: Register = on => {
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     const kinds = await read($, above)
     const now = await $.clock.now()
-    const { promo } = await dressNow($, now)
+    const { promo, conf, look, isPlain, hasBar } = await dressNow($, now)
+    // Drawn again at each step, and when a setting, the mode or the demo changed. Asked first: what is written further down must not wait behind a drawing.
+    const [picked, from] = await Promise.all([modeNow($), read($, demoFrom), read($, saved), read($, frame)])
+    const isBelow = hasBar && isUnder(conf) && e.props.text !== null && (picked !== 'off' || now - from < DEMO_MS)
+    if (isBelow && pace === undefined) isAway = (await $.state.get(focus).catch(() => undefined))?.value === 'blurred'
     // Where the card's is over or another one by now, only the status bar tells it.
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
     const all = e.props.text ?? ''
@@ -800,6 +893,22 @@ export const register: Register = on => {
       raising = up
       soon($, () => update($, raised, () => raising), () => (raisedAs = undefined))
     }
+    if (isBelow) {
+      // As above: still where somebody asked for that, where nobody looks, and in the classic layout.
+      const isHeld = picked === 'still' || isAway || e.viewport?.isFullscreen === false
+      const under = underRows(all, { demoFrom: from, isWorking: e.props.isWorking, isHeld, look, isPlain, maxRows: e.props.maxRows }, now)
+      keepStepping($, under?.isMoving ?? false)
+      if (under !== null) {
+        const { Box, Link, Text } = $.ui.resolve(e)
+        return (
+          <Box flexDirection="column" width="100%">
+            {under.rows.map(runs => (
+              <Box height={1}>{rowOf({ Text, Link }, runs, isPlain)}</Box>
+            ))}
+          </Box>
+        )
+      }
+    } else leaveUnder($)
     const text = leftBelow(all, kinds, isTheSame ? promo?.label : undefined)
     if (e.props.text === null || text === e.props.text) return next(e)
     if (text !== '' && text.split('\n').length > e.props.maxRows) {

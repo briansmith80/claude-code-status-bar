@@ -9,7 +9,8 @@ import type { Gauge } from '../types'
 import { THEME_NAMES } from './theme'
 import { likeOf } from './words'
 
-type Where = 'bar' | 'words' | 'work' | 'chat'
+/** `place` is where the bars are, which is no part to switch on. */
+type Where = 'bar' | 'words' | 'work' | 'chat' | 'place'
 /** One switch. `token` is the status bar's word for its place in a line, and `like` how that part is written there. */
 export type Setting = { key: string; name: string; where: Where; isUsual: boolean; token?: string; like?: RegExp; kind?: Gauge['kind'] }
 
@@ -35,6 +36,7 @@ export const SETTINGS: readonly Setting[] = [
   one('chat', 'show_cost', 'Cost', true, { token: 'cost', like: likeOf('cost') }),
   one('chat', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate', like: likeOf('rate') }),
   one('chat', 'show_chat_above', 'Also next to the folder', true),
+  one('place', 'bars_under', 'Under the message box', false),
 ]
 
 // ---- What it says ----
@@ -99,11 +101,13 @@ export type Look = 'simple' | 'full' | 'own'
 /** The bars, and which model at which effort: one row. What the chat has used is then told in the panel alone, as much of it as before. */
 const SIMPLE: readonly string[] = ['show_context_bar', 'show_usage_5h', 'show_usage_7d', 'usage_scoped', 'show_model', 'show_effort']
 export type Picks = Readonly<Record<string, boolean>>
-export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token }) => look === 'full' || where !== 'chat' || token === undefined).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
+export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token }) => where !== 'place' && (look === 'full' || where !== 'chat' || token === undefined)).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
 export function lookOf(text: string): Look {
   const isLike = (look: 'simple' | 'full'): boolean => Object.entries(picksOf(look)).every(([key, is]) => isSet(text, key) === is)
   return isLike('simple') ? 'simple' : isLike('full') ? 'full' : 'own'
 }
+/** In the status bar under the message box, where only a terminal has one. Above it, unless somebody picked that. */
+export const isUnder = (text: string): boolean => isSet(text, 'bars_under')
 export const themeOf = (text: string): string => {
   const name = valueIn(text, 'colour_theme') ?? ''
   return THEME_NAMES.includes(name) ? name : 'default'

@@ -32,7 +32,7 @@ export function cutTo(text: string, most: number): string {
 }
 
 export const TRACK = 'userMessageBackground'
-const PARTS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
+export const PARTS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
 
 /** `isPlain` is for a terminal without colours, where a background shows nothing. */
 export function barOf(view: View, width: number, pace: string, isPlain: boolean): Run[] {

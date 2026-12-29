@@ -12,7 +12,7 @@ import { joined, renewed } from '../hooks/known'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
 import { aboutOf, begun, busyRow, countsIn, uncounted, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
 import { bonusOf, promoFrom } from '../hooks/promo'
-import { begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
+import { advance, begin, CARD_MS, cardAt, FRAME_MS, keepUp, step } from '../hooks/motion'
 import type { Life, Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
 import { modelLimitFrom } from '../hooks/scoped'
@@ -20,7 +20,9 @@ import { boxesOf } from '../hooks/smooth'
 import { styled, wideOf } from '../hooks/styled'
 import type { Styled } from '../hooks/styled'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES } from '../hooks/theme'
-import { fitting, readAll } from '../hooks/view'
+import { cellsOf, drawnRow, rowsIn, spotsIn, toldBy } from '../hooks/under'
+import type { Spot } from '../hooks/under'
+import { fitting, readAll, viewOf } from '../hooks/view'
 import type { Scene } from '../hooks/view'
 import { toldFrom, warningOf } from '../hooks/warning'
 import { chatIn, sideBySide, sorted, wordsRow } from '../hooks/words'
@@ -2493,7 +2495,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     // What only the panel tells stays as it was.
     expect([conf, lookOf(simple), ...(['show_cost', 'show_duration'] as const).map(key => isSet(simple, key))]).toEqual([conf, 'simple', isSet(conf, 'show_cost'), isSet(conf, 'show_duration')])
     const full = changed(simple, picksOf('full'))
-    expect([conf, lookOf(full), Object.values(ON(full)).every(is => is)]).toEqual([conf, 'full', true])
+    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === (key !== 'bars_under'))]).toEqual([conf, 'full', true])
     const both = changed(changed(simple, {}, 'dracula'), { show_stash: true })
     expect([conf, lookOf(both), themeOf(both), isSet(both, 'show_stash'), both.split('# >>>').length]).toEqual([conf, 'own', 'dracula', true, 2])
     expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true' })
@@ -2939,4 +2941,277 @@ test('the simple look is one row, at once, and leaves nothing for the status bar
   expect([await left(), await wordsAbove(ui)]).toEqual(['', ['◆ Opus|eff:xhigh', '● Claude: major outage']])
   await news.unmount()
   await ui.unmount()
+})
+
+// ---- Under the message box ----
+
+const BLOCKS = /[█░│▏▎▍▌▋▊▉]/g
+/** The rows as they are at rest: every fill where its number is. */
+function atRest(text: string, isPlain = false): Styled[][] {
+  const rows = rowsIn(text)
+  const { bars } = advance({ kept: new Map(), last: T, wasWorking: false }, spotsIn(rows).map(spot => ({ kind: spot.kind, reading: toldBy(spot) })), false, true, T)
+  const view = (spot: Spot) => viewOf(bars.find(one => one.kind === spot.kind)!, spot.width, false, { bars, columns: 0, t: T, isWorking: false, isStill: true, look: DEFAULT_LOOK })
+  return rows.map(row => drawnRow(row, spot => cellsOf(spot, view(spot), DEFAULT_LOOK.theme.pace, isPlain), () => null))
+}
+
+test('under the message box a bar is read from the status bar\'s own text', () => {
+  const spots = spotsIn(rowsIn(`${MODEL}  ${CTX}  ${FIVE}  ${WEEK}\n${PLACE}  ${OPUS}`))
+  expect(spots.map(({ kind, width, used, marker, isOver, isHigh }) => [kind, width, used, marker, isOver, isHigh])).toEqual([
+    // Its own warning, a calm one, one that is too fast, and one model's.
+    ['context', 4, 82, 2, true, true],
+    ['five_hour', 2, 42, null, false, false],
+    ['seven_day', 2, 71, 1, true, false],
+    ['model_week', 2, 81, null, false, false],
+  ])
+  // Past its line without a word about it, and nearly used up.
+  const wide = (used: number): string => `5hr (2h1m) ${'█'.repeat(3)}│${'░'.repeat(6)} ${used}%`
+  expect(spotsIn(rowsIn(`${wide(39)}\n${wide(40)}`.replace('\n5hr', '  wk'))).map(({ isOver, isHigh }) => [isOver, isHigh])).toEqual([[false, false], [true, false]])
+  expect(spotsIn(rowsIn(wide(93)))[0]!.isHigh).toBe(true)
+  // Twice the same one: only the first moves.
+  expect(spotsIn(rowsIn(`${FIVE}  ${FIVE}\n${FIVE}`)).length).toBe(1)
+  // Somebody else's status line, and names that look a bit like a bar.
+  for (const other of ['Opus  ████░░ 40%  $1.20', 'CPU  ██░ 20%', '5h  ██░ 42%  7d  █░░ 20%', '███░ 50%', 'ctx ███░░ 40%  $1.20', 'session 5h ██░ 42% | week █░░ 12%', '█ 40% done  main', 'wk 12%  5hr (2h)', '  indented  text  ', '']) expect([other, spotsIn(rowsIn(other)).length]).toEqual([other, 0])
+})
+
+test('under the message box every word stays the status bar\'s, and only the cells are drawn', () => {
+  for (const text of [ALL_SAID, `${MODEL}  ${CTX}  ${FIVE}  ${WEEK}\n\n${PLACE}  ${OPUS}`, `${FIVE}`, `  ${FIVE}  `, `Opus  ██░ 20%\n${WEEK}`]) {
+    const [was, is] = [text.split('\n').map(line => styled(line)), atRest(text)]
+    expect(is.map(plain).map(row => row.replace(BLOCKS, '#'))).toEqual(was.map(plain).map(row => row.replace(BLOCKS, '#')))
+    // What is no cell of a bar keeps its colour and its link too, letter by letter.
+    const others = (rows: Styled[][]): string => JSON.stringify(rows.map(row => row.flatMap(({ text: letters, color, dim, bold, href }) => [...letters].flatMap(letter => (/[█░│▏▎▍▌▋▊▉]/.test(letter) ? [] : [[letter, color, dim, bold, href]])))))
+    expect(others(is)).toBe(others(was))
+  }
+  expect(plain(atRest(`${MODEL}  ${CTX}  ${FIVE}  ${WEEK}`)[0]!)).toBe('◆ Opus  ▲ ██│▎ 82% of 400k  5hr (2h1m) ▉░ 42%  wk (▲3d2h) █│ 71%~')
+  // The line and the empty cells are the status bar's own, the fill is the theme's.
+  const cells = atRest(`${CTX}`)[0]!.filter(run => /^[█░│▏▎▍▌▋▊▉]+$/.test(run.text))
+  expect(cells.map(({ text, color, dim }) => [text, color !== undefined, dim === true])).toEqual([['█', true, false], ['█', true, false], ['│', true, false], ['▎', true, false]])
+  expect([cells[2]!.color, atRest(`${FIVE}`)[0]!.find(run => run.text === '░')?.dim]).toEqual(['magenta', true])
+  // Without colours there, none here.
+  expect(atRest('5hr (2h1m) ███│░░░░░░ 42%')[0]!.every(({ color }) => color === undefined)).toBe(true)
+})
+
+test('under the message box a bar fills by eighths of a cell and never changes its width', () => {
+  const spot = spotsIn(rowsIn(`5hr (2h1m) ${E}[32m███${E}[35m│${E}[2m░░░░░░${E}[0m 42%`))[0]!
+  const seen = new Set<string>()
+  for (let shown = 0; shown <= 100; shown += 0.7) {
+    const bars = [{ kind: spot.kind, reading: toldBy(spot), shown, beat: 1 }]
+    const drawn = plain(cellsOf(spot, viewOf(bars[0]!, spot.width, false, { bars, columns: 0, t: T + shown * 91, isWorking: true, isStill: false, look: DEFAULT_LOOK }), '#ff00af', false))
+    expect([shown, cellsIn(drawn), drawn[3]]).toEqual([shown, 10, '│'])
+    for (const cell of drawn) seen.add(cell)
+  }
+  expect([...seen].sort().join('')).toBe([...'│█░▏▎▍▌▋▊▉'].sort().join(''))
+})
+
+type Line = Ui & Mounted & { drawn: () => Promise<unknown> }
+const lineWith = ($: Engine, text: string | null, props: Record<string, unknown> = {}, isFullscreen = true): Promise<Line> =>
+  $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen }, props: { isManaged: false, isWorking: false, maxRows: 5, columns: 110, text, ...props } } as never) as never as Promise<Line>
+/** The rows that are drawn there. None where the status bar's own text stands. */
+const rowsUnder = async (ui: unknown): Promise<string[]> => ((await (ui as Ui).findAll({ type: 'Text' })) as unknown as { text: string; props: { wrap?: string } }[]).filter(({ props }) => props.wrap === 'truncate-end').map(one => one.text)
+const SAID_UNDER = `${MODEL}  ${CTX}  ${FIVE}  ${WEEK}\n${PLACE}`
+const RESTS = ['◆ Opus  ▲ ██│▎ 82% of 400k  5hr (2h1m) ▉░ 42%  wk (▲3d2h) █│ 71%~', 'C:\\my\\project on ↱ main']
+/** A terminal with the status bar's settings and files, the band above, and the status bar's text below. `steps` counts the drawings that were asked for. */
+async function under($: Engine, on: On, text: string | null, more: { conf?: string; version?: string; focus?: () => string | undefined; props?: Record<string, unknown>; isFullscreen?: boolean } = {}) {
+  const steps = { n: 0 }
+  const word: { now?: string } = {}
+  const passed: (string | null)[] = []
+  on('ui.render', { component: 'StatusLine' }, (_, e, next) => (passed.push(e.props.text), next(e)))
+  on('session.id', () => ({ value: 'me-1' }) as never)
+  on('state.set', { plugin: 'status-bar-moving-bars', key: 'frame' }, (_, e, next) => ((steps.n += 1), next(e)))
+  on('env.set', (_, e) => {
+    const { name, value } = e as unknown as { name: string; value?: string }
+    if (name === 'STATUSLINE_ABOVE') word.now = value
+    return { value: {} } as never
+  })
+  const at = '/home/me/.claude'
+  const files: Files = { all: new Map([[`${at}/statusline.conf`, more.conf ?? 'bars_under=true\n'], ...(more.version === '' ? [] : [[`${at}/.statusline-version`, '2.31.1\n'] as const])]), said: [] }
+  const session = await warned($, on, { five: 42, files, ...(more.focus && { focus: more.focus }) })
+  const draw = (said = text, props: Record<string, unknown> = {}): Promise<Line> => lineWith($, said, { ...more.props, ...props }, more.isFullscreen)
+  const line = await draw()
+  const tick = async (times = 1): Promise<void> => {
+    for (let i = 0; i < times; i += 1) {
+      await session.clock.advance(120)
+      await session.clock.settle()
+    }
+  }
+  /** How many drawings so many steps of the clock ask for. */
+  const stepsIn = async (times: number): Promise<number> => {
+    const from = steps.n
+    await tick(times)
+    return steps.n - from
+  }
+  return { ...session, files, line, draw, tick, stepsIn, word, passed, now: () => files.all.get(`${at}/statusline.conf`) }
+}
+
+test('under the message box the status bar keeps its place and its words, and its bars fill up and come to rest', async ($, on) => {
+  const { ui, line, tick, stepsIn, word, passed } = await under($, on, SAID_UNDER)
+  // Nothing above, so the status bar has all its room, and what is drawn is drawn here.
+  expect([(await ui.findAll({ type: 'Client' })).length, word.now, passed]).toEqual([0, undefined, []])
+  expect(await rowsUnder(line)).toEqual(['◆ Opus  ▲ ░░│░ 82% of 400k  5hr (2h1m) ░░ 42%  wk (▲3d2h) ░│ 71%~', RESTS[1]!])
+  const seen = new Set<string>()
+  for (let i = 0; i < 25; i += 1) {
+    await tick()
+    seen.add((await rowsUnder(line))[0]!)
+  }
+  expect([seen.size > 4, await rowsUnder(line)]).toEqual([true, RESTS])
+  // A warning breathes on for a moment, and then nothing asks for a drawing any more.
+  await tick(60)
+  expect([await stepsIn(40), await rowsUnder(line)]).toEqual([0, RESTS])
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('under the message box the bars move while Claude works, and stop when nobody draws them', async ($, on) => {
+  // Ten cells, as the status bar has them.
+  const five = `5hr (2h1m) ${E}[32m████${E}[2m░░░░░░${E}[32m${E}[0m ${E}[32m42%${E}[0m`
+  const { ui, line, draw, tick, stepsIn } = await under($, on, `${MODEL}  ${five}`)
+  await tick(40)
+  expect(await stepsIn(20)).toBe(0)
+  await line.unmount()
+  const busy = await draw(undefined, { isWorking: true })
+  const looks = new Set<string>()
+  for (let i = 0; i < 20; i += 1) {
+    await tick()
+    looks.add(JSON.stringify(await busy.drawn()))
+  }
+  // The shine runs along the fill: other colours, the same words.
+  expect([looks.size > 8, await rowsUnder(busy), (await stepsIn(10)) >= 9]).toEqual([true, ['◆ Opus  5hr (2h1m) ████▎░░░░░ 42%'], true])
+  // A dialog covers it, or the status bar is switched off: it stops by itself.
+  await busy.unmount()
+  await tick(30)
+  expect(await stepsIn(20)).toBe(0)
+  const again = await draw(undefined, { isWorking: true })
+  expect((await stepsIn(10)) >= 9).toBe(true)
+  // The number moved on: the fill goes there, and the words are right at once.
+  await again.unmount()
+  const more = await draw(`${MODEL}  ${five.replace('42%', '93%')}`)
+  expect((await rowsUnder(more))[0]).toBe('◆ Opus  5hr (2h1m) ████▎░░░░░ 93%')
+  await tick(40)
+  expect((await rowsUnder(more))[0]).toBe('◆ Opus  5hr (2h1m) █████████▎ 93%')
+  await more.unmount()
+  await ui.unmount()
+})
+
+for (const [why, more, args] of [
+  ['nobody looks at the window', { focus: () => 'blurred' }, undefined],
+  ['somebody asked for still bars', {}, 'still'],
+  ['the layout is the classic one', { isFullscreen: false }, undefined],
+] as const) {
+  test(`under the message box nothing moves where ${why}`, async ($, on) => {
+    const { ui, line, draw, tick, stepsIn } = await under($, on, SAID_UNDER, more)
+    if (args !== undefined) await $.command.run({ command: 'bars', args } as never)
+    await tick()
+    // The fill stands where the number is, at once.
+    expect([await rowsUnder(line), await stepsIn(20)]).toEqual([RESTS, 0])
+    await line.unmount()
+    const busy = await draw(undefined, { isWorking: true })
+    expect([await rowsUnder(busy), await stepsIn(20)]).toEqual([RESTS, 0])
+    await busy.unmount()
+    await ui.unmount()
+  })
+}
+
+for (const [why, text, more, props] of [
+  ['there is no status bar yet', null, {}, {}],
+  ['the status line is somebody else\'s', 'Opus  ████░░ 40%  $1.20\nmain', {}, {}],
+  ['it has more rows than fit', SAID_UNDER, {}, { maxRows: 1 }],
+  ['the status bar has no bar switched on', `${MODEL}\n${PLACE}`, {}, {}],
+] as const) {
+  test(`under the message box the status bar's own text stands where ${why}`, async ($, on) => {
+    const { ui, line, stepsIn, passed, word } = await under($, on, text, { ...more, props })
+    expect([await rowsUnder(line), passed, await stepsIn(20), word.now, (await ui.findAll({ type: 'Client' })).length]).toEqual([[], [text], 0, undefined, 0])
+    await line.unmount()
+    await ui.unmount()
+  })
+}
+
+test('under the message box /bars off gives the status bar back as it is, and /bars on moves it again', async ($, on) => {
+  const { ui, line, tick, stepsIn, passed } = await under($, on, SAID_UNDER, { props: { isWorking: true } })
+  await tick(5)
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  await tick()
+  expect([await rowsUnder(line), passed.at(-1), await stepsIn(20)]).toEqual([[], SAID_UNDER, 0])
+  await $.command.run({ command: 'bars', args: 'on' } as never)
+  await tick()
+  expect([(await rowsUnder(line)).length, (await stepsIn(10)) >= 9]).toEqual([2, true])
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('without the status bar installed there is nothing under the message box to move, so the bars stay above', async ($, on) => {
+  const { ui, line, passed } = await under($, on, SAID_UNDER, { version: '' })
+  expect([(await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line), passed.length > 0]).toEqual([true, [], true])
+  const said = (await $.command.run({ command: 'bars', args: 'under' } as never)) as { text?: string }
+  expect(/not installed/.test(said.text ?? '')).toBe(true)
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('/bars under and /bars above move the bars, in the status bar\'s settings', async ($, on) => {
+  const { ui, line, tick, now, files, word, clock } = await under($, on, `${MODEL}  ${FIVE}  ${WEEK}`, { conf: '# mine\nshow_cost=false\n' })
+  await tick(3)
+  expect([(await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line), word.now]).toEqual([true, [], 'me-1 usage_5h usage_7d usage_promo'])
+  const down = (await $.command.run({ command: 'bars', args: 'under' } as never)) as { text?: string }
+  await clock.settle()
+  await tick(3)
+  expect([/under the message box/.test(down.text ?? ''), blockIn(now()!), now()!.startsWith('# mine\nshow_cost=false\n'), files.all.get('/home/me/.claude/statusline.conf.before-settings')]).toEqual([true, 'bars_under=true\n', true, '# mine\nshow_cost=false\n'])
+  expect([(await ui.findAll({ type: 'Client' })).length, (await rowsUnder(line)).length, word.now]).toEqual([0, 1, undefined])
+  const up = (await $.command.run({ command: 'bars', args: 'above' } as never)) as { text?: string }
+  await clock.settle()
+  await tick(3)
+  expect([/above the message box/.test(up.text ?? ''), now(), (await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line)]).toEqual([true, '# mine\nshow_cost=false\n', true, []])
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('the demo plays under the message box too, with its own numbers in the status bar\'s bars', async ($, on) => {
+  const { ui, line, tick, stepsIn, clock } = await under($, on, SAID_UNDER)
+  await tick(80)
+  await $.command.run({ command: 'bars', args: 'demo' } as never)
+  await tick(30)
+  const [first] = await rowsUnder(line)
+  // 84k of 200k, 34% and 32%: the words around them are still the status bar's.
+  expect([/ 42% of 400k {2}5hr \(2h1m\) \S\S 34% {2}wk \(▲3d2h\) \S\S 32%~$/.test(first!), (await stepsIn(5)) >= 4]).toEqual([true, true])
+  await clock.advance(DEMO_MS)
+  await clock.settle()
+  await tick(80)
+  expect([await rowsUnder(line), await stepsIn(20)]).toEqual([RESTS, 0])
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('a mod that is switched off stops moving the bars under the message box', async ($, on) => {
+  on('session.end', () => ({ sessionId: 'me-1' }) as never)
+  const { ui, line, stepsIn } = await under($, on, SAID_UNDER, { props: { isWorking: true } })
+  expect((await stepsIn(10)) >= 9).toBe(true)
+  await $.session.end({ reason: 'unload', sessionId: 'me-1' } as never)
+  expect(await stepsIn(10)).toBe(0)
+  await line.unmount()
+  await ui.unmount()
+})
+
+test('the settings tab says where the bars are, and a look leaves them there', async ($, on) => {
+  const { ui, clock, words, now } = await tabbed($, on, '')
+  const row = (await $.ui.mount(band('terminal'))) as never as Ui & Mounted
+  const where = async (): Promise<unknown> => ((await ui.find({ key: 'where' })) as unknown as { props: { value: string } } | null)?.props.value
+  expect([await where(), /Tool counts.*Also next to the folder/.test(await words()), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['above', true, true])
+  await ui.select({ key: 'where', value: 'under' })
+  await clock.settle()
+  // The two switches for the words above have nothing to switch then.
+  expect([await where(), blockIn(now()!), /Tool counts|Also next to the folder/.test(await words()), /No cards or clicks.*The words around them/.test(await wordsIn(ui)), (await row.findAll({ type: 'Client' })).length]).toEqual(['under', 'bars_under=true\n', false, true, 0])
+  for (const look of ['simple', 'full'] as const) {
+    await ui.select({ key: 'look', value: look })
+    await clock.settle()
+    expect([lookOf(now()!), isSet(now()!, 'bars_under')]).toEqual([look, true])
+  }
+  await ui.select({ key: 'where', value: 'above' })
+  await clock.settle()
+  expect([await where(), isSet(now()!, 'bars_under'), lookOf(now()!), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['above', false, 'full', true])
+  await row.unmount()
+  await ui.unmount()
+  // Only a terminal has a status bar under the message box.
+  for (const surface of ['desktop', 'vscode']) {
+    const other = (await $.ui.mount(pane(surface))) as never as Panel
+    expect([surface, await other.find({ key: 'where' })]).toEqual([surface, undefined])
+    await other.unmount()
+  }
 })

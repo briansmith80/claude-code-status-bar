@@ -6,6 +6,7 @@ import { rowOf } from './cells'
 import type { Run } from './cells'
 import { demoAt } from './demo'
 import { readingOf } from './reading'
+import type { Reading } from './reading'
 import { boxesOf, MOST } from './smooth'
 import type { Smooth } from './smooth'
 import type { Look } from './theme'
@@ -42,8 +43,10 @@ const FADES_MS = 800
 
 /** One bar as it was last drawn. */
 type Kept = { shown: number; alarm: string; warnsUntil: number }
+/** What moves on from one drawing to the next. */
+export type Pace = { kept: Map<string, Kept>; last: number; wasWorking: boolean }
 /** `pointer` is where the pointer rests, and since when. */
-export type Life = { props: Props; kept: Map<string, Kept>; last: number; wasWorking: boolean; pointer: { x: number; at: number } | null }
+export type Life = Pace & { props: Props; pointer: { x: number; at: number } | null }
 export const begin = (props: Props, now: number): Life => ({ props, kept: new Map(), last: now, wasWorking: false, pointer: null })
 
 /** What there is to show now, made up or real. A limit whose window is over is not. */
@@ -70,20 +73,19 @@ export function cardAt(life: Life, columns: number, now: number): Card | null {
   return on && { ...wordsOf(on.bar, now, life.props.promo), left: on.left, columns }
 }
 
-/** Moves everything on to now. Says what there is to draw, and whether anything still moves. */
-export function step(life: Life, columns: number, isStill: boolean, now: number): { drawn: Drawn; isMoving: boolean } {
-  const { props, kept } = life
-  const { gauges, isWorking, isDemo } = known(props, now)
+/** What a bar has to say, whoever worked it out. */
+export type Told = { kind: Gauge['kind']; reading: Reading }
+/** Moves every fill and every warning on to now. Says where they are, and whether anything still moves. */
+export function advance(life: Pace, told: readonly Told[], isWorking: boolean, isStill: boolean, now: number): { bars: Bar[]; isMoving: boolean } {
+  const { kept } = life
   const by = isStill ? 1 : 1 - Math.exp(-Math.max(0, Math.min(250, now - life.last)) / EASE_MS)
   life.last = now
   const isDone = life.wasWorking && !isWorking
   life.wasWorking = isWorking
-  let isMoving = isDemo || isWorking
+  let isMoving = isWorking
 
-  for (const kind of kept.keys()) if (!gauges.some(one => one.kind === kind)) kept.delete(kind)
-  const bars = gauges.map((gauge): Bar => {
-    const { kind } = gauge
-    const reading = readingOf(gauge, now)
+  for (const kind of kept.keys()) if (!told.some(one => one.kind === kind)) kept.delete(kind)
+  const bars = told.map(({ kind, reading }): Bar => {
     const used = reading.used ?? 0
     const one = kept.get(kind) ?? { shown: 0, alarm: '', warnsUntil: 0 }
     const alarm = reading.isOver || reading.isHigh ? `${reading.isHigh} ${reading.percent}` : ''
@@ -97,7 +99,15 @@ export function step(life: Life, columns: number, isStill: boolean, now: number)
     if (one.shown !== used || left > 0) isMoving = true
     return { kind, reading, shown: one.shown, beat: alarm === '' ? 0 : isWorking ? 1 : Math.max(0, Math.min(1, left / FADES_MS)) }
   })
+  return { bars, isMoving }
+}
+
+/** Moves everything on to now. Says what there is to draw, and whether anything still moves. */
+export function step(life: Life, columns: number, isStill: boolean, now: number): { drawn: Drawn; isMoving: boolean } {
+  const { props } = life
+  const { gauges, isWorking, isDemo } = known(props, now)
+  const { bars, isMoving } = advance(life, gauges.map(gauge => ({ kind: gauge.kind, reading: readingOf(gauge, now) })), isWorking, isStill, now)
   const scene = { bars, columns, t: now, isWorking, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
 
-  return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: isMoving && !isStill }
+  return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: (isMoving || isDemo) && !isStill }
 }
