@@ -5,7 +5,7 @@ import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Li
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
-import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isUnder, SETTINGS, withBlock } from './conf'
+import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
@@ -56,6 +56,8 @@ const saved = atom({ plugin: 'status-bar-moving-bars', key: 'saved' } as const, 
 
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
 const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-3' })
+/** How many of the status bar's words stand beside the bars while the others are drawn under the message box, in the status bar's own row. Null where they all stand above. */
+const lower = atom({ plugin: 'status-bar-moving-bars', key: 'lower' } as const, null, { shape: 'lower-1' })
 /** What the status bar wrote beside its bars, to stand beside these. */
 const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
@@ -372,6 +374,9 @@ let inCard: Promo | null = null
 /** Which of the status bar's own words stand above, and how many columns those left of the bars take. */
 let raisedAbove: Above[] = []
 let leadWide = 0
+/** What `lower` was last asked to be, and whether the status bar's place has a row for it. */
+let loweredAs: string | undefined
+let hasRowBelow = true
 /** Whether this mod hears the tools itself. */
 let hasHeard = false
 /** The words to stand above, and as they were written down last, or undefined when that is unsure. */
@@ -606,7 +611,7 @@ const rowOf = ({ Text, Link }: Pick<ElementTable, 'Text' | 'Link'>, runs: readon
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, panel, settings or demo', immediate: true }).catch(() => undefined)
+    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, split, panel, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
     // After a reload nobody would take the old one away.
@@ -745,17 +750,17 @@ export const register: Register = on => {
       const became = await togglePanel($, word === 'settings' ? word : 'usage')
       return { text: became === 'open' ? `Panel opened. /bars ${word} closes it.` : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
-    if (word === 'under' || word === 'above') {
+    if (word === 'under' || word === 'above' || word === 'split') {
       if (!(await dressNow($, await $.clock.now())).hasBar) return { text: 'Under the message box the bars are the status bar\'s own, and that is not installed here.', isTextDisplayOnly: true }
-      save($, is => changed(is, { bars_under: word === 'under' }), 'Saved.')
+      save($, is => changed(is, word === 'under' ? { bars_under: true } : { bars_under: false, words_under: word === 'split' }), 'Saved.')
       await saving
       const done = await read($, saved)
       if (done?.isAlarm) return { text: done.text, isTextDisplayOnly: true }
-      return { text: word === 'under' ? 'The bars now move in the legacy status bar, under the message box. /bars above brings the new mod back.' : 'The new mod is above the message box again.', isTextDisplayOnly: true }
+      return { text: word === 'under' ? 'The bars now move in the legacy status bar, under the message box. /bars above brings the new mod back.' : word === 'split' ? 'The bars are above the message box, the folder and the numbers under it. /bars above puts them all above.' : 'The new mod is above the message box again.', isTextDisplayOnly: true }
     }
     if (word !== 'demo') {
       const now = await modeNow($)
-      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, panel, settings or demo.'}`, isTextDisplayOnly: true }
+      return { text: `Moving bars: ${now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, split, panel, settings or demo.'}`, isTextDisplayOnly: true }
     }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
@@ -811,12 +816,14 @@ export const register: Register = on => {
     const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
-    const hasWords = words !== null && rows >= 2
+    // Claude Code keeps the status bar's row under the message box, empty or not: so the folder and the numbers can stand there, and the bars need a row less.
+    const isLowered = e.surface === 'terminal' && isSplit(conf) && hasRowBelow
+    const hasWords = words !== null && (isLowered || rows >= 2)
     const hasActivity = isSet(conf, 'show_activity')
     const isLive = doing !== null && hasActivity
     const hasCounts = isSet(conf, 'show_tool_counts')
     const written = words === null || !hasActivity ? '' : isLive || hasCounts ? words.busy : uncounted(words.busy)
-    const hasBusy = (isLive || written !== '') && rows >= (hasWords ? 3 : 2)
+    const hasBusy = (isLive || written !== '') && rows >= (hasWords && !isLowered ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
       raisedAbove = [...(hasWords ? (['words'] as const) : []), ...(hasBusy || (written === '' && words !== null && words.busy !== '') ? (['busy'] as const) : [])]
@@ -864,7 +871,14 @@ export const register: Register = on => {
     const { lead, left, right } = hasWords ? sorted(withoutBars(words.words, [...known, ...hidden, ...(isTold ? (['promo'] as const) : [])], promo?.label), goneIn(conf), isSet(conf, 'show_chat_above')) : { lead: [], left: [], right: [] }
     const beside = leadFor(lead, told, wide)
     const taken = beside.length === 0 ? 0 : wideOf(sideBySide(beside)) + GAP
-    if (e.surface === 'terminal') leadWide = taken
+    if (e.surface === 'terminal') {
+      leadWide = taken
+      const lowering = hasWords && isLowered ? { lead: beside.length, wide } : null
+      if (JSON.stringify(lowering) !== loweredAs) {
+        loweredAs = JSON.stringify(lowering)
+        soon($, () => update($, lower, () => lowering), () => (loweredAs = undefined))
+      }
+    }
     const under = wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, wide)
     const columns = wide - taken
     const drawn = (runs: readonly Styled[]): RenderElement => rowOf({ Text, Link }, runs, isPlain)
@@ -885,7 +899,7 @@ export const register: Register = on => {
             props={{ gauges, promo, demoFrom: from, isWorking: e.props.isWorking, columns, look, isSmooth: e.surface === 'desktop', isPlain, isStill }}
           />
         </Box>
-        {under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
+        {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
             <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: wide, look, hasCounts, isPlain, isStill }} />
@@ -901,7 +915,7 @@ export const register: Register = on => {
     const now = await $.clock.now()
     const { promo, conf, look, isPlain, hasBar } = await dressNow($, now)
     // Drawn again at each step, and when a setting, the mode or the demo changed. Asked first: what is written further down must not wait behind a drawing.
-    const [picked, from] = await Promise.all([modeNow($), read($, demoFrom), read($, saved), read($, frame)])
+    const [picked, from, lowered] = await Promise.all([modeNow($), read($, demoFrom), read($, lower), read($, saved), read($, frame)])
     const isBelow = hasBar && isUnder(conf) && e.props.text !== null && (picked !== 'off' || now - from < DEMO_MS)
     if (isBelow && pace === undefined) isAway = (await $.state.get(focus).catch(() => undefined))?.value === 'blurred'
     // Where the card's is over or another one by now, only the status bar tells it.
@@ -935,6 +949,28 @@ export const register: Register = on => {
         )
       }
     } else leaveUnder($)
+    // Whoever draws above the message box has to know whether there is a row here.
+    if (e.props.maxRows >= 1 !== hasRowBelow) {
+      hasRowBelow = e.props.maxRows >= 1
+      soon($, () => update($, minute, n => n + 1), () => undefined)
+    }
+    if (lowered !== null && said !== null && kinds.includes('words') && e.props.maxRows >= 1) {
+      // The same words as above the box, less the ones that stand beside the bars there.
+      const { lead, left, right } = sorted(withoutBars(said.words, [...kinds, ...hiddenIn(conf)], promo?.label), goneIn(conf), isSet(conf, 'show_chat_above'))
+      // Its row starts further in than the bars, and ends where they end.
+      const inset = Math.max(0, Math.floor(((e.viewport?.columns ?? e.props.columns) - e.props.columns) / 2))
+      const row = wordsRow(lowered.lead === 0 ? [...lead, ...left] : [...left, ...lead.slice(lowered.lead)], right, Math.max(1, Math.min(e.props.columns, lowered.wide - inset)))
+      const rest = kinds.includes('busy') || e.props.maxRows < 2 ? '' : said.busy
+      if (row.length > 0) {
+        const { Box, Link, Text } = $.ui.resolve(e)
+        return (
+          <Box flexDirection="column" width="100%">
+            <Box height={1}>{rowOf({ Text, Link }, row, isPlain)}</Box>
+            {rest !== '' && <Box height={1}>{rowOf({ Text, Link }, styled(rest), isPlain)}</Box>}
+          </Box>
+        )
+      }
+    }
     const text = leftBelow(all, kinds, isTheSame ? promo?.label : undefined)
     if (e.props.text === null || text === e.props.text) return next(e)
     if (text !== '' && text.split('\n').length > e.props.maxRows) {

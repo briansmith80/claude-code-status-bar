@@ -4,7 +4,7 @@
 import type { ElementTable, RenderElement } from 'claude-code'
 
 import type { Gauge, Saved } from '../types'
-import { isOn, isUnder, lookOf, picksOf, SETTINGS, themeOf } from './conf'
+import { isOn, isSplit, isUnder, lookOf, picksOf, SETTINGS, themeOf } from './conf'
 import type { Picks, Setting } from './conf'
 import { THEME_NAMES } from './theme'
 
@@ -85,9 +85,9 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
           <Select
             key="where"
             label="Where"
-            value={isBelow ? 'under' : 'above'}
-            options={[{ value: 'above', label: 'Above the box (new mod)' }, { value: 'under', label: 'Under the box (legacy bar)' }]}
-            onSelect={value => turns.pick({ bars_under: value === 'under' })}
+            value={isBelow ? 'under' : isSplit(conf) ? 'split' : 'above'}
+            options={[{ value: 'above', label: 'Above the box (new mod)' }, { value: 'split', label: 'Bars above, folder under' }, { value: 'under', label: 'Under the box (legacy bar)' }]}
+            onSelect={value => turns.pick(value === 'under' ? { bars_under: true } : { bars_under: false, words_under: value === 'split' })}
           />
         )}
         {isBelow && <Text dimColor>No cards or clicks under the box. /bars panel opens this.</Text>}

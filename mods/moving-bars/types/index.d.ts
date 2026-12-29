@@ -12,6 +12,8 @@ export type Gauge = Context | Limit | ModelLimit
 export type Promo = { label: string; from: number; to: number }
 /** What can stand above the message box in place of the status bar. The promotion does so in the card of a limit, all the other `words` beside and under the bars, and what Claude is doing (`busy`) under those. */
 export type Above = Gauge['kind'] | 'promo' | 'words' | 'busy'
+/** The status bar's other words stand under the message box, in its own row: so many of them (`lead`) are beside the bars, which are `wide` columns with them. */
+export type Lower = { lead: number; wide: number }
 /** The status bar's own text, styles and all. `busy` is its line of what Claude is doing. */
 export type Raised = { words: string; busy: string }
 /** What a step is for: to look at something, to change a file, to run something, or anything else. */
@@ -40,6 +42,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
+    'status-bar-moving-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
   }
 }

@@ -2156,6 +2156,40 @@ test('all the words stand above where there is room, and are in one place only',
   await line.unmount()
 })
 
+test('split, the folder and the numbers stand under the message box, in one place only, and the bars need a row less', async ($, on) => {
+  const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\n' })
+  await left()
+  const [lead, place, used, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '82h25m|$98.74', '⠸ Bash git log 3s|│|[Bash 2]']
+  // The status bar's own text is not drawn, as all of it stands somewhere: the words it would have are, in its row.
+  expect([word.now, await wordsAbove(ui), await wordsAbove(line)]).toEqual(['me-1 usage_5h usage_7d usage_promo', [lead, doing], [`${place}|${used}`]])
+  // That row ends where the bars end.
+  expect((await rowsUnder(line))[0]!.length).toBe(100)
+  await ui.unmount()
+  for (const [props, up, down] of [
+    // Less room beside the bars: the word that has none goes down too.
+    [{ bodyColumns: 68 }, ['◆ Opus', doing], ['project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|82h25m|$98.74']],
+    [{ maxRows: 2 }, [lead, doing], [`${place}|${used}`]],
+    // No row above for what Claude is doing: the status bar's own line of it follows here.
+    [{ maxRows: 1 }, [lead], [`${place}|${used}`, doing]],
+    // Put away with the [-], the bars are out of sight and this row stays.
+    [{ isCollapsed: true }, [lead, doing], [`${place}|${used}`]],
+  ] as const) {
+    const other = await $.ui.mount(band('terminal', props))
+    await left()
+    expect([props, await wordsAbove(other), await wordsAbove(line)]).toEqual([props, [...up], [...down]])
+    await other.unmount()
+  }
+  await line.unmount()
+})
+
+test('split, the words stay above where the status bar has no row under the message box', async ($, on) => {
+  const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\nshow_chat_above=false\n', maxRows: 0 })
+  await left()
+  expect([await wordsAbove(ui), await wordsAbove(line)]).toEqual([['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s|│|[Bash 2]'], []])
+  await ui.unmount()
+  await line.unmount()
+})
+
 test('the promotion is told in the words row, unless a card tells it', async ($, on) => {
   on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
   const text = `${MODEL}  ${FIVE}  ${WEEK}  2x usage (6d12h)\n${PLACE}`
@@ -2605,7 +2639,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     // What only the panel tells stays as it was.
     expect([conf, lookOf(simple), ...(['show_cost', 'show_duration'] as const).map(key => isSet(simple, key))]).toEqual([conf, 'simple', isSet(conf, 'show_cost'), isSet(conf, 'show_duration')])
     const full = changed(simple, picksOf('full'))
-    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === (key !== 'bars_under'))]).toEqual([conf, 'full', true])
+    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === (key !== 'bars_under' && key !== 'words_under'))]).toEqual([conf, 'full', true])
     const both = changed(changed(simple, {}, 'dracula'), { show_stash: true })
     expect([conf, lookOf(both), themeOf(both), isSet(both, 'show_stash'), both.split('# >>>').length]).toEqual([conf, 'own', 'dracula', true, 2])
     expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true' })
@@ -3269,6 +3303,15 @@ test('/bars under and /bars above move the bars, in the status bar\'s settings',
   await clock.settle()
   await tick(3)
   expect([/above the message box/.test(up.text ?? ''), now(), (await ui.findAll({ type: 'Client' })).length > 0, await rowsUnder(line)]).toEqual([true, '# mine\nshow_cost=false\n', true, []])
+  // And one of each: the bars above, the status bar's other words in its own row.
+  const both = (await $.command.run({ command: 'bars', args: 'split' } as never)) as { text?: string }
+  await clock.settle()
+  await tick(3)
+  expect([/the folder and the numbers under it/.test(both.text ?? ''), blockIn(now()!), (await ui.findAll({ type: 'Client' })).length > 0]).toEqual([true, 'words_under=true\n', true])
+  await $.command.run({ command: 'bars', args: 'above' } as never)
+  await clock.settle()
+  await tick(3)
+  expect([now(), await rowsUnder(line)]).toEqual(['# mine\nshow_cost=false\n', []])
   await line.unmount()
   await ui.unmount()
 })
@@ -3313,9 +3356,15 @@ test('the settings tab says where the bars are, and a look leaves them there', a
     await clock.settle()
     expect([lookOf(now()!), isSet(now()!, 'bars_under')]).toEqual([look, true])
   }
+  await ui.select({ key: 'where', value: 'split' })
+  await clock.settle()
+  expect([await where(), isSet(now()!, 'bars_under'), isSet(now()!, 'words_under'), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['split', false, true, true])
+  await ui.select({ key: 'where', value: 'under' })
+  await clock.settle()
+  expect([await where(), isSet(now()!, 'bars_under')]).toEqual(['under', true])
   await ui.select({ key: 'where', value: 'above' })
   await clock.settle()
-  expect([await where(), isSet(now()!, 'bars_under'), lookOf(now()!), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['above', false, 'full', true])
+  expect([await where(), isSet(now()!, 'bars_under'), isSet(now()!, 'words_under'), lookOf(now()!), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['above', false, false, 'full', true])
   await row.unmount()
   await ui.unmount()
   // Only a terminal has a status bar under the message box.

@@ -37,6 +37,7 @@ export const SETTINGS: readonly Setting[] = [
   one('chat', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate', like: likeOf('rate') }),
   one('chat', 'show_chat_above', 'Also next to the folder', true),
   one('place', 'bars_under', 'Under the message box', false),
+  one('place', 'words_under', 'Folder and numbers under the message box', false),
 ]
 
 // ---- What it says ----
@@ -108,6 +109,8 @@ export function lookOf(text: string): Look {
 }
 /** In the status bar under the message box, where only a terminal has one. Above it, unless somebody picked that. */
 export const isUnder = (text: string): boolean => isSet(text, 'bars_under')
+/** The bars above the message box, and the folder and the numbers under it, in the status bar's own row. */
+export const isSplit = (text: string): boolean => isSet(text, 'words_under')
 export const themeOf = (text: string): string => {
   const name = valueIn(text, 'colour_theme') ?? ''
   return THEME_NAMES.includes(name) ? name : 'default'

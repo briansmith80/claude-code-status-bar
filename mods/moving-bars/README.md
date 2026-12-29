@@ -41,7 +41,7 @@ The room they leave goes to the other parts of the status bar, such as the cost.
 
 ## Above or under the message box
 
-The bars can be in one of two places. Pick it with `/bars above` and `/bars under`, or with **Where** in the settings tab.
+The bars can be above or under the message box. Pick it with `/bars above` and `/bars under`, or with **Where** in the settings tab. There is a third way, `/bars split`: the bars stay above, and the folder, the branch and the chat's numbers stand under the box, in the status bar's row. Claude Code keeps that row in the fullscreen layout even when it is empty, so split uses it and the bars take one row less.
 
 | | Above the box (new mod) | Under the box (legacy bar) |
 |---|---|---|
@@ -76,6 +76,7 @@ The first three fit in a terminal of 80 columns, a fourth from about 105. In les
 | `/bars off` | Hides them and stops the message: here, in your other open chats within a minute, and in your next sessions |
 | `/bars under` | Legacy place: the bars move inside the status bar, under the message box. Nothing is drawn above it, and there are no cards or clicks. Needs the status bar |
 | `/bars above` | New mod: the bars go back above the message box |
+| `/bars split` | The bars above the message box, the folder and the numbers under it |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
 | `/bars settings` | Opens the panel on its `Settings` tab |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app |
@@ -93,7 +94,7 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.
-- Three settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, `show_chat_above`, for the numbers next to the folder, and `bars_under`, for the place under the message box. The status bar itself takes no notice of them.
+- Four settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
 - You only get a switch for the limits that your account has, once Claude has answered for the first time.
 - Without the status bar, in the desktop app and in VS Code you only see the switches that change something there.
@@ -119,7 +120,7 @@ Nothing is sent anywhere, and it never reads your login.
 
 - **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. From the status bar's folder it reads `statusline.conf` and three small files the status bar writes there: its version, the extra usage note and the limits it asked for.
 - **It hears each tool call** to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It keeps them for this chat only and writes them nowhere. Of a shell command it shows 30 letters at most, and what looks like a password or a token in it is shown as `***`. That catches the usual ways to write one, not every way.
-- **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under` or `/bars above`. Your own lines are never touched.
+- **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under`, `/bars above` or `/bars split`. Your own lines are never touched.
 - **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. That is one word passed along inside Claude Code, and it is gone when the chat ends.
 - **It can compact the chat**, only when you press the button in the panel and say yes.
 
