@@ -217,7 +217,7 @@ seed_promo() {
     got="$(sed -n "s/^${key}=\([a-z]*\).*/\1/p" "$STATUSLINE_SCRIPT" | head -1)"
     [ "$got" = "$usual" ] || { echo "$key: bash [$got] mod [$usual]"; return 1; }
     [ -z "$token" ] || [ "$token" = "activity" ] || grep -q "add_seg .* \"${token}\"" "$STATUSLINE_SCRIPT" || { echo "$key: no part is called $token"; return 1; }
-  done < <(sed -n "s/^  one('[a-z]*', '\([a-z_0-9]*\)', ['\"].*['\"], \(true\|false\).*/\1 \2 &/p" "$MOD/hooks/conf.ts" | sed "s/^\([^ ]* [^ ]*\) .*token: '\([a-z_]*\)'.*/\1 \2/; t; s/^\([^ ]* [^ ]*\) .*/\1/")
+  done < <(sed -n "s/^  one('[a-z]*', '\([a-z_0-9]*\)', ['\"].*['\"], \([tf][a-z]*\).*/\1 \2 &/p" "$MOD/hooks/conf.ts" | sed -e "s/^\([^ ]* [^ ]*\) .*token: '\([a-z_]*\)'.*/\1 \2/" -e t -e "s/^\([^ ]* [^ ]*\) .*/\1/")
   [ "$n" -ge 21 ]
 }
 
