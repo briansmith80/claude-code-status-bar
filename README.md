@@ -37,12 +37,12 @@ Claude Code warns you about your rate limit and your full context window only on
 - **Usage promotions**: when Claude runs one, such as 2x usage, a badge shows it with the time left, then goes away by itself.
 - **New: [moving bars](#moving-bars)**, an optional add-on. Your context and limits as bars that fill while Claude works, above the message box. It also works in the desktop app's Code tab.
 
-Pure bash (3.2 and up, so stock macOS works), no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash). Every network call runs in the background, so the bar itself never blocks. Backed by 370+ automated tests on all three platforms (plus ShellCheck) in CI.
+Pure bash (3.2 and up, so stock macOS works), no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash). Every network call runs in the background, so the bar itself never blocks. Backed by 390+ automated tests on all three platforms (plus ShellCheck) in CI.
 
 | | Where it shows |
 |---|---|
 | Status bar | Any terminal, also the one inside VS Code |
-| [Moving bars](#moving-bars) add-on | Terminal: moving in the fullscreen layout, still in the classic layout (which you get inside tmux). Desktop app, Code tab: moving. VS Code panel: still bars. |
+| [Moving bars](#moving-bars) add-on | Terminal: moving in the fullscreen layout, still in the classic layout (for example inside tmux). Desktop app, Code tab: moving. VS Code panel: still bars. |
 | Neither | The desktop app's Chat and Cowork tabs, claude.ai. Phone apps show no bars. |
 
 ## Install
@@ -104,27 +104,28 @@ Install it in Claude Code 2.1.358 or newer:
 
 From a shell: `claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
-Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars still` stops the motion and `/bars off` hides the bars.
+Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars still` stops the motion, `/bars off` hides the bars and `/bars on` shows them again.
 
-In a terminal the bars move in Claude Code's fullscreen layout. In the classic layout, which you get inside tmux, the same bars hold still. They also move in the desktop app's Code tab, and show as still bars in the VS Code panel.
+In a terminal the bars move in Claude Code's fullscreen layout. In the classic layout (the usual one inside tmux, or after `/tui classic`) the same bars hold still, and `/tui fullscreen` switches to the layout where they move. They also move in the desktop app's Code tab, and show as still bars in the VS Code panel.
 
 With the status bar you also get the model, the folder, the branch and the chat's numbers around the bars, as in the picture, and a choice of three places, listed under [Already use the status bar?](#already-use-the-status-bar). The bars use your `colour_theme`. Everything else is in [its own notes](mods/moving-bars/README.md).
 
 ### Already use the status bar?
 
-Updating the status bar adds one thing: `✦ new: moving bars` at the end of the bar for a week. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. They show your context and limits as bars that fill while Claude works, above the message box: see the picture above.
+Updating the status bar adds one thing: `✦ new: moving bars` at the end of the bar for a week, where the bar has room for it. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. They show your context and limits as bars that fill while Claude works, above the message box: see the picture above.
 
-1. Check your Claude Code with `claude --version`. It has to be 2.1.358 or newer.
-2. In Claude Code, type:
+1. Update the status bar first: `bash ~/.claude/statusline-command.sh --update`.
+2. In a shell, check your Claude Code with `claude --version`. It has to be 2.1.358 or newer. If it is older, update Claude Code first.
+3. In Claude Code, type:
 
    ```
    /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
    ```
 
    If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again.
-3. If it asks `Add marketplace?`, answer `y`. It then shows the add-on and asks where to install it: the first choice, for all your projects, is the usual one. On that screen Claude Code warns that an add-on with code of its own may approve or rewrite what Claude's tools do, as it can't look inside. This one approves and rewrites nothing, and sends nothing: see [what it reads and changes](mods/moving-bars/README.md#what-it-reads-and-changes).
-4. When it says the plugin is active, type `/bars demo`. If nothing shows, start Claude Code again.
-5. Pick where it goes:
+4. If it asks `Add marketplace?`, answer `y`. It then shows the add-on and asks where to install it: the first choice, for all your projects, is the usual one. On that screen Claude Code warns that an add-on with code of its own may approve or rewrite what Claude's tools do, as it can't look inside. This one approves and rewrites nothing, and sends nothing: see [what it reads and changes](mods/moving-bars/README.md#what-it-reads-and-changes).
+5. When it says the plugin is active, type `/bars demo`: the bars play made-up numbers for about 20 seconds. If nothing shows, start Claude Code again.
+6. Pick where it goes:
 
 | Type | What you get |
 |---|---|
@@ -217,7 +218,7 @@ bash ~/.claude/statusline-command.sh --update
 
 It swaps the new files in only once every download has succeeded, and never overwrites `statusline.conf` or your `settings.json` entries. `--check-update` shows current against latest, and re-running the [installer](#install) updates too. Set `auto_update=true` in `statusline.conf` to have new versions installed in the background (off by default). More in [docs/install.md](docs/install.md#updating).
 
-The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars`, and start Claude Code again.
+The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars` (or `status-bar-agent-rows`), and start Claude Code again.
 
 ## Uninstall
 
@@ -242,7 +243,7 @@ There are a lot of Claude Code status lines now, and the big ones are good. This
 | Marks the auto-compact point and warns before it | ✅ | – | ⚠️ as a percentage | ⚠️ as a percentage |
 | Warning when Claude itself has problems | ✅ opt-in | – | ✅ | – |
 | Live tools, subagents and todos | ✅ | ✅ | – | – |
-| Automated tests on macOS, Linux and Windows | ✅ 370+ | ✅ | ⚠️ Linux | ⚠️ Linux |
+| Automated tests on macOS, Linux and Windows | ✅ 390+ | ✅ | ⚠️ Linux | ⚠️ Linux |
 
 <sub>From each project's public docs and test setup on 26 December 2026. "–" means we didn't find it there. They change quickly, so check their repos, and tell us if a cell is wrong.</sub>
 
@@ -255,7 +256,7 @@ There are a lot of Claude Code status lines now, and the big ones are good. This
 - **Usage segments are missing.** On Claude Code 2.1+ they should appear automatically. If not, clear the caches: `rm -f ~/.claude/.statusline-usage-cache ~/.claude/.statusline-usage-backoff`.
 - **The activity line never appears.** It needs Node.js on `PATH`, `~/.claude/statusline-helper.js`, and a Claude Code version that sends `transcript_path` (`--dump-stdin` reports this as YES/NO).
 - **The dirty count is missing in one project.** That repo's own git config names a filter or an include, so the bar doesn't read its files. Why, and how to get the count back: [SECURITY.md](SECURITY.md#security-in-detail).
-- **The moving bars don't move.** In the terminal's classic layout, which you get inside tmux, they hold still, though `/bars demo` moves. They also hold still when your computer asks for less motion, and in the VS Code panel.
+- **The moving bars don't move.** In the terminal's classic layout (the usual one inside tmux, or after `/tui classic`) they hold still, though `/bars demo` moves. `/tui fullscreen` switches to the layout where they move. They also hold still when your computer asks for less motion, and in the VS Code panel.
 - **Claude Code can't find the add-on.** Type `/plugin marketplace update claude-code-status-bar` and try the install again. A marketplace you added earlier does not update by itself.
 
 More answers: [docs/troubleshooting.md](docs/troubleshooting.md).

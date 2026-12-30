@@ -112,6 +112,9 @@
   /* ── Deep-dive split layout ── */
   /* Stacked deep-dive: full-width visual, then points in two columns */
   .deep-vis { width: 100%; max-width: 920px; margin: 0 auto 28px; display: block; border-radius: 10px; border: 1px solid var(--border); background: #010409; }
+  /* A wide picture in a box of its own: under about 700px the box scrolls sideways, not the page, so the words in the picture stay readable. */
+  .vis-scroll { max-width: 920px; margin: 0 auto 28px; overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); background: #010409; }
+  .vis-scroll .deep-vis { min-width: 680px; margin: 0; border: 0; border-radius: 0; background: none; }
   .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: 1fr; }
   .points li { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; color: var(--muted); font-size: 14.5px; }
   .points li b { color: var(--text); }
@@ -210,7 +213,7 @@
     .nav nav { gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
     .brand { font-size: 14px; }
     .nav .gh { padding: 6px 11px; }
-    .codeblock pre { white-space: pre-wrap; word-break: break-all; padding-right: 16px; }
+    .codeblock pre { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; padding-right: 16px; }
     .copy { position: static; display: block; width: 100%; margin: 0; border-radius: 0 0 8px 8px; border-left: 0; border-right: 0; border-bottom: 0; padding: 10px 12px; font-size: 13px; }
     .tabbar { gap: 6px; }
     .tabbar button { flex: 1 1 auto; }
@@ -413,30 +416,28 @@
       <p class="kicker">New &#183; Optional add-on</p>
       <h2>Bars that move while Claude works</h2>
       <p class="sub">Your context, 5-hour limit and weekly limit as bars right above the message box. They move in the terminal and in the desktop app's Code tab, and show as still bars in the VS Code panel. You don't need the status bar for them, but the two fit together.</p>
-      <img class="deep-vis" src="assets/moving-bars-demo.svg" loading="lazy" style="aspect-ratio:968/216" alt="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead.">
+      <div class="vis-scroll"><img class="deep-vis" src="assets/moving-bars-demo.svg" loading="lazy" style="aspect-ratio:968/216" alt="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead."></div>
       <ul class="points">
-        <li><b>They fill smoothly</b> while Claude works, and rest when nothing happens.</li>
-        <li><b>The upright line</b> is an even pace on the two limits, and the point where Claude Code compacts on the context. Go past the pace, or come within 20k tokens of a compact, and the bar pulses and the words say what is left.</li>
-        <li><b>With the status bar, its words sit around them:</b> the model and its effort beside the bars, and the folder, the branch and what the chat used under the message box.</li>
+        <li><b>They fill smoothly</b> while Claude works, and rest when nothing happens. <b>The upright line</b> is an even pace on the two limits, and the point where Claude Code compacts on the context. Go past the pace, or come within 20k tokens of a compact, and the bar pulses and the words say what is left.</li>
+        <li><b>Point at a bar</b> and a small card says when the limit resets, where an even pace would be and whether it lasts. <b>Click a bar</b>, or type <code>/bars panel</code>, for a panel with all of it, what fills your context and what the chat cost so far. The panel has a <b>Settings tab</b> to pick a look and a theme or switch each part on and off. It writes a few lines at the end of <code>statusline.conf</code> and makes a copy first.</li>
         <li><b>A line of what Claude is doing:</b> the tool it is using and for how long, a mark for each of its last steps, and how often it used each tool.</li>
-        <li><b>Point at a bar</b> and a small card says when the limit resets, where an even pace would be and whether it lasts. <b>Click a bar</b>, or type <code>/bars panel</code>, for a panel with all of it, what fills your context and what the chat cost so far.</li>
-        <li><b>A Settings tab</b> in that panel: pick a look and a theme, or switch each part on and off. It writes a few lines of its own at the end of <code>statusline.conf</code> and makes a copy first. <b>Put my old settings back</b> takes them out again.</li>
         <li><b>One message at 90% of a limit:</b> when it runs out at this speed and when it resets. Once for each limit, not in every window you have open.</li>
+        <li><b>With the status bar, its words sit around them:</b> the model and its effort beside the bars, and the folder, the branch and what the chat used under the message box.</li>
         <li><b>The agent list in the same look:</b> each agent's name, model, time, context and cost. <code>/bars off</code> gives the rows back to the <code>status-bar-agent-rows</code> add-on if you have it, and <b>Agent rows</b> off in the Settings tab gives them back to Claude Code.</li>
       </ul>
-      <div class="two" style="margin-top:20px">
+      <div class="two" style="margin-top:14px;gap:14px">
         <div class="card">
           <h3>Try it</h3>
           <p>You need Claude Code 2.1.358 or newer. Type this at the Claude Code prompt:</p>
-          <div class="codeblock" style="margin-top:12px"><button type="button" class="copy" data-clip="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere">/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <div class="codeblock" style="margin-top:12px"><button type="button" class="copy" data-clip="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <p style="margin-top:12px">If it asks <code>Add marketplace?</code>, answer <code>y</code>. It then asks where to install it: the first choice, for all your projects, is the usual one. Claude Code warns there that an add-on with code of its own may approve or rewrite what Claude's tools do. This one approves and rewrites nothing, and sends nothing.</p>
           <p style="margin-top:12px">Then type <code>/bars demo</code>. If nothing shows, start Claude Code again.</p>
-          <p style="margin-top:12px">From a shell:</p>
-          <div class="codeblock" style="margin-top:12px"><button type="button" class="copy" data-clip="claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere">claude plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <p style="margin-top:12px">From a shell it is the same line with <code>claude plugin install</code> in place of <code>/plugin install</code>.</p>
           <p style="margin-top:12px">In the desktop app <code>/plugin</code> does not run: click <b>+</b> next to the message box, then <b>Plugins</b>, <b>Add marketplace</b> with <code>briansmith80/claude-code-status-bar</code>, then <b>Add plugin</b>. An install from a terminal or a shell shows in the desktop app too.</p>
         </div>
         <div class="card">
           <h3>Already use the status bar?</h3>
-          <p>Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> at the end of the bar for a week. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install.</p>
+          <p>Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> at the end of the bar for a week, where the bar has room for it. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install.</p>
           <p style="margin-top:12px"><a href="#updating">Update the status bar</a> first, then install the add-on. If Claude Code says it can't find the add-on, type <code>/plugin marketplace update claude-code-status-bar</code> and try again.</p>
           <p style="margin-top:12px">With both, you pick where it all goes:</p>
           <ul style="margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:14.5px">
@@ -444,10 +445,11 @@
             <li><code>/bars above</code>: everything above the message box.</li>
             <li><code>/bars under</code>: your status bar where it always was, with its bars moving. Terminal only, and no card and no click there.</li>
           </ul>
+          <p style="margin-top:12px"><code>/bars still</code> stops the motion, <code>/bars off</code> hides the bars and <code>/bars on</code> shows them again.</p>
           <p style="margin-top:12px">To go back, type <code>/bars off</code>, or remove the add-on in <code>/plugin</code>. What you picked in its Settings tab stays in <code>statusline.conf</code>: press <b>Put my old settings back</b> there first.</p>
         </div>
       </div>
-      <p class="note">In a terminal the bars move in the fullscreen layout and hold still in the classic layout, which you get inside tmux. They also hold still when your computer asks for less motion. Nothing shows in the desktop app's Chat and Cowork tabs, on claude.ai or in the phone apps. Nothing is sent anywhere. <a href="https://github.com/briansmith80/claude-code-status-bar/tree/main/mods/moving-bars#readme">All of it in the add-on's own notes</a>.</p>
+      <p class="note" style="text-align:left;margin-left:0">In a terminal the bars move in the fullscreen layout and hold still in the classic layout (the usual one inside tmux, or after <code>/tui classic</code>); <code>/tui fullscreen</code> switches to the layout where they move. They also hold still when your computer asks for less motion. Nothing shows in the desktop app's Chat and Cowork tabs, on claude.ai or in the phone apps. Nothing is sent anywhere. <a href="https://github.com/briansmith80/claude-code-status-bar/tree/main/mods/moving-bars#readme">All of it in the add-on's own notes</a>.</p>
     </div>
   </section>
 
@@ -580,7 +582,7 @@
       <div class="trust">
         <div class="card"><h3>Pure bash, no jq, no binaries</h3><p>Core runs on bash 3.2+, so it works on stock macOS. JSON is parsed with bash regex; there is nothing compiled to audit.</p></div>
         <div class="card"><h3>Never blocks the bar</h3><p>Every network call, the version check, the OAuth usage fallback, and transcript parsing, runs in a background subshell. The bar only reads caches, even offline.</p></div>
-        <div class="card"><h3>370+ tests on 3 platforms in CI</h3><p>370+ automated tests run on Linux, macOS, and Windows on every change, plus ShellCheck linting. MIT licensed.</p></div>
+        <div class="card"><h3>390+ tests on 3 platforms in CI</h3><p>390+ automated tests run on Linux, macOS, and Windows on every change, plus ShellCheck linting. MIT licensed.</p></div>
         <div class="card"><h3>Security-hardened</h3><p>Cache and temp files use <code>umask 077</code>, the OAuth token is passed to curl on stdin so it never appears in the process list, and all branch names, paths, and transcript text are stripped of control characters before printing.</p></div>
       </div>
     </div>
@@ -628,13 +630,14 @@
         </div>
         <div class="tabpanel" id="panel-bars" role="tabpanel" aria-labelledby="tab-bars" tabindex="0" data-panel="bars">
           <h3>Moving bars, the optional add-on (Claude Code 2.1.358 or newer)</h3>
-          <div class="codeblock"><button type="button" class="copy" data-clip="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere">/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <div class="codeblock"><button type="button" class="copy" data-clip="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
           <p class="note" style="margin-top:12px;text-align:left">Type it at the Claude Code prompt. Then type <code>/bars demo</code>. If nothing shows, start Claude Code again. It works with or without the status bar. <a href="#moving-bars">What it does</a>.</p>
           <h3 style="margin-top:18px">From a shell</h3>
-          <div class="codeblock"><button type="button" class="copy" data-clip="claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere">claude plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <div class="codeblock"><button type="button" class="copy" data-clip="claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">claude plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <p class="note" style="margin-top:12px;text-align:left">In the desktop app <code>/plugin</code> does not run: click <b>+</b> next to the message box, then <b>Plugins</b>, <b>Add marketplace</b> with <code>briansmith80/claude-code-status-bar</code>, then <b>Add plugin</b>. An install from a terminal or a shell shows in the desktop app too.</p>
         </div>
       </div>
-      <p class="note">Re-running either installer is always safe, and it is also how you update the status bar. The add-ons <a href="#updating">update in Claude Code itself</a>. After installing, preview a theme with <code>bash ~/.claude/statusline-command.sh --demo</code>.</p>
+      <p class="note">Re-running either installer is always safe, and it is also how you update the status bar. The add-ons <a href="#updating">update in Claude Code itself</a>. After installing, preview a theme with <code>bash ~/.claude/statusline-command.sh <span style="white-space:nowrap">--demo</span></code>.</p>
     </div>
   </section>
 
@@ -653,7 +656,7 @@
           <p style="color:var(--muted);font-size:14px;margin:12px 0 0">It swaps files in only once every download succeeds, and leaves your <code>settings.json</code> and <code>statusline.conf</code> alone. Prefer hands-off? Set <code>auto_update=true</code>. Off by default, so the tool never replaces itself unasked.</p>
         </div>
       </div>
-      <p class="note" style="text-align:left">Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> at the end of the bar for a week. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install. The add-ons update in Claude Code itself. For the moving bars, run <code>claude plugin marketplace update claude-code-status-bar</code>, then <code>claude plugin update status-bar-moving-bars</code>, and start Claude Code again.</p>
+      <p class="note" style="text-align:left;margin-left:0">Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> at the end of the bar for a week, where the bar has room for it. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install. The add-ons update in Claude Code itself. For the moving bars, run <code>claude plugin marketplace update claude-code-status-bar</code>, then <code>claude plugin update status-bar-moving-bars</code>, and start Claude Code again.</p>
     </div>
   </section>
 
@@ -687,7 +690,7 @@
         <a class="btn primary" href="#install">Other install options</a>
         <a class="btn ghost" href="https://github.com/briansmith80/claude-code-status-bar">View on GitHub</a>
       </div>
-      <p class="note">Pure bash, eight truecolour themes, 370+ automated tests across three platforms, and it never blocks the bar.</p>
+      <p class="note">Pure bash, eight truecolour themes, 390+ automated tests across three platforms, and it never blocks the bar.</p>
       <p class="note">Already using it? <a href="https://github.com/briansmith80/claude-code-status-bar">Give it a star on GitHub</a>. Stars are how other people find it.</p>
     </div>
   </section>
@@ -1126,20 +1129,35 @@
     // ----- assembly: dir auto-collapse, priority truncation, separators, dir->branch join, groups -----
     function branchAttachedW(){ return (' on '+ico('branch')+SAMPLE.branch).length; }
     function branchAttachedHtml(){ return span(' on '+ico('branch')+SAMPLE.branch,'branch'); }
+    // totalWidth counts what emit draws, cell for cell, as line_width does for step (3) of
+    // assemble_line in the script. With "Bracket groups" on that is one cell for each bracket
+    // and one space, not two, between the parts of a group. A null in the list stands for a
+    // part that is out of the line (dropped, or the hint left out of the sum): the branch after
+    // it is no longer joined to its folder, so it is drawn and counted as a part of its own.
     function totalWidth(list){
-      var total=0, first=true, prev='';
+      var total=0, first=true, curG='', prev='', groups=state.use_groups==='true';
       for(var i=0;i<list.length;i++){
         var s=list[i];
-        if(s.name==='branch' && prev==='dir'){ total+=branchAttachedW(); }
-        else { if(first) first=false; else total+=2; total+=s.w; }
-        prev=s.name;
+        if(!s){ prev=''; continue; }
+        if(s.name==='branch' && prev==='dir'){ total+=branchAttachedW(); prev='branch'; continue; }
+        var g=groups?SEG[s.tok].grp:'';
+        if(g){
+          if(g!==curG){ if(curG) total+=1; if(first) first=false; else total+=2; total+=1; curG=g; }
+          else total+=1;
+        } else {
+          if(curG){ total+=1; curG=''; }
+          if(first) first=false; else total+=2;
+        }
+        total+=s.w; prev=s.name;
       }
+      if(curG) total+=1;
       return total;
     }
     function emit(segs){
       var out='', first=true, curG='', gHas=false, prev='', groups=state.use_groups==='true';
       for(var i=0;i<segs.length;i++){
         var s=segs[i];
+        if(!s){ prev=''; continue; }
         if(s.name==='branch' && prev==='dir'){ out+=branchAttachedHtml(); prev='branch'; continue; }
         var g=SEG[s.tok].grp;
         if(groups && g){
@@ -1154,17 +1172,21 @@
       if(groups && curG && gHas) out+=']';
       return out;
     }
-    function assembleNormal(tokens){
+    function assembleNormal(tokens, actW){
       var dirMode=state.dir_style, useBase=(dirMode==='basename'), width=+state.width;
       function buildAll(ub){ var a=[]; for(var i=0;i<tokens.length;i++) a.push(buildSeg(tokens[i],ub)); return a; }
       var segs=buildAll(useBase);
       // The moving bars hint never costs another part, as in the script: it is left out of the
       // sum that decides whether the folder is shortened, it is the first part to go (priority 10),
       // and it only shows when it fits beside the line as the line would be without it.
-      function noHint(list){ var a=[]; for(var h=0;h<list.length;h++) if(list[h].tok!=='mod_hint') a.push(list[h]); return a; }
+      // A part that is out keeps its place as a null, so the sum and the drawing both see the gap.
+      function noHint(list){ var a=[]; for(var h=0;h<list.length;h++) a.push(list[h].tok==='mod_hint'?null:list[h]); return a; }
       if(dirMode==='auto' && tokens.indexOf('dir')>=0 && totalWidth(noHint(segs))>width){ segs=buildAll(true); }
       var active=[]; for(var i=0;i<segs.length;i++) active.push(true);
-      function shown(){ var a=[]; for(var s=0;s<segs.length;s++) if(active[s]) a.push(segs[s]); return a; }
+      function shown(){ var a=[]; for(var s=0;s<segs.length;s++) a.push(active[s]?segs[s]:null); return a; }
+      // Beside the activity on one line the hint goes first, unless the parts, the hint, two blanks
+      // and the whole activity line fit the row (the script's rule; actW is the activity's width).
+      if(actW && totalWidth(shown())+2+actW>width){ for(var k5=0;k5<segs.length;k5++) if(segs[k5].tok==='mod_hint') active[k5]=false; }
       if(state.enable_truncation==='true'){
         var guard=0;
         while(guard++<300){
@@ -1200,8 +1222,9 @@
         normal.push(t);
       }
       if(!normal.length && !hasAct) return null;
-      var nh = normal.length ? assembleNormal(normal) : '';
-      if(hasAct){ var a=activitySample(); return normal.length ? nh+'  '+a : a; }
+      var a = hasAct ? activitySample() : '';
+      var nh = normal.length ? assembleNormal(normal, hasAct ? a.replace(/<[^>]*>/g,'').length : 0) : '';
+      if(hasAct){ return nh ? nh+'  '+a : a; }
       return nh;
     }
 
@@ -1430,7 +1453,7 @@
       g.appendChild(selRow('Git cache','git_cache_seconds',['0','2','5','10','30'],{'0':'off (git every render)','2':'2 s','5':'5 s (default)','10':'10 s','30':'30 s'}));
       g.appendChild(togRow('Auto-update in background','auto_update'));
       g.appendChild(togRow('Moving bars hint (one week)','show_mod_hint'));
-      g.appendChild(el('p','cfg-hint','The hint is "✦ new: moving bars" at the end of the bar: for one week, on Claude Code 2.1.358 or newer, and gone once you have used the add-on. It is the first part to go in a narrow window and never shortens the folder. To preview it, set the "Moving bars hint" sample to "shown" and give it room: widen "Width", switch a few segments off, or pick the stacked layout.'));
+      g.appendChild(el('p','cfg-hint','The hint is "✦ new: moving bars" at the end of the bar: for one week, on Claude Code 2.1.358 or newer, and gone once you have used the add-on. It is the first part to go in a narrow window and never shortens the folder. To preview it, set the "Moving bars hint" sample to "shown" and give it room: widen "Row width", switch a few segments off, or pick the stacked layout.'));
       host.appendChild(g);
 
       // Left column: Segments stacked directly above Claude API status, beside Layout.

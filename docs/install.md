@@ -62,6 +62,8 @@ bash ~/.claude/statusline-command.sh --update
 
 It downloads the latest script and helpers, swaps them in only once every file has downloaded, bumps the version, and leaves your `settings.json` entries alone. It also refreshes `statusline.conf.example` and, **only if you don't have a `statusline.conf` yet**, creates one from it; your existing config is never overwritten. Run `--check-update` first to see what's current versus latest. (Too old to have `--update`? Re-running the [installer](../README.md#install) also updates in place.)
 
+The two add-ons (moving bars, agent rows) are plugins, so `--update` does not update them. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars` (or `status-bar-agent-rows`), and start Claude Code again.
+
 ### Automatic updates (opt-in)
 
 Set `auto_update=true` in `statusline.conf` and the bar installs new versions for you: once the background check flags a newer release, it runs the same self-update in a detached background process (it never blocks rendering), serialised with a lock so parallel sessions don't all download at once. A failed or interrupted download changes nothing, and `statusline.conf`/`settings.json` are never touched. It stays off by default so the tool never replaces its own executable without you asking.
@@ -104,6 +106,6 @@ Then remove the `"statusLine"` block from `~/.claude/settings.json`.
 
 ### The add-ons
 
-The moving bars and the agent rows are plugins of their own, and `--uninstall` leaves them in place. Remove them in Claude Code with `/plugin`: pick `status-bar-moving-bars` or `status-bar-agent-rows`, then uninstall.
+The moving bars and the agent rows are plugins of their own, and `--uninstall` leaves them in place. Remove them in Claude Code with `/plugin`: pick `status-bar-moving-bars` or `status-bar-agent-rows`, then uninstall. After the last one, `claude plugin marketplace remove claude-code-status-bar` from a shell takes the marketplace entry out too.
 
 If you picked something in the moving bars' Settings tab, press **Put my old settings back** there first. Those lines are the status bar's own settings and stay in `statusline.conf` when the add-on goes. More in [the moving bars' notes](../mods/moving-bars/README.md#turning-it-off).

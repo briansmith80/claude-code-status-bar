@@ -1,5 +1,6 @@
-import type { RenderPropsOf } from 'claude-code'
+import type { On, RenderPropsOf } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import { descWidthFor, palette, parseConf, renderRow, sanitize } from './agent-row'
 
@@ -114,4 +115,80 @@ test('lines up with the other rows and keeps Claude Code\'s row when turned off'
   })
   expect(bodies.at(-1)).toBe('⚒ research the docs' + ' '.repeat(13) + '  1m15s · 12.3k tok · 117 tok/s ▅▅▅█')
   await ui.unmount()
+})
+
+// The status bar's files, by path, for the hook's `$.fs`. `read` lists the files
+// that were read. The engine spells a path the way of the system it runs on: on
+// Windows `/home/me` comes as `C:\home\me`, and `isWindows` says so.
+function disk(on: On, files: Record<string, string>, canLook: boolean) {
+  const seen = { read: [] as string[], isWindows: false }
+  const plain = (path: string) => path.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+  const answer = (name: string, by: (path: string) => unknown) =>
+    (on as unknown as (name: string, hook: (_: unknown, e: { path: string }) => unknown) => void)(name, (_, e) => {
+      seen.isWindows ||= /^[A-Za-z]:\\/.test(e.path)
+      return by(plain(e.path))
+    })
+  answer('fs.exists', path => (canLook ? { value: path in files } : { deny: 'not allowed' }))
+  answer('fs.read', path => {
+    seen.read.push(path)
+    return path in files ? { value: files[path] } : { deny: 'ENOENT' }
+  })
+  return seen
+}
+
+// One row drawn with those files. `isDrawn` is false when the row is left to Claude Code.
+async function rowWith($: Engine, on: On, files: Record<string, string>, env: Record<string, string> = {}, canLook = true) {
+  mock.clock(on, { now: NOW })
+  mock.env(on, { HOME: '/home/me', NO_COLOR: '1', ...env })
+  const seen = disk(on, files, canLook)
+  let body: string | undefined
+  on('ui.render', { component: 'AgentRow' }, (_, e, next) => {
+    body = e.props.body
+    return next(e)
+  })
+  const ui = await $.ui.mount({ plugin: 'status-bar-agent-rows', surface: 'terminal', component: 'AgentRow', props: AGENT })
+  await ui.unmount()
+  return { ...seen, isDrawn: body !== undefined }
+}
+
+// The same rule as statusline-command.sh and the moving bars: another folder of
+// Claude Code's counts only when the status bar is installed or set up there, or
+// when the usual folder has no status bar.
+describe('where statusline.conf is read', () => {
+  const USUAL = '/home/me/.claude'
+  const OFF = 'subagent_rows=false\n'
+  const BAR = { [`${USUAL}/statusline-command.sh`]: '', [`${USUAL}/statusline.conf`]: OFF }
+
+  test('in the usual folder when no other is named', async ($, on) => {
+    const { read, isDrawn } = await rowWith($, on, BAR)
+    expect([read, isDrawn]).toEqual([[`${USUAL}/statusline.conf`], false])
+  })
+
+  for (const [why, files] of [
+    ['the status bar is installed there', { ...BAR, '/other/statusline-command.sh': '' }],
+    ['the status bar has its settings there', { ...BAR, '/other/statusline.conf': 'colour_theme=nord\n' }],
+    ['the usual folder has no status bar', { [`${USUAL}/statusline.conf`]: OFF }],
+  ] as const) {
+    test(`in another folder of Claude Code's when ${why}`, async ($, on) => {
+      const { read, isDrawn } = await rowWith($, on, files, { CLAUDE_CONFIG_DIR: '/other' })
+      expect([read, isDrawn]).toEqual([['/other/statusline.conf'], true])
+    })
+  }
+
+  test('in the usual folder when the status bar is only there, so a second profile follows its switch', async ($, on) => {
+    const { read, isDrawn } = await rowWith($, on, BAR, { CLAUDE_CONFIG_DIR: '/other' })
+    expect([read, isDrawn]).toEqual([[`${USUAL}/statusline.conf`], false])
+  })
+
+  test('a folder that cannot be looked at counts as one without the status bar', async ($, on) => {
+    const { read, isDrawn } = await rowWith($, on, BAR, { CLAUDE_CONFIG_DIR: '/other' }, false)
+    expect([read, isDrawn]).toEqual([['/other/statusline.conf'], true])
+  })
+
+  test('on Windows a folder written with backslashes is read as it is', async ($, on) => {
+    const files = { ...BAR, [`${USUAL}/statusline.conf`]: '', '/Users/me/second/statusline.conf': OFF }
+    const { read, isDrawn, isWindows } = await rowWith($, on, files, { CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\second\\' })
+    // Elsewhere a backslash is a letter of a name, and there is no such folder.
+    if (isWindows) expect([read, isDrawn]).toEqual([['/Users/me/second/statusline.conf'], false])
+  })
 })

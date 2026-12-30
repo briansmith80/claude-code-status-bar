@@ -17,6 +17,8 @@ In Claude Code 2.1.326 or later:
 /plugin install status-bar-agent-rows@claude-code-status-bar
 ```
 
+To update it later, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-agent-rows`, and start Claude Code again.
+
 ## With the moving bars
 
 With the [moving bars](../moving-bars/README.md) on, they write the rows of Claude Code's agent list in their own look: name, model, time, context and cost (no tok/s, no sparkline). `/bars off` gives the rows back to this add-on. **Agent rows** off in the moving bars' Settings tab, or `subagent_rows=false` in `statusline.conf`, gives them back to Claude Code: that switch counts for both add-ons. Both add-ons can be installed together.

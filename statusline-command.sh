@@ -3429,7 +3429,9 @@ fi
 #     update notice, 9, outlives it), also where enable_truncation is off;
 #   - it is left out of the sum that decides whether the folder path is
 #     shortened (mod_hint_idx in assemble_line), so it shows only where it
-#     fits beside the bar as the bar is without it.
+#     fits beside the bar as the bar is without it;
+#   - on a line of your own that also names the activity, it shows only
+#     where the whole activity line fits beside it too.
 # It shows only on a Claude Code that can run the add-on, for MOD_HINT_SECONDS
 # from the first render that printed it (the stamp is written after the print
 # loop, further down), and never where the add-on was used: the add-on keeps a
@@ -3511,8 +3513,10 @@ fi
 # max_width is taken as it is, the tput fallback too, and with no version on
 # stdin (anything but Claude Code) COLUMNS counts in full, as it always did.
 # Measured with the statusLine setting as the installers write it. With a
-# "padding" of your own in that setting the row can be another width: set
-# max_width then.
+# "padding" of your own in that setting the row is narrower still. Measured on
+# Claude Code 2.1.358: each step of "padding" takes two more cells from the
+# row (no padding or padding 0: the row is 4 cells narrower than the window;
+# padding 4: 12 cells narrower). Nothing here counts that: set max_width then.
 CC_ROW_MARGIN=4
 CC_ROW_FLOOR=20
 cc_cols="${COLUMNS:-}"
@@ -3527,6 +3531,20 @@ case "$cc_version" in
           cc_cols=$CC_ROW_FLOOR
         fi ;;
     esac ;;
+esac
+# act_cols: the width the activity line is cut to. It is cc_cols, and a
+# max_width that is a number makes it narrower (the way to count with a
+# "padding"), never wider: where max_width is wider than the row, the
+# activity line still fits the row, as it did before max_width counted here.
+act_cols="$cc_cols"
+case "$max_width" in
+  ''|*[!0-9]*|??????????*) ;;   # not set, or not a width to count with
+  *) if [ "$(( 10#$max_width ))" -gt 1 ]; then
+       case "$cc_cols" in
+         ''|*[!0-9]*) act_cols=$(( 10#$max_width )) ;;
+         *) if [ "$(( 10#$max_width ))" -lt "$cc_cols" ]; then act_cols=$(( 10#$max_width )); fi ;;
+       esac
+     fi ;;
 esac
 # The width is also needed where the moving bars hint is in the bar: it shows
 # only where it fits, whatever dir_style and enable_truncation say.
@@ -3571,6 +3589,9 @@ fi
 # The moving bars hint (mod_hint_idx) is the one part that may never cost
 # another its place: (1) leaves it out, (2) drops it first, also where
 # truncation is off, and (3) notes in mod_hint_shown that it was put out.
+# $2 of assemble_line is 1 where the activity line shares this line: the hint
+# may not take room from that either, so (2) then keeps it only where the
+# whole activity line fits beside it.
 # Width of one line as step (3) of assemble_line would draw it from the parts
 # still in it, into REPLY. $1: the index of a part to leave out ("" for none).
 # Reads assemble_line's idxs, af and cnt. With use_groups it counts what the
@@ -3580,7 +3601,9 @@ line_width() {
   local skip="${1:-_}" k ix w=0 f=1 prev_idx=-1 grp="" g
   for (( k=0; k<cnt; k++ )); do
     ix="${idxs[$k]}"
-    if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[$ix]:-}" ]; then continue; fi
+    # After a part that was dropped, or is shown above by the add-on, step (3)
+    # prints a branch apart from its folder: forget the part before it here too.
+    if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[$ix]:-}" ]; then prev_idx=-1; continue; fi
     if [ "$ix" = "$skip" ]; then prev_idx="$ix"; continue; fi
     if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
       w=$(( w + branch_attached_w )); prev_idx="$ix"; continue
@@ -3607,14 +3630,14 @@ line_width() {
 }
 
 assemble_line() {
-  local plan="$1"
+  local plan="$1" with_act="${2:-}"
   set -- $plan
   local cnt=$# idxs ix k total
   [ "$cnt" -eq 0 ] && { REPLY=""; return 0; }
   idxs=( "$@" )
   # af: which parts are still in the line. hint_k: the hint's place in this
   # line, -1 for none.
-  local af=() hint_k=-1
+  local af=() hint_k=-1 hint_row
   for (( k=0; k<cnt; k++ )); do af[$k]=1; done
   if [ -n "$mod_hint_idx" ]; then
     for (( k=0; k<cnt; k++ )); do
@@ -3639,6 +3662,16 @@ assemble_line() {
 
   # (2) priority truncation, scoped to THIS line. With truncation off it
   # still runs for a line that holds the hint, and then only the hint can go.
+  # Beside the activity the hint goes first, unless the parts, the hint, the
+  # two blanks and the whole activity line fit the row.
+  if [ "$hint_k" != "-1" ] && [ "$with_act" = "1" ]; then
+    line_width ""; total=$REPLY
+    activity_visible_width "${activity_line:-}"
+    # The row the activity is cut to (act_cols) is the one that counts here.
+    hint_row="$term_width"
+    case "$act_cols" in ''|*[!0-9]*) ;; *) hint_row="$act_cols" ;; esac
+    [ $(( total + 2 + REPLY )) -le "$hint_row" ] 2>/dev/null || af[$hint_k]=0
+  fi
   if [ "$enable_truncation" = "true" ] || [ "$hint_k" != "-1" ]; then
     while :; do
       line_width ""; total=$REPLY
@@ -3806,8 +3839,9 @@ activity_visible_width() {
 # once a part has been dropped, leave room for a dim ' …' marker; finally hard-
 # cut if a single part is still too wide. A non-numeric or <=1 budget returns
 # the line unchanged. With budget=COLUMNS this is byte-identical to the
-# pre-2.19 line-2 trim. The caller passes cc_cols, which is COLUMNS less the
-# row margin when a Claude Code version is on stdin.
+# pre-2.19 line-2 trim. The caller passes act_cols: cc_cols (COLUMNS less the
+# row margin when a Claude Code version is on stdin), or a max_width that is
+# narrower than that.
 trim_activity() {
   local limit="$1" line="${activity_line:-}"
   case "$limit" in
@@ -3861,26 +3895,33 @@ for ln in 1 2 3; do
     3) line_plan="$line3_plan"; line_act="$line3_act" ;;
   esac
 
+  # line_has_act: the activity line shares this line (assemble_line weighs
+  # the moving bars hint by it).
+  line_has_act=0
+  if [ "$line_act" = "1" ] && [ -n "${activity_line:-}" ]; then line_has_act=1; fi
+
   metric=""
-  [ -n "$line_plan" ] && { assemble_line "$line_plan"; metric="$REPLY"; }
+  [ -n "$line_plan" ] && { assemble_line "$line_plan" "$line_has_act"; metric="$REPLY"; }
 
   act_str=""
-  if [ "$line_act" = "1" ] && [ -n "${activity_line:-}" ]; then
+  if [ "$line_has_act" = "1" ]; then
     if [ -z "$metric" ]; then
-      # Activity alone on this line: trim to the whole row (cc_cols: COLUMNS,
-      # less the row margin where Claude Code is the one that asks).
-      trim_activity "$cc_cols"; act_str="$REPLY"
+      # Activity alone on this line: trim to the whole row (act_cols:
+      # COLUMNS less the row margin where Claude Code is the one that asks,
+      # or a narrower max_width).
+      trim_activity "$act_cols"; act_str="$REPLY"
     else
       # Activity sharing a line with metrics: trim to the leftover budget.
-      case "$cc_cols" in
+      case "$act_cols" in
         ''|*[!0-9]*) act_str="$activity_line" ;;
-        *) visible_width "$metric"; budget=$(( cc_cols - REPLY - 2 ))
+        *) visible_width "$metric"; budget=$(( act_cols - REPLY - 2 ))
            for ix in $line_plan; do
              [ -n "${seg_above[$ix]:-}" ] || continue
              visible_width "${seg_vals[$ix]}"; budget=$(( budget + REPLY + 2 ))
            done
-           [ "$budget" -lt 1 ] && budget=1
-           trim_activity "$budget"; act_str="$REPLY" ;;
+           # Under 2 cells of room the activity is left out of this line: a
+           # limit that small would give it back whole (see trim_activity).
+           if [ "$budget" -ge 2 ]; then trim_activity "$budget"; act_str="$REPLY"; fi ;;
       esac
     fi
   fi

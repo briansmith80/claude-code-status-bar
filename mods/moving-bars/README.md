@@ -32,6 +32,8 @@ From a shell: `claude plugin install status-bar-moving-bars --marketplace brians
 
 In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
+To update it later, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars`, and start Claude Code again. The status bar's own `--update` does not update the add-on.
+
 It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Type `/bars off` and the others come back. Claude Code's own `[-]` only puts the moving bars out of sight, see [Commands](#commands). Nothing changes in your `statusline.conf` unless you pick something in the [Settings](#settings) tab or pick a place with `/bars under`, `/bars above` or `/bars split`. Three things to know:
 
 - The `2x usage` badge moves to the card of the two limits, and to the panel. In a small window, in the classic layout or with Claude Code's mouse switched off there is no card for it, so there it stays below the bars or in the status bar.
@@ -70,7 +72,7 @@ Under the box every word is the status bar's own, in its own place. Only the cel
 | Where | What you get |
 |---|---|
 | Terminal, fullscreen layout | The moving bars, the card when you point at one, and the panel |
-| Terminal, classic layout (which you get inside tmux) | The same bars, held still |
+| Terminal, classic layout (the usual one inside tmux, or after `/tui classic`) | The same bars, held still. `/tui fullscreen` switches to the layout where they move |
 | Desktop app, Code tab | The moving bars, drawn finer, the card and the panel |
 | VS Code panel | Still bars, kept up to date, and the panel with `/bars panel` |
 | Desktop app's Chat and Cowork tabs, claude.ai | Nothing |
@@ -151,7 +153,8 @@ What can stay behind after an uninstall:
 
 - **The lines you picked in the settings tab.** They are the status bar's own settings, in a marked block at the end of `statusline.conf`, so they keep counting: a part you switched off there stays off. Press **Put my old settings back** before you uninstall, or delete the lines from `# >>> Picked in the settings tab` to `# <<< Without these lines` yourself.
 - **`statusline.conf.before-settings`**, the copy of your settings from before the first change. Delete it when you don't need it.
-- **The mod's own small file** with your last limits and your `/bars` choice. Claude Code keeps it for the mod, and may leave it where it is.
+- **The mod's own small file** with your last limits and your `/bars` choice. Claude Code keeps it for the mod, and may leave it where it is. On Claude Code 2.1.358 it is `plugins/store/status-bar-moving-bars*.json` in Claude Code's folder (`~/.claude`), and it is safe to delete.
+- **The marketplace entry.** Once you use no add-on from this repository, `claude plugin marketplace remove claude-code-status-bar` from a shell takes it out.
 
 ## What it reads and changes
 

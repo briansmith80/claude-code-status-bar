@@ -382,6 +382,66 @@ width_without_hint() {
   [[ "$(plain_line 2)" == "${HINT}" ]] || { echo "2: $(plain_line 2)"; return 1; }
 }
 
+@test "mod hint: beside the activity on one line it never takes room from it" {
+  command -v node > /dev/null 2>&1 || skip "node not available"
+  # An activity line that needs no helper run (as in row_margin.bats), with
+  # the helper's colour marks in it: three parts, 50 cells in all.
+  local act="Bash npm test 12s  │  → Read main.ts 1s  │  ✗ Edit"
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  printf '{"x":1}\n' > "${TEST_HOME}/t.jsonl"
+  printf '%s {"activity":"%s"}\n' "$(date +%s)" '{w}Bash{d} npm test 12s  │  {i}→{d} Read main.ts 1s  │  {e}✗ Edit{d}' \
+    > "${TEST_HOME}/.claude/.statusline-activity-cache"
+  : > "${TEST_HOME}/.claude/.statusline-activity-cache.seen"
+  local json="{\"cwd\":\"/tmp\",\"version\":\"2.1.358\",\"model\":{\"display_name\":\"Opus\"},\"cost\":{\"total_cost_usd\":1.25},\"transcript_path\":\"${TEST_HOME}/t.jsonl\"}"
+  # The parts by themselves, then what the whole line takes: the parts, the
+  # hint with its two blanks (20), two more blanks and the activity (50).
+  write_conf 'line1="model cost"' 'line2=""'
+  run_statusline_env "$json" "COLUMNS=300"
+  local parts w all c a
+  parts="$(plain_line 1)"; line1_width; w=$REPLY
+  [ "$parts" = "◆ Opus  \$1.25" ] || { echo "$parts"; return 1; }
+  all=$(( w + 20 + 2 + 50 ))
+  # COLUMNS is the row and 4 cells (row_margin.bats). A row that holds it all:
+  # the hint is there and the activity is whole.
+  write_conf 'line1="model cost mod_hint activity"' 'line2=""'
+  run_statusline_env "$json" "COLUMNS=$(( all + 4 ))"
+  [ "$status" -eq 0 ]
+  [ "$(plain_line 1)" = "${parts}  ${HINT}  ${act}" ] || { echo "row $all: $(plain_line 1)"; return 1; }
+  [ -f "$(stamp)" ]
+  rm -f "$(stamp)"
+  # One cell less: the hint goes, not a part of the activity. In every
+  # narrower row too the line is the one without the hint (rows that just
+  # hold the parts and the hint are among them), and nobody saw the hint, so
+  # its week has not started.
+  for c in $(( all - 1 )) $(( w + 2 + 50 )) $(( w + 2 + 49 )) $(( w + 24 )) $(( w + 22 )) $(( w + 20 )) $(( w + 19 )) 20; do
+    write_conf 'line1="model cost mod_hint activity"' 'line2=""'
+    run_statusline_env "$json" "COLUMNS=$(( c + 4 ))"
+    a="$(plain_line 1)"
+    [[ "$a" != *"moving bars"* ]] || { echo "row $c: $a"; return 1; }
+    [ ! -e "$(stamp)" ]
+    write_conf 'line1="model cost mod_hint activity"' 'line2=""' "show_mod_hint=false"
+    run_statusline_env "$json" "COLUMNS=$(( c + 4 ))"
+    [ "$a" = "$(plain_line 1)" ] || { echo "row $c: [$a] without the hint: [$(plain_line 1)]"; return 1; }
+  done
+  write_conf 'line1="model cost mod_hint activity"' 'line2=""'
+  run_statusline_env "$json" "COLUMNS=$(( all - 1 + 4 ))"
+  [ "$(plain_line 1)" = "${parts}  ${act}" ] || { echo "row $(( all - 1 )): $(plain_line 1)"; return 1; }
+  # The same with a plain activity line (NO_COLOR): whole beside the hint, or
+  # whole without it.
+  run_statusline_env "$json" "COLUMNS=$(( all + 4 ))" "NO_COLOR=1"
+  [ "$(plain_line 1)" = "${parts}  ${HINT}  ${act}" ] || { echo "plain, row $all: $(plain_line 1)"; return 1; }
+  run_statusline_env "$json" "COLUMNS=$(( all - 1 + 4 ))" "NO_COLOR=1"
+  [ "$(plain_line 1)" = "${parts}  ${act}" ] || { echo "plain, row $(( all - 1 )): $(plain_line 1)"; return 1; }
+  # A line without the activity token keeps its rule: the hint shows where it
+  # fits beside the parts, and the activity has its own line.
+  write_conf 'line1="model cost mod_hint"' 'line2="activity"'
+  run_statusline_env "$json" "COLUMNS=$(( w + 20 + 4 ))"
+  [ "$(plain_line 1)" = "${parts}  ${HINT}" ] || { echo "own line: $(plain_line 1)"; return 1; }
+  [[ "$(plain_line 2)" == "Bash npm test"* ]] || { echo "line 2: $(plain_line 2)"; return 1; }
+  run_statusline_env "$json" "COLUMNS=$(( w + 19 + 4 ))"
+  [ "$(plain_line 1)" = "$parts" ] || { echo "own line, one cell short: $(plain_line 1)"; return 1; }
+}
+
 @test "mod hint: --demo has none, --dump-config tells the setting, --uninstall takes the file" {
   run bash -c "HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --demo"
   [[ "$output" != *"moving bars"* ]]

@@ -39,7 +39,7 @@ line3="activity"
 
 Reorder freely (e.g. activity on top), and set a line to `""` to hide that row. Tokens: `dir` `branch` `model` `context` `usage_5h` `usage_7d` `usage_promo` `lines_changed` `dirty` `ahead_behind` `stash` `pr` `duration` `worktree` `cost` `cost_rate` `vim` `agent` `effort` `fast_mode` `tokens` `claude_status` `update` `mod_hint` `activity`. A token still obeys its `show_*` toggle, unknown tokens are ignored, a segment lives on the first line that lists it, and segments you don't list anywhere won't show. With no `layout` or `line*` set you get the classic two lines.
 
-The `mod_hint` token is the one-week pointer to the moving bars. The presets place it for you: at the end of line 1 in `classic` and `three-line`, at the end of line 2 in `stacked` (or of the other line, where that one would hold nothing else: it never makes a row of its own). With a `line1`/`line2`/`line3` of your own it shows only if you add the token.
+The `mod_hint` token is the one-week pointer to the moving bars. The presets place it for you: at the end of line 1 in `classic` and `three-line`, at the end of line 2 in `stacked` (or of the other line, where that one would hold nothing else: it never makes a row of its own). With a `line1`/`line2`/`line3` of your own it shows only if you add the token, and on a line that also holds `activity` only where the whole activity line fits beside it.
 
 ### Icons
 

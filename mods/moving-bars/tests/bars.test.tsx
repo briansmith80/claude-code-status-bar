@@ -400,6 +400,140 @@ test('a /bars word typed here while the store is being read is not undone by tha
   await ui.unmount()
 })
 
+/** This chat beside another one, with a store that takes its time. `shared.mode` is what the store of them both says. A read or a write of the mode that is held waits until it is let go, and a read answers what stood there when it was asked. */
+async function slowStore($: Engine, on: On) {
+  type Call = 'read' | 'write'
+  const shared: { mode?: unknown } = {}
+  const held: Partial<Record<Call, { until: Promise<void>; came: () => void }>> = {}
+  const wait = async (call: Call): Promise<void> => {
+    held[call]?.came()
+    await held[call]?.until
+  }
+  const clock = engine(on, { kept: null })
+  on('store.get', async (_, e) => {
+    if ((e as { key?: string }).key !== 'mode') return { value: undefined } as never
+    const was = shared.mode
+    await wait('read')
+    return { value: was } as never
+  })
+  on('store.set', async (_, e) => {
+    const { key, value } = e as { key?: string; value?: unknown }
+    if (key === 'mode') {
+      await wait('write')
+      shared.mode = value
+    }
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  /** Holds the next call of that kind. `came` is done once it waits, and `go` lets it through. */
+  const hold = (call: Call): { came: Promise<void>; go: () => void } => {
+    let go = (): void => undefined
+    let came = (): void => undefined
+    const until = new Promise<void>(done => (go = done))
+    const waits = new Promise<void>(done => (came = done))
+    held[call] = { until, came }
+    return {
+      came: waits,
+      go: () => {
+        delete held[call]
+        go()
+      },
+    }
+  }
+  /** What the store says, whether the bars are drawn here, and what `/bars` alone calls them. */
+  const stands = async (): Promise<[unknown, boolean, string]> => [shared.mode, (await ui.find({ type: 'Client' })) !== undefined, ((await $.command.run({ command: 'bars', args: '' } as never)) as { text: string }).text.split('.')[0]!]
+  /** The same after this chat's next look, which comes once a minute. */
+  const later = async (): Promise<[unknown, boolean, string]> => {
+    await clock.advance(60_000)
+    await clock.settle()
+    return stands()
+  }
+  return { shared, ui, clock, hold, stands, later }
+}
+
+test('a /bars word typed here is not undone by an older answer that comes back before the word is written down', async ($, on) => {
+  const { shared, ui, clock, hold, stands, later } = await slowStore($, on)
+  expect(await later()).toEqual(['moving', true, 'Moving bars: on'])
+  // Another chat picks still. This chat's next look asks the store, and /bars off is typed here before the answer is back.
+  shared.mode = 'still'
+  const read = hold('read')
+  const look = clock.advance(60_000)
+  await read.came
+  const write = hold('write')
+  const word = $.command.run({ command: 'bars', args: 'off' } as never)
+  await write.came
+  // The answer from before the word comes back first, and only then is the word written down.
+  read.go()
+  await look
+  write.go()
+  await word
+  await clock.settle()
+  expect(await stands()).toEqual(['off', false, 'Moving bars: off'])
+  // The store and this chat agree from here on, so no later look would put it right.
+  expect(await later()).toEqual(['off', false, 'Moving bars: off'])
+  await ui.unmount()
+})
+
+test('the same /bars word typed here again is not undone by an older answer either', async ($, on) => {
+  const { shared, ui, clock, hold, stands, later } = await slowStore($, on)
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect(await later()).toEqual(['off', false, 'Moving bars: off'])
+  // Another chat switches them on, this chat's look asks the store, and /bars off is typed here again before the answer is back.
+  shared.mode = 'moving'
+  const read = hold('read')
+  const look = clock.advance(60_000)
+  await read.came
+  await $.command.run({ command: 'bars', args: 'off' } as never)
+  expect(await stands()).toEqual(['off', false, 'Moving bars: off'])
+  read.go()
+  await look
+  await clock.settle()
+  // The word is the one that stood before, and it is still newer than the answer.
+  expect(await stands()).toEqual(['off', false, 'Moving bars: off'])
+  expect(await later()).toEqual(['off', false, 'Moving bars: off'])
+  await ui.unmount()
+})
+
+test('a look that starts before a /bars word typed here is written down does not undo it', async ($, on) => {
+  const { shared, ui, clock, hold, stands, later } = await slowStore($, on)
+  expect(await later()).toEqual(['moving', true, 'Moving bars: on'])
+  // Another chat picks still, and /bars off is typed here before this chat has looked. The word is on its way to the store when the look comes.
+  shared.mode = 'still'
+  const write = hold('write')
+  const word = $.command.run({ command: 'bars', args: 'off' } as never)
+  await write.came
+  expect(await later()).toEqual(['still', false, 'Moving bars: off'])
+  write.go()
+  await word
+  await clock.settle()
+  expect(await stands()).toEqual(['off', false, 'Moving bars: off'])
+  expect(await later()).toEqual(['off', false, 'Moving bars: off'])
+  await ui.unmount()
+})
+
+test('a look that starts before a /bars word typed here is written down, and is answered after that, does not undo it either', async ($, on) => {
+  const { shared, ui, clock, hold, stands, later } = await slowStore($, on)
+  expect(await later()).toEqual(['moving', true, 'Moving bars: on'])
+  // Another chat picks off, and /bars still is typed here. The look asks the store while the word is on its way there, and is answered what stood there before it.
+  shared.mode = 'off'
+  const write = hold('write')
+  const word = $.command.run({ command: 'bars', args: 'still' } as never)
+  await write.came
+  const read = hold('read')
+  const look = clock.advance(60_000)
+  await read.came
+  write.go()
+  await word
+  read.go()
+  await look
+  await clock.settle()
+  expect(await stands()).toEqual(['still', true, 'Moving bars: still'])
+  expect(await later()).toEqual(['still', true, 'Moving bars: still'])
+  await ui.unmount()
+})
+
 /** This chat beside another one. `shared.mode` is what the store of them both says, and while `shared.isRefused` this chat can't write its own mode down. */
 async function twoChats($: Engine, on: On) {
   const shared: { mode?: unknown; isRefused: boolean } = { isRefused: false }
@@ -457,6 +591,9 @@ test('/bars alone says how the bars are, in the words that switch them', async (
   expect(await says('')).toBe(`Moving bars: still.${how}`)
   await says('off')
   expect(await says('where')).toBe(`Moving bars: off.${how}`)
+  // A name every object has is a word like any other it does not know.
+  expect(await says('constructor')).toBe(`Moving bars: off.${how}`)
+  expect(await says('__proto__')).toBe(`Moving bars: off.${how}`)
 })
 
 for (const [title, held, stands] of [
@@ -2544,7 +2681,8 @@ test('agents and the list of tasks stand beside it', () => {
   expect(row(IDLE, 0)).toBe('')
 })
 
-test('the row is never too wide, and its right part stands still while the words change', () => {
+// 200 widths in one go: on a busy machine that takes longer than the usual 5 seconds.
+test('the row is never too wide, and its right part stands still while the words change', { timeoutMs: 30_000 }, () => {
   const helpers: Helper[] = [{ about: 'Look for bugs in the parser', at: T, isListed: false }]
   const todo = '██░ 2/3 Write the tests'
   let busy: Busy = { ...begun(IDLE, T), counts: { Bash: 22, Edit: 9, Read: 4, Grep: 2, Glob: 1 } }

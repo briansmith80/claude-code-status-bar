@@ -16,14 +16,31 @@ const CONF_TTL_MS = 5000
 let conf: Record<string, string> = {}
 let confReadAt = -Infinity
 
-// The conf lives next to statusline-command.sh: $CLAUDE_CONFIG_DIR or ~/.claude.
+// The conf lives next to statusline-command.sh, in the folder the script itself
+// picks: $CLAUDE_CONFIG_DIR only when the status bar is installed or set up
+// there, or when ~/.claude has no install, else ~/.claude. A second profile can
+// still run the status bar from ~/.claude, and the moving bars use the same rule,
+// so their switch for the agent rows lands in the file that is read here.
+async function confDir($: EngineInterface): Promise<string> {
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+  const usual = `${home}/.claude`
+  const profile = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (!profile) return usual
+  // A file that cannot be looked at counts as not there.
+  const has = (path: string): Promise<boolean> => $.fs.exists(path).catch(() => false)
+  const [hasScript, hasConf, hasUsual] = await Promise.all([
+    has(`${profile}/statusline-command.sh`),
+    has(`${profile}/statusline.conf`),
+    has(`${usual}/statusline-command.sh`),
+  ])
+  return hasScript || hasConf || !hasUsual ? profile : usual
+}
+
 async function loadConf($: EngineInterface, now: number): Promise<Record<string, string>> {
   if (now - confReadAt < CONF_TTL_MS) return conf
   confReadAt = now
-  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
   try {
-    conf = parseConf(await $.fs.read(`${dir}/statusline.conf`))
+    conf = parseConf(await $.fs.read(`${await confDir($)}/statusline.conf`))
   } catch {
     conf = {} // no conf file: defaults
   }

@@ -26,7 +26,8 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
   the usage API (to Anthropic's servers, with your Claude login; on current
   Claude Code for the per-model weekly limit, and when the usage numbers are
   missing on stdin; `show_usage_5h=false` together with `show_usage_7d=false`
-  turns it off) and the opt-in Claude status check. All run in detached
+  turns it off, plus `usage_scoped=false` when the moving bars add-on is on)
+  and the opt-in Claude status check. All run in detached
   background subshells.
 - **A project's git settings are not trusted:** the bar shows the branch of
   whatever folder Claude Code is in, so git runs read-only, without fetching,

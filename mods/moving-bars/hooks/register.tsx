@@ -355,12 +355,17 @@ async function modeNow($: EngineInterface): Promise<Mode> {
 }
 /** What was kept for every chat when this one last looked, or wrote it down itself. */
 let modeKept: Mode | undefined
+/** Goes up when a `/bars` word picks the mode here, and again when that word is written down for every chat or could not be. Counted, since the same word can be typed twice. */
+let modeWords = 0
+/** How many of those words are not written down yet. */
+let modeWrites = 0
 /** `/bars off` in another chat is meant for this one too: what was picked there since the last look is picked here. */
 async function followMode($: EngineInterface): Promise<void> {
-  const before = modeKept
+  const before = modeWords
+  const was = modeKept
   const kept = modeOf(await $.store.get('mode'))
-  // A `/bars` word typed here while the answer was on its way is newer than that answer: the next look settles it.
-  if (modeKept !== before) return
+  // A `/bars` word typed here while the answer was on its way is newer than that answer, and so is one that is not written down yet. So is what another look took over meanwhile (two can run at once: the minute's look, and the one after a /clear). The next look settles it.
+  if (modeWords !== before || modeWrites > 0 || modeKept !== was) return
   const isNews = modeKept !== undefined && kept !== modeKept
   // Where it could not be taken over, it is still news at the next look.
   if (isNews) await update($, mode, () => kept)
@@ -758,12 +763,21 @@ export const register: Register = on => {
     // Claude Code's own `[-]` hides them without a word to the mod, and only a person can take that back.
     const hint = isHidden ? ' But they are hidden by the [-]. Press ctrl+x ctrl+a to show them.' : ''
     const word = e.args.trim().toLowerCase()
-    const said = SAYS[word]
+    // Only its own words: `constructor` is a name every object has.
+    const said = Object.prototype.hasOwnProperty.call(SAYS, word) ? SAYS[word] : undefined
     if (said !== undefined) {
       const [picked, text] = said
-      await update($, mode, () => picked)
-      // Kept for the chats that start later, and the open ones follow within a minute. What another chat picks after this is news here too.
-      await $.store.set('mode', picked).then(() => (modeKept = picked), () => undefined)
+      // Counted before anything is waited for: what the store answers a look from before this word must not undo it.
+      modeWords += 1
+      modeWrites += 1
+      try {
+        await update($, mode, () => picked)
+        // Kept for the chats that start later, and the open ones follow within a minute. What another chat picks after this is news here too.
+        await $.store.set('mode', picked).then(() => (modeKept = picked), () => undefined)
+      } finally {
+        modeWords += 1
+        modeWrites -= 1
+      }
       weigh($)
       void warn($).catch(() => undefined)
       return { text: picked === 'off' ? text : text + hint, isTextDisplayOnly: true }

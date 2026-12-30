@@ -18,12 +18,21 @@ echo "OS: $(uname -s)" && echo "Shell: $SHELL" && echo "Home: $HOME"
 Find the plugin installation directory:
 
 ```bash
-plugin_dir=""
+plugin_dir="" plugin_ver=""
 for d in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/claude-code-status-bar/claude-code-status-bar/*/; do
-  [ -d "$d" ] && plugin_dir="$d"
+  [ -d "$d" ] || continue
+  v=$(cat "${d}VERSION" 2>/dev/null)
+  # Several versions can sit side by side: keep the newest, by number, not by name.
+  if [ -z "$plugin_dir" ] || [ "$(printf '%s\n%s\n' "$plugin_ver" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$v" ]; then
+    plugin_dir="$d" plugin_ver="$v"
+  fi
 done
-echo "Plugin dir: ${plugin_dir:-NOT FOUND}"
+have_ver=$(cat "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.statusline-version" 2>/dev/null)
+echo "Plugin dir: ${plugin_dir:-NOT FOUND} (version ${plugin_ver:-unknown})"
+echo "Installed now: ${have_ver:-nothing}"
 ```
+
+If a version is installed already and it is **newer** than the plugin's copy, do not copy in Step 2: that would put an older version back. Tell the user their status bar is newer than the plugin's copy, that `bash ~/.claude/statusline-command.sh --update` is the way to update it, and go on with Step 3.
 
 ## Step 2: Install Files
 
@@ -119,7 +128,7 @@ If the user wants customization, create or update `~/.claude/statusline.conf` wi
 Tell the user:
 - The status bar will appear after the next Claude Code response
 - To customize, edit `~/.claude/statusline.conf`
-- To update, run `/claude-code-status-bar:setup` again
+- To update, run `bash ~/.claude/statusline-command.sh --update`
 - Full documentation at https://github.com/briansmith80/claude-code-status-bar
 
 One closing note, only on Claude Code 2.1.358 or newer (`claude --version`), and not when `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/status-bar-moving-bars*.json` finds a file (they use it already): there is a new optional add-on, the moving bars. It shows the context and the limits as bars above the message box that fill while Claude works. You cannot run slash commands for the user, so give them this line to type:
