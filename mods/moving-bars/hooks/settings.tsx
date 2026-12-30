@@ -95,6 +95,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
         {isBelow && <Text dimColor>No cards or clicks under the box. /bars panel opens this.</Text>}
       </Box>
       {sections}
+      {isTerminal && hasWords && <Text dimColor>Claude status shows only when Claude has trouble. It asks status.claude.com.</Text>}
       {saved !== null && <Text {...(saved.isAlarm ? { color: 'error' } : { dimColor: true })}>{saved.text}</Text>}
       {(hasBlock || (saved !== null && saved.undo !== null)) && (
         <Box gap={2}>

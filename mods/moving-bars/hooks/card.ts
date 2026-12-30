@@ -4,7 +4,8 @@
 import type { Gauge, Promo } from '../types'
 import { duration, forecast, hasJustBegun, pacingTarget, WINDOW_SECS } from './pacing'
 import { bonusOf } from './promo'
-import { NEAR, readingOf, size } from './reading'
+import { readingOf, size } from './reading'
+import type { Says } from './theme'
 
 export type Line = { text: string; isAlarm: boolean }
 export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[]; bonus: string | null }
@@ -27,14 +28,14 @@ export function momentOf(at: number, now: number): string {
   return `${at - now < SOON_MS ? 'at' : DAYS[then.getDay()]} ${hours}:${minutes}`
 }
 
-function linesOf(gauge: Gauge, now: number): Line[] {
+function linesOf(gauge: Gauge, now: number, isHigh: boolean): Line[] {
   if (gauge.kind === 'context') {
     const { tokens, window, compactAt } = gauge
     if (tokens === null) return [line("Known after Claude's next answer")]
     const used = line(`${size(tokens)} of ${size(window)} tokens used`)
     if (compactAt === null) return [used, line(`${size(Math.max(0, window - tokens))} left`)]
     const left = compactAt - tokens
-    const toGo = left < 1000 ? alarm('Compacts any moment now') : (left <= NEAR ? alarm : line)(`${size(left)} to go until then`)
+    const toGo = left < 1000 ? alarm('Compacts any moment now') : (isHigh ? alarm : line)(`${size(left)} to go until then`)
     return [used, line(`Compacts at ${size(compactAt)} (upright line)`), toGo]
   }
   const secs = Math.floor(now / 1000)
@@ -52,7 +53,7 @@ function linesOf(gauge: Gauge, now: number): Line[] {
 }
 
 /** A promotion counts for both limits, and says nothing of the context. Nobody says if it does for one model's. */
-export function wordsOf(gauge: Gauge, now: number, promo: Promo | null): Words {
-  const { percent, isHigh } = readingOf(gauge, now)
-  return { title: titleOf(gauge), percent, isHigh, lines: linesOf(gauge, now), bonus: gauge.kind === 'context' || gauge.kind === 'model_week' ? null : bonusOf(promo, now) }
+export function wordsOf(gauge: Gauge, now: number, promo: Promo | null, says?: Says): Words {
+  const { percent, isHigh } = readingOf(gauge, now, says)
+  return { title: titleOf(gauge), percent, isHigh, lines: linesOf(gauge, now, isHigh), bonus: gauge.kind === 'context' || gauge.kind === 'model_week' ? null : bonusOf(promo, now) }
 }

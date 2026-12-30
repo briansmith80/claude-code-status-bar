@@ -13,53 +13,38 @@ load test_helper
 
 # ── S-1: escape *text* is never decoded ───────────────────────────────
 
-@test "S-1: literal \\033 SGR text in model is not decoded (NO_COLOR => zero ESC)" {
+@test "S-1: escape text in model or cwd is never decoded" {
   # Under NO_COLOR the script emits no escapes of its own, so ANY real ESC byte
   # in the output could only have come from decoding the untrusted field text.
+  # Both at once: SGR text in the model, an OSC window-title in the cwd.
   run_statusline_env \
-    '{"cwd":"/tmp","model":{"display_name":"Opus\033[31mPWNED"},"context_window":{"used_percentage":10}}' \
+    '{"cwd":"/work/\033]0;PWNED\007x","model":{"display_name":"Opus\033[31mPWNED"},"context_window":{"used_percentage":10}}' \
     NO_COLOR=1 COLUMNS=200
   [ "$status" -eq 0 ]
-  [[ "$output" != *$'\x1b'* ]]            # no real ESC byte anywhere
-  [[ "$output" == *'\033[31mPWNED'* ]]   # the escape text survives as literal chars
-}
+  [[ "$output" != *$'\x1b'* ]] || { echo "real ESC byte"; return 1; }
+  [[ "$output" != *$'\x07'* ]] || { echo "real BEL (OSC terminator)"; return 1; }
+  [[ "$output" == *'\033[31mPWNED'* ]] || { echo "model text not literal: $output"; return 1; }
+  [[ "$output" == *']0;PWNED'* ]] || { echo "cwd text not rendered: $output"; return 1; }
 
-@test "S-1: literal OSC window-title injection via cwd is neutralised (NO_COLOR)" {
-  run_statusline_env \
-    '{"cwd":"/work/\033]0;PWNED\007x","model":{"display_name":"Opus"},"context_window":{"used_percentage":10}}' \
-    NO_COLOR=1 COLUMNS=200
-  [ "$status" -eq 0 ]
-  [[ "$output" != *$'\x1b'* ]]   # no real ESC
-  [[ "$output" != *$'\x07'* ]]   # no real BEL (OSC terminator)
-}
-
-@test "S-1: OSC title injection in model does not emit a set-title sequence even WITH colours" {
-  # Colours are on, so the output legitimately contains real ESC bytes (CLR_*).
-  # The injection check is therefore specific: the script never emits OSC ]0;
-  # (it only uses OSC ]8; for hyperlinks), so a real ESC]0; could only be decoded.
+  # OSC title injection in model, WITH colours: the output legitimately holds
+  # real ESC bytes (CLR_*), so the check is specific. The script never emits
+  # OSC ]0; (only ]8; for hyperlinks), so a real ESC]0; could only be decoded.
   run_statusline \
     '{"cwd":"/tmp","model":{"display_name":"Opus\033]0;PWNED\007"},"context_window":{"used_percentage":10}}'
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'\x1b'* ]]       # script colours are present (sanity)
-  [[ "$output" != *$'\x1b]0;'* ]]    # but no decoded set-window-title sequence
+  [[ "$output" == *$'\x1b'* ]] || { echo "no colours, check is void"; return 1; }
+  [[ "$output" != *$'\x1b]0;'* ]]    # no decoded set-window-title sequence
 }
 
 # ── S-3: raw ESC bytes are stripped from model / vim.mode ─────────────
 
-@test "S-3: a raw ESC byte in model is stripped by sanitize (NO_COLOR => zero ESC)" {
+@test "S-3: raw ESC bytes in model and vim.mode are stripped by sanitize" {
   local json
-  json="$(printf '{"cwd":"/tmp","model":{"display_name":"Op\033[31mus"},"context_window":{"used_percentage":10}}')"
+  json="$(printf '{"cwd":"/tmp","model":{"display_name":"Op\033[31mu\001\007\033s"},"vim":{"mode":"NOR\033[5mMAL"},"context_window":{"used_percentage":10}}')"
   run_statusline_env "$json" NO_COLOR=1 COLUMNS=200
   [ "$status" -eq 0 ]
-  [[ "$output" != *$'\x1b'* ]]           # raw ESC stripped
+  [[ "$output" != *$'\x1b'* ]] || { echo "raw ESC kept"; return 1; }
+  [[ "$output" != *$'\x01'* && "$output" != *$'\x07'* ]] || { echo "raw control byte kept"; return 1; }
   assert_plain_contains "Opus"           # the visible text rejoins cleanly
-}
-
-@test "S-3: a raw ESC byte in vim.mode is stripped by sanitize (NO_COLOR => zero ESC)" {
-  local json
-  json="$(printf '{"cwd":"/tmp","model":{"display_name":"Opus"},"vim":{"mode":"NOR\033[5mMAL"},"context_window":{"used_percentage":10}}')"
-  run_statusline_env "$json" NO_COLOR=1 COLUMNS=200
-  [ "$status" -eq 0 ]
-  [[ "$output" != *$'\x1b'* ]]           # raw ESC stripped
-  assert_plain_contains "NORMAL"         # the mode label rejoins cleanly
+  assert_plain_contains "NORMAL"         # so does the mode label
 }

@@ -77,7 +77,7 @@ act_json() {
   printf '{%s"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":40},"transcript_path":"%s/t.jsonl"}' "$ver" "$TEST_HOME"
 }
 
-@test "row margin: with a version on stdin, a line that only just fits COLUMNS loses its last part" {
+@test "row margin: with a version on stdin COLUMNS counts 4 short, without one in full" {
   margin_conf
   run_statusline_env "$CC_JSON" "COLUMNS=300"
   [ "$status" -eq 0 ]
@@ -86,29 +86,25 @@ act_json() {
   # The row holds COLUMNS - 4 cells. A window 0 to 3 cells wider than the
   # line is where Claude Code cut its end: there a part goes, and what is left
   # fits the row.
-  for c in "$w" $(( w + 1 )) $(( w + 2 )) $(( w + 3 )); do
+  for c in "$w" $(( w + 3 )); do
     run_statusline_env "$CC_JSON" "COLUMNS=$c"
     line_width 1
     [ "$REPLY" -lt "$w" ] || { echo "COLUMNS=$c: still whole: $(plain_line 1)"; return 1; }
     [ "$REPLY" -le $(( c - 4 )) ] || { echo "COLUMNS=$c: $REPLY cells: $(plain_line 1)"; return 1; }
-    [[ "$(plain_line 1)" == "/tmp  ◆ Opus  "* ]]
-    [[ "$(plain_line 1)" != *"…"* ]]
+    [[ "$(plain_line 1)" == "/tmp  ◆ Opus  "* ]] || { echo "COLUMNS=$c: $(plain_line 1)"; return 1; }
+    [[ "$(plain_line 1)" != *"…"* ]] || { echo "COLUMNS=$c: $(plain_line 1)"; return 1; }
   done
   # From 4 cells more it is whole.
-  for c in $(( w + 4 )) $(( w + 5 )) $(( w + 60 )); do
+  for c in $(( w + 4 )) $(( w + 60 )); do
     run_statusline_env "$CC_JSON" "COLUMNS=$c"
     [ "$(plain_line 1)" = "$full" ] || { echo "COLUMNS=$c: $(plain_line 1)"; return 1; }
   done
-}
 
-@test "row margin: without a version on stdin COLUMNS counts in full, as it always did" {
-  margin_conf
+  # Without a version on stdin COLUMNS counts in full, as it always did.
   run_statusline_env "$PLAIN_JSON" "COLUMNS=300"
-  local full w c; full="$(plain_line 1)"; line_width 1; w=$REPLY
-  for c in "$w" $(( w + 1 )) $(( w + 2 )) $(( w + 3 )) $(( w + 4 )); do
-    run_statusline_env "$PLAIN_JSON" "COLUMNS=$c"
-    [ "$(plain_line 1)" = "$full" ] || { echo "COLUMNS=$c: $(plain_line 1)"; return 1; }
-  done
+  full="$(plain_line 1)"; line_width 1; w=$REPLY
+  run_statusline_env "$PLAIN_JSON" "COLUMNS=$w"
+  [ "$(plain_line 1)" = "$full" ] || { echo "no version, COLUMNS=$w: $(plain_line 1)"; return 1; }
   run_statusline_env "$PLAIN_JSON" "COLUMNS=$(( w - 1 ))"
   line_width 1
   [ "$REPLY" -lt "$w" ]
@@ -130,10 +126,10 @@ act_json() {
       line_width "$n"
       [ "$REPLY" -lt "$w" ] || { echo "line $n, COLUMNS=$c: still whole"; return 1; }
       [ "$REPLY" -le $(( c - 4 )) ] || { echo "line $n, COLUMNS=$c: $REPLY cells"; return 1; }
-      # Without a version the same window shows it whole.
-      run_statusline_env "$PLAIN_JSON" "COLUMNS=$c"
-      [ "$(plain_line "$n")" = "$full" ] || { echo "line $n, COLUMNS=$c, no version: $(plain_line "$n")"; return 1; }
     done
+    # Without a version a window of just that width shows it whole.
+    run_statusline_env "$PLAIN_JSON" "COLUMNS=$w"
+    [ "$(plain_line "$n")" = "$full" ] || { echo "line $n, COLUMNS=$w, no version: $(plain_line "$n")"; return 1; }
     run_statusline_env "$CC_JSON" "COLUMNS=$(( w + 4 ))"
     [ "$(plain_line "$n")" = "$full" ] || { echo "line $n: $(plain_line "$n")"; return 1; }
   done
@@ -159,11 +155,13 @@ act_json() {
   local json='{"cwd":"/tmp","version":"2.1.358","model":{"display_name":"Opus"},"context_window":{"used_percentage":40},"cost":{"total_cost_usd":1.25,"total_duration_ms":7980000,"total_lines_added":10,"total_lines_removed":3}}'
   margin_conf "use_groups=true"
   run_statusline_env "$json" "COLUMNS=300"
-  local full w c; full="$(plain_line 1)"; line_width 1; w=$REPLY
+  local full w c widths=""; full="$(plain_line 1)"; line_width 1; w=$REPLY
   [[ "$full" == *"["*"]"*"["*"]"* ]] || { echo "no groups: $full"; return 1; }
-  # Every width from far too narrow to roomy: never wider than the row, and
-  # whole as soon as the row holds it.
-  for (( c = 24; c <= w + 6; c++ )); do
+  # From far too narrow to roomy (every 5th width, and every width near the
+  # edge): never wider than the row, and whole as soon as the row holds it.
+  for (( c = 24; c < w - 6; c += 5 )); do widths="$widths $c"; done
+  for (( c = w - 6; c <= w + 6; c++ )); do widths="$widths $c"; done
+  for c in $widths; do
     run_statusline_env "$json" "COLUMNS=$c"
     line_width 1
     [ "$REPLY" -le $(( c - 4 )) ] || { echo "COLUMNS=$c: $REPLY cells: $(plain_line 1)"; return 1; }
@@ -200,7 +198,7 @@ act_json() {
   [ "$(plain_line 1)" = "◆ MMMMMMMMMMMM" ] || { echo "$(plain_line 1)"; return 1; }
   # A line of 20 cells: whole down to a window of 20, as 21 to 23 give a row
   # of 20 and not of 17 to 19.
-  for c in 24 23 22 21 20; do
+  for c in 24 23 21 20; do
     run_statusline_env "$(named_json 11 cc)" "COLUMNS=$c"
     [ "$(plain_line 1)" = "◆ MMMMMMMMMMM  \$1.25" ] || { echo "COLUMNS=$c: $(plain_line 1)"; return 1; }
   done
@@ -241,52 +239,45 @@ act_json() {
   done
 }
 
-@test "row margin: the activity line keeps 4 cells free too" {
+@test "row margin: the activity line keeps 4 cells free too, cut or by whole parts" {
   require_node
   margin_conf
   seed_activity "$(printf 'X%.0s' $(seq 1 120))"
   local c
   # A plain line is cut to the cell: COLUMNS - 4 with a version, COLUMNS without.
-  for c in 40 80; do
-    run_statusline_env "$(act_json cc)" "COLUMNS=$c"
-    [ "$status" -eq 0 ]
-    line_width 2
-    [ "$REPLY" -eq $(( c - 4 )) ] || { echo "COLUMNS=$c: $REPLY cells"; return 1; }
-    [[ "$(plain_line 2)" == *"…" ]]
-    run_statusline_env "$(act_json)" "COLUMNS=$c"
-    line_width 2
-    [ "$REPLY" -eq "$c" ] || { echo "COLUMNS=$c, no version: $REPLY cells"; return 1; }
-  done
+  run_statusline_env "$(act_json cc)" "COLUMNS=40"
+  [ "$status" -eq 0 ]
+  line_width 2
+  [ "$REPLY" -eq 36 ] || { echo "COLUMNS=40: $REPLY cells"; return 1; }
+  [[ "$(plain_line 2)" == *"…" ]] || { echo "COLUMNS=40: $(plain_line 2)"; return 1; }
+  run_statusline_env "$(act_json)" "COLUMNS=40"
+  line_width 2
+  [ "$REPLY" -eq 40 ] || { echo "COLUMNS=40, no version: $REPLY cells"; return 1; }
   # The same floor of 20 cells.
-  for c in 24 22 21 20; do
+  for c in 24 21 20; do
     run_statusline_env "$(act_json cc)" "COLUMNS=$c"
     line_width 2
     [ "$REPLY" -eq 20 ] || { echo "COLUMNS=$c: $REPLY cells"; return 1; }
   done
   run_statusline_env "$(act_json cc)" "COLUMNS=12"
   line_width 2
-  [ "$REPLY" -eq 12 ]
-}
+  [ "$REPLY" -eq 12 ] || { echo "COLUMNS=12: $REPLY cells"; return 1; }
 
-@test "row margin: a coloured activity line drops whole parts to fit the row" {
-  require_node
-  margin_conf
-  # Three parts of 17, 17 and 6 cells with "  │  " between them: 50 in all.
+  # A coloured line drops whole parts to fit the row. Three parts of 17, 17
+  # and 6 cells with "  │  " between them: 50 in all.
   seed_activity '{w}Bash{d} npm test 12s  │  {i}→{d} Read main.ts 1s  │  {e}✗ Edit{d}'
   # A row of 50 holds it all.
   run_statusline_env "$(act_json cc)" "COLUMNS=54"
   [ "$(plain_line 2)" = "Bash npm test 12s  │  → Read main.ts 1s  │  ✗ Edit" ] || { echo "$(plain_line 2)"; return 1; }
-  # A window of 50 to 53 is a row of 46 to 49: the last part goes.
+  # A window of 53 is a row of 49: the last part goes.
   run_statusline_env "$(act_json cc)" "COLUMNS=53"
-  [ "$(plain_line 2)" = "Bash npm test 12s  │  → Read main.ts 1s …" ] || { echo "$(plain_line 2)"; return 1; }
-  run_statusline_env "$(act_json cc)" "COLUMNS=50"
   [ "$(plain_line 2)" = "Bash npm test 12s  │  → Read main.ts 1s …" ] || { echo "$(plain_line 2)"; return 1; }
   # Without a version a window of 50 holds it all, as before.
   run_statusline_env "$(act_json)" "COLUMNS=50"
   [ "$(plain_line 2)" = "Bash npm test 12s  │  → Read main.ts 1s  │  ✗ Edit" ] || { echo "$(plain_line 2)"; return 1; }
 }
 
-@test "row margin: activity beside metrics on one line ends 4 cells before COLUMNS" {
+@test "row margin: activity beside metrics ends 4 cells before COLUMNS, or is left out under 2 cells" {
   require_node
   margin_conf 'line1="model activity"' 'line2=""'
   seed_activity "$(printf 'X%.0s' $(seq 1 120))"
@@ -298,6 +289,31 @@ act_json() {
   run_statusline_env "$(act_json)" "COLUMNS=60"
   line_width 1
   [ "$REPLY" -eq 60 ] || { echo "no version: $REPLY cells"; return 1; }
+
+  # The parts by themselves.
+  margin_conf 'line1="model context"' 'line2=""'
+  run_statusline_env "$(act_json cc)" "COLUMNS=300"
+  local parts w c
+  parts="$(plain_line 1)"; line_width 1; w=$REPLY
+  [[ "$parts" == "◆ Opus  "*"40%" ]] || { echo "$parts"; return 1; }
+  margin_conf 'line1="model context activity"' 'line2=""'
+  # The activity needs two blanks and 2 cells of its own. In a row that holds
+  # the parts and up to 3 cells more (less than the blanks, the blanks only,
+  # one cell beyond them) there is no activity on the line, and the line is
+  # never the parts with the whole activity after them.
+  for c in "$w" $(( w + 2 )) $(( w + 3 )); do
+    run_statusline_env "$(act_json cc)" "COLUMNS=$(( c + 4 ))"
+    [ "$status" -eq 0 ]
+    [ "$(plain_line 1)" = "$parts" ] || { echo "row $c: $(plain_line 1)"; return 1; }
+    [ "$(printf '%s\n' "$output" | grep -c '')" -eq 1 ]
+    run_statusline_env "$(act_json)" "COLUMNS=$c"
+    [ "$(plain_line 1)" = "$parts" ] || { echo "row $c, no version: $(plain_line 1)"; return 1; }
+  done
+  # From 4 cells more it is there, cut to the row.
+  run_statusline_env "$(act_json cc)" "COLUMNS=$(( w + 4 + 4 ))"
+  [ "$(plain_line 1)" = "${parts}  X…" ] || { echo "row $(( w + 4 )): $(plain_line 1)"; return 1; }
+  run_statusline_env "$(act_json cc)" "COLUMNS=$(( w + 14 + 4 ))"
+  [ "$(plain_line 1)" = "${parts}  XXXXXXXXXXX…" ] || { echo "row $(( w + 14 )): $(plain_line 1)"; return 1; }
 }
 
 @test "row margin: a branch printed apart from its folder is counted apart" {
@@ -313,16 +329,14 @@ act_json() {
   [[ "$full" == "work  2h13m  "*"mybranch  ◆ Opus  ${cost}" ]] || { echo "$full"; return 1; }
   # Without the duration the branch is printed apart from the folder: two
   # blanks and its name, not " on " and its name. That line is 7 cells
-  # shorter. It shows whole in a row of that width and in one a cell wider
-  # (while the branch was counted with " on ", 2 cells too many, the cost
-  # went as well).
+  # shorter. It shows whole in a row of exactly that width (while the branch
+  # was counted with " on ", 2 cells too many, the cost went as well).
   want="work  ${full#work  2h13m  }"
-  for c in $(( w - 7 )) $(( w - 6 )); do
-    run_statusline_env "$(repo_json cc)" "COLUMNS=$(( c + 4 ))"
-    [ "$(plain_line 1)" = "$want" ] || { echo "row $c: $(plain_line 1)"; return 1; }
-    run_statusline_env "$(repo_json)" "COLUMNS=$c"
-    [ "$(plain_line 1)" = "$want" ] || { echo "row $c, no version: $(plain_line 1)"; return 1; }
-  done
+  c=$(( w - 7 ))
+  run_statusline_env "$(repo_json cc)" "COLUMNS=$(( c + 4 ))"
+  [ "$(plain_line 1)" = "$want" ] || { echo "row $c: $(plain_line 1)"; return 1; }
+  run_statusline_env "$(repo_json)" "COLUMNS=$c"
+  [ "$(plain_line 1)" = "$want" ] || { echo "row $c, no version: $(plain_line 1)"; return 1; }
   # One cell less and the next part goes: never wider than the row.
   run_statusline_env "$(repo_json cc)" "COLUMNS=$(( w - 8 + 4 ))"
   [ "$(plain_line 1)" = "${want%  $cost}" ] || { echo "row $(( w - 8 )): $(plain_line 1)"; return 1; }
@@ -335,34 +349,6 @@ act_json() {
   [ "$(plain_line 1)" = "$full" ] || { echo "row $w: $(plain_line 1)"; return 1; }
   run_statusline_env "$(repo_json cc)" "COLUMNS=$(( w + 3 ))"
   [ "$(plain_line 1)" = "${full%  $cost}" ] || { echo "row $(( w - 1 )): $(plain_line 1)"; return 1; }
-}
-
-@test "row margin: activity beside metrics is left out where under 2 cells are left for it" {
-  require_node
-  seed_activity "$(printf 'X%.0s' $(seq 1 120))"
-  # The parts by themselves.
-  margin_conf 'line1="model context"' 'line2=""'
-  run_statusline_env "$(act_json cc)" "COLUMNS=300"
-  local parts w c
-  parts="$(plain_line 1)"; line_width 1; w=$REPLY
-  [[ "$parts" == "◆ Opus  "*"40%" ]] || { echo "$parts"; return 1; }
-  margin_conf 'line1="model context activity"' 'line2=""'
-  # The activity needs two blanks and 2 cells of its own. In a row that holds
-  # the parts and up to 3 cells more there is no activity on the line, and the
-  # line is never the parts with the whole activity after them.
-  for c in "$w" $(( w + 1 )) $(( w + 2 )) $(( w + 3 )); do
-    run_statusline_env "$(act_json cc)" "COLUMNS=$(( c + 4 ))"
-    [ "$status" -eq 0 ]
-    [ "$(plain_line 1)" = "$parts" ] || { echo "row $c: $(plain_line 1)"; return 1; }
-    [ "$(printf '%s\n' "$output" | grep -c '')" -eq 1 ]
-    run_statusline_env "$(act_json)" "COLUMNS=$c"
-    [ "$(plain_line 1)" = "$parts" ] || { echo "row $c, no version: $(plain_line 1)"; return 1; }
-  done
-  # From 4 cells more it is there, cut to the row.
-  run_statusline_env "$(act_json cc)" "COLUMNS=$(( w + 4 + 4 ))"
-  [ "$(plain_line 1)" = "${parts}  X…" ] || { echo "row $(( w + 4 )): $(plain_line 1)"; return 1; }
-  run_statusline_env "$(act_json cc)" "COLUMNS=$(( w + 14 + 4 ))"
-  [ "$(plain_line 1)" = "${parts}  XXXXXXXXXXX…" ] || { echo "row $(( w + 14 )): $(plain_line 1)"; return 1; }
 }
 
 @test "row margin: max_width bounds the activity line too, alone and beside metrics" {

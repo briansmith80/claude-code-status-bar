@@ -47,7 +47,8 @@ The only network requests the tool can make are:
   its own bar for that limit asks even with both switched off. This request goes only to Anthropic's servers. The token is passed to
   curl via stdin (never on the command line) and is never logged or stored by
   this tool; only the non-sensitive usage response is cached locally.
-- **Claude status check** (`show_claude_status`, off by default): fetches the
+- **Claude status check** (`show_claude_status`, off by default, also a switch
+  in the moving bars' settings tab): fetches the
   public status page `status.claude.com`. No information about you is sent.
 
 There are no other network calls, no third-party servers, and no telemetry

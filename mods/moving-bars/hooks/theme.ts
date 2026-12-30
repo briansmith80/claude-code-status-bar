@@ -30,23 +30,33 @@ export const THEMES: Record<string, Theme> = {
 
 export const THEME_NAMES = Object.keys(THEMES)
 
-export type Look = { theme: Theme; gradient: 'true' | 'false' | 'heat' }
+/** How the words after a bar are written. `warnAt` is the percent from which the context warns, or null for as Claude Code does it: close to the compact point. */
+export type Says = { isClock: boolean; hasForecast: boolean; warnAt: number | null }
+export const USUAL: Says = { isClock: false, hasForecast: true, warnAt: null }
+/** No percentage gets there. */
+const NEVER = 101
+export type Look = { theme: Theme; gradient: 'true' | 'false' | 'heat'; says: Says }
 
-export const DEFAULT_LOOK: Look = { theme: THEMES.default!, gradient: 'true' }
+export const DEFAULT_LOOK: Look = { theme: THEMES.default!, gradient: 'true', says: USUAL }
 
-// Reads colour_theme and bar_gradient the way the bar does: the conf is
-// sourced as shell, so the last uncommented assignment wins.
+// Reads these settings the way the bar does: the conf is sourced as shell, so
+// the last uncommented assignment wins, and an odd value means what it means there.
 export function parseConf(text: string): Look {
   let themeName = 'default'
   let gradient: Look['gradient'] = 'true'
+  const says: Says = { ...USUAL }
   for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(colour_theme|bar_gradient)\s*=\s*["']?([A-Za-z-]+)["']?/.exec(line)
+    const m = /^\s*(colour_theme|bar_gradient|usage_label|usage_forecast|context_warn_threshold)=["']?([\w-]*)["']?(?=\s*(?:[;#&|]|$))/.exec(line)
     if (!m) continue
-    if (m[1] === 'colour_theme') themeName = m[2]!
-    else if (m[2] === 'true' || m[2] === 'false' || m[2] === 'heat') gradient = m[2]
+    const value = m[2]!
+    if (m[1] === 'colour_theme') themeName = value
+    else if (m[1] === 'usage_label') says.isClock = value !== 'countdown'
+    else if (m[1] === 'usage_forecast') says.hasForecast = value === 'true' || value === ''
+    else if (m[1] === 'context_warn_threshold') says.warnAt = value === 'auto' || value === '' ? null : /^\d+$/.test(value) ? Number(value) : NEVER
+    else if (value === 'true' || value === 'false' || value === 'heat') gradient = value
   }
   // Own names only: `constructor` and the like are on every object.
-  return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient }
+  return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient, says }
 }
 
 // What the fill is painted with: a gradient's stops, or one flat colour.

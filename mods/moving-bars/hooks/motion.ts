@@ -62,7 +62,7 @@ export const CARD_MS = 15_000
 function pointedAt(life: Life, columns: number, now: number): { bar: Gauge; left: number } | null {
   const { pointer, props } = life
   if (pointer === null || now - pointer.at >= CARD_MS) return null
-  const { bars } = fitting(readAll(known(props, now).gauges, now), columns, props.isSmooth ? MOST : undefined)
+  const { bars } = fitting(readAll(known(props, now).gauges, now, props.look.says), columns, props.isSmooth ? MOST : undefined)
   const i = bars.findLastIndex(({ left }) => left <= pointer.x)
   const on = bars[i]
   if (on === undefined || (i === bars.length - 1 && pointer.x >= on.end)) return null
@@ -70,7 +70,7 @@ function pointedAt(life: Life, columns: number, now: number): { bar: Gauge; left
 }
 export function cardAt(life: Life, columns: number, now: number): Card | null {
   const on = pointedAt(life, columns, now)
-  return on && { ...wordsOf(on.bar, now, life.props.promo), left: on.left, columns }
+  return on && { ...wordsOf(on.bar, now, life.props.promo, life.props.look.says), left: on.left, columns }
 }
 
 /** What a bar has to say, whoever worked it out. */
@@ -106,7 +106,7 @@ export function advance(life: Pace, told: readonly Told[], isWorking: boolean, i
 export function step(life: Life, columns: number, isStill: boolean, now: number): { drawn: Drawn; isMoving: boolean } {
   const { props } = life
   const { gauges, isWorking, isDemo } = known(props, now)
-  const { bars, isMoving } = advance(life, gauges.map(gauge => ({ kind: gauge.kind, reading: readingOf(gauge, now) })), isWorking, isStill, now)
+  const { bars, isMoving } = advance(life, gauges.map(gauge => ({ kind: gauge.kind, reading: readingOf(gauge, now, props.look.says) })), isWorking, isStill, now)
   const scene = { bars, columns, t: now, isWorking, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
 
   return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: (isMoving || isDemo) && !isStill }

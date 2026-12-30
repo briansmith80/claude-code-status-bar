@@ -81,7 +81,9 @@ If you prefer the Claude Code plugin system:
 
 ## Moving bars
 
-An optional add-on: your context, 5-hour and weekly limits as bars that move, right above the message box. It works with or without the status bar.
+An optional add-on: your context, 5-hour and weekly limits as bars that move, right above the message box.
+
+**Want just the bars?** Install the add-on alone. **Want everything?** Have the status bar too: then the terminal also shows the model, the folder, the git branch and pull requests, and can warn you when Claude has trouble.
 
 <div align="center">
 
@@ -93,6 +95,7 @@ An optional add-on: your context, 5-hour and weekly limits as bars that move, ri
 - **The upright line** is an even pace on the two limits, and the point where Claude Code compacts on the context.
 - **They pulse when it is time to look**: over an even pace, or within 20k tokens of a compact. The words change to `▲` and what is left.
 - **Point at a bar** for a small card: when the limit resets and whether it lasts at this speed. **Click a bar**, or type `/bars panel`, for a panel with what fills your context, what the chat cost so far, and the settings.
+- **No file to edit.** `/bars settings` opens a tab with a switch for each part, a theme, and two ready looks: **Simple** (the model and the bars) or **Full**.
 - **One message when a limit reaches 90%**: when it runs out at this speed and when it resets.
 - **The agent list** is written in the same look: the name, model, time, context and cost of each agent.
 
@@ -108,7 +111,7 @@ Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars still`
 
 In a terminal the bars move in Claude Code's fullscreen layout. In the classic layout (the usual one inside tmux, or after `/tui classic`) the same bars hold still, and `/tui fullscreen` switches to the layout where they move. They also move in the desktop app's Code tab, and show as still bars in the VS Code panel.
 
-With the status bar you also get the model, the folder, the branch and the chat's numbers around the bars, as in the picture, and a choice of three places, listed under [Already use the status bar?](#already-use-the-status-bar). The bars use your `colour_theme`. Everything else is in [its own notes](mods/moving-bars/README.md).
+With the status bar you also pick one of three places for it all, listed under [Already use the status bar?](#already-use-the-status-bar). The bars use your `colour_theme`. Everything else is in [its own notes](mods/moving-bars/README.md).
 
 ### Already use the status bar?
 
@@ -177,7 +180,7 @@ auto_update=false           # opt-in: install new versions in the background
 The rest:
 
 - [`statusline.conf.example`](statusline.conf.example): the full list, every option with its default.
-- [The web configurator](https://briansmith80.github.io/claude-code-status-bar/#configure): pick in the browser with a live preview, then copy the file.
+- [The web configurator](https://briansmith80.github.io/claude-code-status-bar/#configure): pick in the browser with a live preview, then copy the file. With the moving bars, `/bars settings` does it inside Claude Code.
 - `/claude-code-status-bar:configure`: a guided set-up inside Claude Code, if you installed the plugin.
 - [docs/configuration.md](docs/configuration.md): layouts of one to three lines, icons, every segment, the activity line, usage labels, notes on single options and the command-line flags.
 

@@ -109,7 +109,7 @@ async function readKept($: EngineInterface, ...names: string[]): Promise<string[
 async function readDress($: EngineInterface): Promise<Dress> {
   const [noColor, ...off] = await Promise.all([$.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
   const [text, kept, version] = await readKept($, 'statusline.conf', '.statusline-promo-cache', '.statusline-version')
-  const look: Look = noColor ? { theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
+  const look: Look = noColor ? { ...parseConf(text!), theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
   return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '' }
 }
 
@@ -550,7 +550,7 @@ function underRows(text: string, { demoFrom: from, isWorking, isHeld, hasChat, l
   if (spots.length === 0 || rows.length > maxRows) return null
   // The demo's numbers stand in for the real ones, each in its own bar.
   const demo = demoAt(now - from, now)
-  const made = new Map((demo?.gauges ?? []).map(gauge => [gauge.kind, readingOf(gauge, now)]))
+  const made = new Map((demo?.gauges ?? []).map(gauge => [gauge.kind, readingOf(gauge, now, look.says)]))
   const isStill = isHeld && demo === null
   const works = demo?.isWorking ?? isWorking
   pace ??= { kept: new Map(), last: now, wasWorking: false }
@@ -847,7 +847,7 @@ export const register: Register = on => {
     const isApart = e.surface === 'terminal' && rows >= ROOMY
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && rows > 0
-    const told = readAll(gauges, now)
+    const told = readAll(gauges, now, look.says)
     const wide = e.props.bodyColumns
     const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
@@ -883,7 +883,7 @@ export const register: Register = on => {
       return (
         <Box alignItems="center" gap="md">
           {gauges.map(gauge => {
-            const { name, used, percent, marker, note, isOver } = readingOf(gauge, now)
+            const { name, used, percent, marker, note, isOver } = readingOf(gauge, now, look.says)
             const line = marker === null ? '' : `, ${gauge.kind === 'context' ? 'compacts at' : 'even pace'} ${Math.round(marker)}%`
             return (
               <Box alignItems="center" gap="xs">

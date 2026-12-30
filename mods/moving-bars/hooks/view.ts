@@ -6,7 +6,7 @@
 import type { Gauge } from '../types'
 import { readingOf } from './reading'
 import type { Reading } from './reading'
-import type { Look } from './theme'
+import type { Look, Says } from './theme'
 import { fillFor } from './theme'
 
 /**
@@ -95,7 +95,7 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNo
 
 /** How long its note is decides where a bar goes. */
 export type Fit = { kind: Gauge['kind']; reading: { name: string; note: string } }
-export const readAll = <T extends Gauge>(gauges: readonly T[], now: number): (T & { reading: Reading })[] => gauges.map(gauge => ({ ...gauge, reading: readingOf(gauge, now) }))
+export const readAll = <T extends Gauge>(gauges: readonly T[], now: number, says?: Says): (T & { reading: Reading })[] => gauges.map(gauge => ({ ...gauge, reading: readingOf(gauge, now, says) }))
 /** Where a bar goes with its words, and if its note is one of them. */
 export type Place<T> = { bar: T; left: number; end: number; hasNote: boolean }
 /** The bars that fit side by side in so many columns, and how wide each is, `most` at most. First they all get shorter, then the notes go, and a bar goes last. */

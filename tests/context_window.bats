@@ -158,7 +158,7 @@ SHIM
   run_statusline_env '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":70,"context_window_size":200000,"total_input_tokens":140000}}' "DISABLE_AUTO_COMPACT=1"
   local plain
   plain="$(strip_ansi "$output")"
-  [[ "$plain" != *"│"* ]]
+  [[ "$plain" != *"│"* ]] || return 1
   assert_plain_not_contains "▲"
 }
 

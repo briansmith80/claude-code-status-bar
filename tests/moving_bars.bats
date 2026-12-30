@@ -102,7 +102,7 @@ ABOVE="context usage_5h usage_7d"
 @test "parts that show above leave their room to the others, and are still there" {
   run_statusline_env "$(full_json 200000)" "COLUMNS=80"
   local before; before="$(strip_ansi "$output")"
-  [[ "$before" != *'$1.25'* ]]
+  [[ "$before" != *'$1.25'* ]] || return 1
   run_statusline_env "$(full_json 200000)" "COLUMNS=80" "STATUSLINE_ABOVE=me-1 $ABOVE"
   local after part rest; after="$(strip_ansi "$output")"
   for part in 'eff:high' '$1.25' '2h13m' '50% of 200k' '5hr (' 'wk ('; do
@@ -189,7 +189,7 @@ seed_promo() {
   json="${json/\/tmp/$long}"
   write_conf 'line1="dir context usage_5h usage_7d"' 'line2=""' 'line3=""'
   run_statusline_env "$json" "COLUMNS=60"
-  [[ "$(strip_ansi "$output")" != *"$long"* ]]
+  [[ "$(strip_ansi "$output")" != *"$long"* ]] || return 1
   run_statusline_env "$json" "COLUMNS=60" "STATUSLINE_ABOVE=me-1 $ABOVE"
   [[ "$(strip_ansi "$output")" == *"$long"* ]]
 }
@@ -203,7 +203,7 @@ seed_promo() {
   json="$(full_json 200000)"; json="{\"transcript_path\":\"${tr}\",${json#\{}"
   write_conf 'line1="model context usage_5h usage_7d activity"' 'line2=""' 'line3=""'
   run_statusline_env "$json" "COLUMNS=100"
-  [[ "$(strip_ansi "$output")" != *"file-name.ts"* ]]
+  [[ "$(strip_ansi "$output")" != *"file-name.ts"* ]] || return 1
   run_statusline_env "$json" "COLUMNS=100" "STATUSLINE_ABOVE=me-1 $ABOVE"
   [[ "$(strip_ansi "$output")" == *"some/long/file-name.ts"* ]] || { strip_ansi "$output"; return 1; }
 }
@@ -246,12 +246,12 @@ seed_promo() {
   echo "show_cost=false" > "$d/statusline.conf"; echo "show_cost=true" > "$d/statusline.conf.before-settings"
   run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"statusline.conf.before-settings too"* ]]
+  [[ "$output" == *"statusline.conf.before-settings too"* ]] || return 1
   [ -f "$d/statusline.conf" ]
   [ -f "$d/statusline.conf.before-settings" ]
   run bash -c "printf 'y\ny\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"before-settings"* ]]
+  [[ "$output" != *"before-settings"* ]] || return 1
   [ ! -e "$d/statusline.conf" ]
   [ ! -e "$d/statusline.conf.before-settings" ]
 }

@@ -25,30 +25,29 @@ seed_usage_cache() {
 # A session's first render: no rate_limits on stdin yet.
 FIRST_RENDER='{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":40}}'
 
-@test "a cached 5h window that already reset is not shown" {
+@test "a window that already reset is dropped, from the cache or from stdin; live ones still show" {
+  # Cached 5h window that reset a month ago
   seed_usage_cache $(( -30 * 86400 )) $(( 4 * 86400 ))
   run_statusline "$FIRST_RENDER"
   assert_plain_not_contains "5hr"
   assert_plain_not_contains "64%"
   assert_plain_contains "28%"
-}
 
-@test "a cached weekly window that already reset is not shown" {
+  # Cached weekly window that reset a day ago
   seed_usage_cache $(( 3 * 3600 )) $(( -86400 ))
   run_statusline "$FIRST_RENDER"
   assert_plain_contains "64%"
   assert_plain_not_contains "28%"
-}
 
-@test "live cached windows still show with their countdowns" {
+  # Both live
   seed_usage_cache $(( 3 * 3600 )) $(( 4 * 86400 ))
   run_statusline "$FIRST_RENDER"
   assert_plain_contains "5hr"
   assert_plain_contains "64%"
   assert_plain_contains "28%"
-}
 
-@test "an expired stdin 5h window is not shown" {
+  # An expired stdin 5h window, with no cache behind it
+  rm -f "${TEST_HOME}/.claude/.statusline-usage-cache"
   local now; now=$(date +%s)
   run_statusline '{"cwd":"/tmp","model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":64,"resets_at":'"$(( now - 60 ))"'},"seven_day":{"used_percentage":28,"resets_at":'"$(( now + 86400 ))"'}}}'
   assert_plain_not_contains "64%"

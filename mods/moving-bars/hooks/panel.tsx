@@ -43,7 +43,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
   const width = Math.max(1, Math.min(MOST, columns - 2))
 
   const level = (gauge: Gauge): RenderElement => {
-    const reading = readingOf(gauge, now)
+    const reading = readingOf(gauge, now, look.says)
     const used = reading.used ?? 0
     const view = viewOf({ kind: gauge.kind, reading, shown: used, beat: 0 }, width, true, { bars: [], columns: width, t: 0, isWorking: false, isStill: true, look })
     if (!isTerminal)
@@ -85,7 +85,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
   // Once for both limits.
   const bonus = gauges.some(({ kind }) => kind !== 'context') ? bonusOf(promo, now) : null
   const sections = gauges.map(gauge => {
-    const { title, percent, isHigh, lines } = wordsOf(gauge, now, null)
+    const { title, percent, isHigh, lines } = wordsOf(gauge, now, null, look.says)
     return (
       <Box flexDirection="column">
         <Box width={width} justifyContent="space-between">

@@ -2,7 +2,7 @@
 
 Moving bars just above Claude Code's message box: how full the conversation is (`ctx`), your 5-hour limit (`5h`) and your weekly limit (`wk`). If your plan has a weekly limit for one model, that one gets a bar too (`fable`, `opus`), where there is room for four. They move when there is something to see.
 
-Needs Claude Code 2.1.358 or newer. The status bar is not needed, but the two work together.
+Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Everything:** have the status bar too, as the model, the folder, the git branch, pull requests and trouble at Claude come from there, in the terminal.
 
 - **They fill smoothly** instead of jumping to a new number. The context goes up while Claude works, not only when it is done.
 - **A shine runs along them** while Claude works.
@@ -128,7 +128,8 @@ If less motion is asked for on your computer or in Claude Code, the bars hold st
 Click a bar and then `Settings`, or type `/bars settings`. In a low window, scroll down in the panel for the rest.
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
-- `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows everything in the list.
+- `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows everything in the list but **Claude status**, which you switch on yourself.
+- **Claude status** warns you of trouble at Claude, and shows nothing while all is well. The status bar then asks the public page `status.claude.com` every few minutes, and sends nothing about you. It is off until you switch it on.
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.
@@ -169,12 +170,11 @@ Nothing is sent anywhere, and it never reads your login.
 
 ## Where the numbers come from
 
-From Claude Code itself, so there is no extra login and nothing is sent anywhere. Only the weekly limit of one model comes from the status bar, as Claude Code doesn't tell a mod about it. The mod keeps your last limits, which of them it told you about and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`. An open session that has been idle picks up newer limits from your other sessions within a minute.
+From Claude Code itself, so there is no extra login and nothing is sent anywhere. Only the weekly limit of one model comes from the status bar, as Claude Code doesn't tell a mod about it. The mod keeps your last limits, which of them it told you about and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`, and the words after a bar follow `usage_label`, `usage_forecast` and `context_warn_threshold`. With the forecast off, the card and the 90% message still say whether a limit lasts. An open session that has been idle picks up newer limits from your other sessions within a minute.
 
 ## What it doesn't do
 
 - It knows of extra usage and of the weekly limit of one model from the status bar, so without that installed it can't tell you. `show_usage_promo=false` turns it off in both.
-- `usage_label`, `usage_forecast` and `context_warn_threshold` in `statusline.conf` have no effect here.
 
 ## Try a copy from disk
 

@@ -29,6 +29,11 @@ export const SETTINGS: readonly Setting[] = [
   one('words', 'show_ahead_behind', 'Push and pull', true, { token: 'ahead_behind', like: /^[↓↑]\d+( ↑\d+)?$/ }),
   one('words', 'show_stash', 'Stashes', true, { token: 'stash', like: /stash:\d/ }),
   one('words', 'show_pr', 'Pull request', true, { token: 'pr', like: /^PR #\d/ }),
+  one('words', 'show_worktree', 'Worktree', true, { token: 'worktree', like: /^⊞ / }),
+  one('words', 'show_agent', 'Agent name', true, { token: 'agent', like: /^▸ / }),
+  one('words', 'show_vim_mode', 'Vim mode', true, { token: 'vim', like: /^(NORMAL|INSERT|REPLACE|VISUAL.*)$/ }),
+  // It asks a website, so no look switches it on. No `like`: an outage that the status bar tells is never hidden here, whatever the file seems to say.
+  one('words', 'show_claude_status', 'Claude status', false, { token: 'claude_status', isApart: true }),
   one('work', 'show_activity', "Claude's work", true, { token: 'activity' }),
   one('work', 'show_tool_counts', 'Tool counts', true),
   one('work', 'subagent_rows', 'Agent rows', true, { isApart: true }),

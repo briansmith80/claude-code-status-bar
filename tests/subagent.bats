@@ -27,10 +27,10 @@ run_subagent() {
   require_node
   now="$(now_ms)"
   run_subagent "{\"columns\":110,\"tasks\":[{\"id\":\"t1\",\"type\":\"local_agent\",\"status\":\"running\",\"label\":\"Audit usage parsing\",\"startTime\":$((now - 90000)),\"tokenCount\":12400,\"tokenSamples\":[0,2050,4100,6150,8200,10250,12400]}]}"
-  [[ "$plain" == *'"id":"t1"'* ]]
-  [[ "$plain" == *"⚒ Audit usage parsing"* ]]
-  [[ "$plain" == *"1m3"* ]]  # 1m30s..1m39s; tolerant of seconds ticking over
-  [[ "$plain" == *"12.4k tok"* ]]
+  [[ "$plain" == *'"id":"t1"'* ]] || return 1
+  [[ "$plain" == *"⚒ Audit usage parsing"* ]] || return 1
+  [[ "$plain" == *"1m3"* ]] || return 1  # 1m30s..1m39s; tolerant of seconds ticking over
+  [[ "$plain" == *"12.4k tok"* ]] || return 1
   [[ "$plain" == *"tok/s"* ]]
 }
 
@@ -38,7 +38,7 @@ run_subagent() {
   require_node
   now="$(now_ms)"
   run_subagent "{\"columns\":110,\"tasks\":[{\"id\":\"a\",\"status\":\"completed\",\"label\":\"done thing\",\"startTime\":$((now - 5000)),\"tokenCount\":500},{\"id\":\"b\",\"status\":\"failed\",\"label\":\"broken thing\",\"startTime\":$((now - 5000)),\"tokenCount\":100}]}"
-  [[ "$plain" == *"✓ done thing"* ]]
+  [[ "$plain" == *"✓ done thing"* ]] || return 1
   [[ "$plain" == *"✗ broken thing"* ]]
 }
 
@@ -46,7 +46,7 @@ run_subagent() {
   require_node
   now="$(now_ms)"
   raw="$(printf '%s' "{\"columns\":110,\"tasks\":[{\"id\":\"t1\",\"status\":\"running\",\"label\":\"x\",\"startTime\":$((now - 5000)),\"tokenCount\":100}]}" | NO_COLOR=1 node "$SUBAGENT")"
-  [[ "$raw" != *$'\x1b'* ]]
+  [[ "$raw" != *$'\x1b'* ]] || return 1
   [[ "$raw" == *'"id":"t1"'* ]]
 }
 
@@ -68,7 +68,7 @@ run_subagent() {
   require_node
   now="$(now_ms)"
   run_subagent "{\"columns\":110,\"tasks\":[{\"status\":\"running\",\"label\":\"no id row\",\"startTime\":$((now - 5000)),\"tokenCount\":100},{\"id\":\"keep\",\"status\":\"running\",\"label\":\"styled row\",\"startTime\":$((now - 5000)),\"tokenCount\":100}]}"
-  [[ "$plain" != *"no id row"* ]]
+  [[ "$plain" != *"no id row"* ]] || return 1
   [[ "$plain" == *"styled row"* ]]
 }
 

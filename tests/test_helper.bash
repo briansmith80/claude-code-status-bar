@@ -88,6 +88,12 @@ run_statusline_env() {
   status=$?
 }
 
+# The address of a local file or folder for curl: Windows' own curl wants
+# file:///C:/..., not the path Git Bash knows it by.
+file_url() {
+  if command -v cygpath > /dev/null 2>&1; then printf 'file:///%s' "$(cygpath -m "$1")"; else printf 'file://%s' "$1"; fi
+}
+
 # Strip ANSI escape sequences (CSI, OSC) from input.
 # Reads from $1 if given, else from stdin.
 # Real ESC/BEL bytes are interpolated because BSD sed (macOS) does not

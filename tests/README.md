@@ -20,14 +20,14 @@ The suite covers schema parsing, segments, all eight themes (truecolour, 256-col
 From the repo root:
 
 ```bash
-bats tests/
+scripts/test.sh            # everything, four files at once
+scripts/test.sh quick      # without the slow files: for between two edits
+scripts/test.sh git usage  # the files with one of these words in their name
 ```
 
-Run a single file:
+It prints what failed and one line at the end. Run everything before a release. If `bats` is not on your PATH, say where it is: `BATS=~/bats-core/bin/bats scripts/test.sh`.
 
-```bash
-bats tests/basic.bats
-```
+One file on its own also works the usual way: `bats tests/basic.bats`.
 
 ## Layout
 

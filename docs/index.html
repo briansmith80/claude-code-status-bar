@@ -415,14 +415,15 @@
     <div class="wrap">
       <p class="kicker">New &#183; Optional add-on</p>
       <h2>Bars that move while Claude works</h2>
-      <p class="sub">Your context, 5-hour limit and weekly limit as bars right above the message box. They move in the terminal and in the desktop app's Code tab, and show as still bars in the VS Code panel. You don't need the status bar for them, but the two fit together.</p>
+      <p class="sub">Your context, 5-hour limit and weekly limit as bars right above the message box. They move in the terminal and in the desktop app's Code tab, and show as still bars in the VS Code panel.</p>
+      <p class="sub"><b>Want just the bars?</b> Install the add-on alone. <b>Want everything?</b> Have the status bar too: then the terminal also shows the model, the folder, the git branch and pull requests, and can warn you when Claude has trouble.</p>
       <div class="vis-scroll"><img class="deep-vis" src="assets/moving-bars-demo.svg" loading="lazy" style="aspect-ratio:968/216" alt="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead."></div>
       <ul class="points">
         <li><b>They fill smoothly</b> while Claude works, and rest when nothing happens. <b>The upright line</b> is an even pace on the two limits, and the point where Claude Code compacts on the context. Go past the pace, or come within 20k tokens of a compact, and the bar pulses and the words say what is left.</li>
-        <li><b>Point at a bar</b> and a small card says when the limit resets, where an even pace would be and whether it lasts. <b>Click a bar</b>, or type <code>/bars panel</code>, for a panel with all of it, what fills your context and what the chat cost so far. The panel has a <b>Settings tab</b> to pick a look and a theme or switch each part on and off. It writes a few lines at the end of <code>statusline.conf</code> and makes a copy first.</li>
+        <li><b>Point at a bar</b> and a small card says when the limit resets, where an even pace would be and whether it lasts. <b>Click a bar</b>, or type <code>/bars panel</code>, for a panel with all of it, what fills your context and what the chat cost so far.</li>
+        <li><b>No file to edit:</b> <code>/bars settings</code> opens a tab with a switch for each part, a theme, and two ready looks, <b>Simple</b> or <b>Full</b>. It writes a few lines at the end of <code>statusline.conf</code> and makes a copy first.</li>
         <li><b>A line of what Claude is doing:</b> the tool it is using and for how long, a mark for each of its last steps, and how often it used each tool.</li>
         <li><b>One message at 90% of a limit:</b> when it runs out at this speed and when it resets. Once for each limit, not in every window you have open.</li>
-        <li><b>With the status bar, its words sit around them:</b> the model and its effort beside the bars, and the folder, the branch and what the chat used under the message box.</li>
         <li><b>The agent list in the same look:</b> each agent's name, model, time, context and cost. <code>/bars off</code> gives the rows back to the <code>status-bar-agent-rows</code> add-on if you have it, and <b>Agent rows</b> off in the Settings tab gives them back to Claude Code.</li>
       </ul>
       <div class="two" style="margin-top:14px;gap:14px">
@@ -515,7 +516,7 @@
   <section id="configure" class="reveal">
     <div class="wrap">
       <h2>Build exactly the bar you want</h2>
-      <p class="sub">Pick a theme, drag segments onto up to three lines, and watch a live, true-to-terminal preview. Then copy the config, copy a one-paste install command, or download your <code>statusline.conf</code>.</p>
+      <p class="sub">Pick a theme, drag segments onto up to three lines, and watch a live, true-to-terminal preview. Then copy the config, copy a one-paste install command, or download your <code>statusline.conf</code>. With the <a href="#moving-bars">moving bars</a> you can also switch parts on and off inside Claude Code: type <code>/bars settings</code>.</p>
       <div id="cfg" class="cfg">
         <div class="cfg-term" id="cfg-term">
           <div class="term-bar">

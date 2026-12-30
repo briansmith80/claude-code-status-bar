@@ -2,7 +2,9 @@
 // the words after it. The terminal, the desktop app and VS Code all ask here.
 
 import type { Gauge } from '../types'
-import { duration, forecast, pacingTarget, WINDOW_SECS } from './pacing'
+import { clockOf, duration, forecast, pacingTarget, WINDOW_SECS } from './pacing'
+import { USUAL } from './theme'
+import type { Says } from './theme'
 
 export type Reading = {
   name: string
@@ -34,12 +36,12 @@ export function size(tokens: number): string {
   return `${Math.floor(tokens / 1e6)}${tenths > 0 ? `.${tenths}` : ''}M`
 }
 
-export function readingOf(gauge: Gauge, now: number): Reading {
+export function readingOf(gauge: Gauge, now: number, says: Says = USUAL): Reading {
   if (gauge.kind === 'context') {
     const { tokens, window, compactAt } = gauge
     const used = tokens === null ? null : within((tokens / window) * 100)
     const left = tokens === null || compactAt === null ? null : compactAt - tokens
-    const isHigh = left === null ? used !== null && used >= FULL : left <= NEAR
+    const isHigh = used !== null && (says.warnAt !== null ? Math.round(used) >= says.warnAt : left === null ? used >= FULL : left <= NEAR)
     return {
       name: NAMES.context,
       used,
@@ -54,7 +56,7 @@ export function readingOf(gauge: Gauge, now: number): Reading {
   const secs = Math.floor(now / 1000)
   const reset = Math.floor(gauge.resetAt / 1000)
   const whole = Math.floor(gauge.used)
-  const runsOut = forecast(reset, WINDOW_SECS[gauge.kind], whole, secs)
+  const runsOut = !says.hasForecast ? null : forecast(reset, WINDOW_SECS[gauge.kind], whole, secs)
   const isModel = gauge.kind === 'model_week'
   return {
     name: isModel ? gauge.model.toLowerCase() : NAMES[gauge.kind],
@@ -62,7 +64,7 @@ export function readingOf(gauge: Gauge, now: number): Reading {
     percent: `${whole}%`,
     marker: pacingTarget(reset, WINDOW_SECS[gauge.kind], secs),
     // The week of one model ends with the other one's.
-    note: runsOut !== null ? `▲ ${runsOut}` : isModel ? '' : duration(reset - secs),
+    note: runsOut !== null ? `▲ ${runsOut}` : isModel ? '' : says.isClock ? clockOf(reset, WINDOW_SECS[gauge.kind]) : duration(reset - secs),
     isOver: runsOut !== null,
     isHigh: gauge.used >= HIGH,
   }

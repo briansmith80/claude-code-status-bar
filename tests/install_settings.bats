@@ -96,7 +96,7 @@ assert_untouched() {
   setup_install
   printf '{"permissions":{"deny":["Read(C:/Users/Jos\351/**)"]}}\n' > "$SETTINGS"
   assert_untouched
-  [[ "$output" == *"Could not update settings automatically"* ]]
+  [[ "$output" == *"Could not update settings automatically"* ]] || return 1
   [[ "$output" == *'"statusLine": {'* ]]
 }
 
@@ -119,7 +119,7 @@ assert_untouched() {
   for text in '{"a":1, // note\n"b":2}' '{"a":1,}' '' '[]' 'null'; do
     printf "$text" > "$SETTINGS"
     assert_untouched || { echo "with: $text" >&2; return 1; }
-    [[ "$output" == *"Could not update settings automatically"* ]]
+    [[ "$output" == *"Could not update settings automatically"* ]] || return 1
   done
 }
 

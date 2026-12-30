@@ -28,6 +28,15 @@ export function forecast(resetEpoch: number, windowSecs: number, usedPct: number
   return secs < toReset ? duration(secs) : null
 }
 
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+/** When it resets, to the nearest hour: `2pm`, or `fri,3am` for a week. As `usage_label=clock` has it. */
+export function clockOf(resetEpoch: number, windowSecs: number): string {
+  const then = new Date(Math.floor((resetEpoch + 1800) / 3600) * 3600e3)
+  const hours = then.getHours()
+  const time = `${hours % 12 || 12}${hours < 12 ? 'am' : 'pm'}`
+  return windowSecs > 86400 ? `${DAYS[then.getDay()]},${time}` : time
+}
+
 export function duration(secs: number): string {
   if (secs <= 0) return 'now'
   const d = Math.floor(secs / 86400)

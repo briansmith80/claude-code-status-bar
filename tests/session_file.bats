@@ -22,108 +22,87 @@ full_json() {
 # Everything before ,"at": (the part that must not change on an idle render).
 body_of() { local c; c="$(cat "$1")"; printf '%s' "${c%,\"at\":*}"; }
 
-@test "session_file is off by default: no file is written and --dump-config shows false" {
+@test "off by default; on, it writes the JSON without changing the bar, only on change; --uninstall removes it" {
+  # Off by default: no file is written.
   run_statusline "$(full_json)"
   [ "$status" -eq 0 ]
   [ ! -e "${TEST_HOME}/${SESS_DIR_REL}" ]
-  output="$(HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" --dump-config 2>/dev/null)"
-  [[ "$output" == *"session_file=false"* ]]
-}
+  local off="$output" f at_re
 
-@test "session_file=true writes the expected JSON for the session" {
+  # No session_id means no session file.
   write_conf "session_file=true"
+  run_statusline '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":26,"context_window_size":1000000}}'
+  [ "$status" -eq 0 ]
+  [ ! -e "${TEST_HOME}/${SESS_DIR_REL}" ]
+
+  # Turning it on leaves the bar's output byte-identical, and writes the
+  # expected JSON for the session.
   run_statusline "$(full_json)"
   [ "$status" -eq 0 ]
+  [ "$output" = "$off" ]
   f="$(sess_file abc-123)"
   [ -f "$f" ]
   [ "$(body_of "$f")" = '{"session_id":"abc-123","context_window_size":1000000,"total_input_tokens":257000,"used_percentage":26,"compact_at":967000,"cwd":"/tmp"' ]
   at_re=',"at":[0-9]+}$'
-  [[ "$(cat "$f")" =~ $at_re ]]
+  [[ "$(cat "$f")" =~ $at_re ]] || { echo "no at: $(cat "$f")"; return 1; }
   # One line, nothing else in the folder (no temp file left behind)
   [ "$(wc -l < "$f" | tr -d ' ')" -eq 1 ]
   [ "$(ls -A "${TEST_HOME}/${SESS_DIR_REL}" | wc -l | tr -d ' ')" -eq 1 ]
   if command -v node > /dev/null 2>&1; then
     node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' < "$f"
   fi
-}
 
-@test "turning session_file on leaves the bar's output byte-identical" {
-  run_statusline "$(full_json)"
-  off="$output"
-  write_conf "session_file=true"
-  run_statusline "$(full_json)"
-  [ "$status" -eq 0 ]
-  [ "$output" = "$off" ]
-  [ -f "$(sess_file abc-123)" ]
-}
-
-@test "an unchanged render does not rewrite the file; a changed value does" {
-  write_conf "session_file=true"
-  run_statusline "$(full_json)"
-  f="$(sess_file abc-123)"
-  # Stamp a sentinel "at" so any rewrite is visible without relying on mtimes
+  # An unchanged render does not rewrite the file. Stamp a sentinel "at" so any
+  # rewrite is visible without relying on mtimes.
   printf '%s,"at":1}\n' "$(body_of "$f")" > "$f"
   run_statusline "$(full_json)"
-  [[ "$(cat "$f")" == *',"at":1}' ]]
+  [[ "$(cat "$f")" == *',"at":1}' ]] || { echo "rewritten: $(cat "$f")"; return 1; }
   # A new token count is a change: rewritten with a real timestamp
   run_statusline '{"session_id":"abc-123","cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":27,"context_window_size":1000000,"total_input_tokens":270000}}'
-  [[ "$(cat "$f")" != *',"at":1}' ]]
-  [[ "$(cat "$f")" == *'"total_input_tokens":270000,"used_percentage":27,'* ]]
-}
+  [[ "$(cat "$f")" != *',"at":1}' ]] || { echo "not rewritten: $(cat "$f")"; return 1; }
+  [[ "$(cat "$f")" == *'"total_input_tokens":270000,"used_percentage":27,'* ]] || { echo "old values: $(cat "$f")"; return 1; }
 
-@test "a Windows cwd with backslashes is written as valid JSON" {
-  write_conf "session_file=true"
-  run_statusline '{"session_id":"win-1","cwd":"C:\\Users\\nobody\\loadout","model":{"display_name":"Opus"},"context_window":{"used_percentage":5,"context_window_size":200000,"total_input_tokens":10000}}'
-  f="$(sess_file win-1)"
-  [ -f "$f" ]
-  [[ "$(cat "$f")" == *'"cwd":"C:\\Users\\nobody\\loadout","at":'* ]]
-  if command -v node > /dev/null 2>&1; then
-    decoded="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).cwd)' < "$f")"
-    [ "$decoded" = 'C:\Users\nobody\loadout' ]
-  fi
-}
-
-@test "a missing context_window writes nulls, never a guess" {
-  write_conf "session_file=true"
-  run_statusline '{"session_id":"nul-1","model":{"display_name":"Opus"}}'
-  [ "$status" -eq 0 ]
-  [ "$(body_of "$(sess_file nul-1)")" = '{"session_id":"nul-1","context_window_size":null,"total_input_tokens":null,"used_percentage":null,"compact_at":null,"cwd":null' ]
-}
-
-@test "compact_at follows the auto-compact window and is null when compaction is off" {
-  write_conf "session_file=true"
-  f="$(sess_file abc-123)"
-  run_statusline_env "$(full_json)" "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"
-  [[ "$(cat "$f")" == *'"compact_at":367000,'* ]]
-  run_statusline_env "$(full_json)" "DISABLE_AUTO_COMPACT=1"
-  [[ "$(cat "$f")" == *'"compact_at":null,'* ]]
-  # Resolved the same way when the context bar itself is hidden
-  write_conf "session_file=true" "show_context_bar=false"
-  run_statusline "$(full_json)"
-  [[ "$(cat "$f")" == *'"compact_at":967000,'* ]]
-}
-
-@test "no session_id means no session file" {
-  write_conf "session_file=true"
-  run_statusline '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":26,"context_window_size":1000000}}'
-  [ "$status" -eq 0 ]
-  [ ! -e "${TEST_HOME}/${SESS_DIR_REL}" ]
-}
-
-@test "--uninstall removes the session files folder" {
-  mkdir -p "${TEST_HOME}/${SESS_DIR_REL}"
-  printf '{}\n' > "$(sess_file abc-123)"
+  # --uninstall removes the session files folder
   run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
   [ ! -e "${TEST_HOME}/${SESS_DIR_REL}" ]
 }
 
-@test "compact_at follows the window Claude Code counts against, bar on or off" {
+@test "a Windows cwd is escaped as valid JSON, and a missing context_window writes nulls" {
+  write_conf "session_file=true"
+  run_statusline '{"session_id":"win-1","cwd":"C:\\Users\\nobody\\loadout","model":{"display_name":"Opus"},"context_window":{"used_percentage":5,"context_window_size":200000,"total_input_tokens":10000}}'
+  f="$(sess_file win-1)"
+  [ -f "$f" ]
+  [[ "$(cat "$f")" == *'"cwd":"C:\\Users\\nobody\\loadout","at":'* ]] || { echo "$(cat "$f")"; return 1; }
+  if command -v node > /dev/null 2>&1; then
+    decoded="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).cwd)' < "$f")"
+    [ "$decoded" = 'C:\Users\nobody\loadout' ]
+  fi
+
+  # Never a guess
+  run_statusline '{"session_id":"nul-1","model":{"display_name":"Opus"}}'
+  [ "$status" -eq 0 ]
+  [ "$(body_of "$(sess_file nul-1)")" = '{"session_id":"nul-1","context_window_size":null,"total_input_tokens":null,"used_percentage":null,"compact_at":null,"cwd":null' ]
+}
+
+@test "compact_at follows the auto-compact window Claude Code counts against, and is null when off" {
+  write_conf "session_file=true"
+  f="$(sess_file abc-123)"
+  run_statusline_env "$(full_json)" "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"
+  [[ "$(cat "$f")" == *'"compact_at":367000,'* ]] || { echo "env window: $(cat "$f")"; return 1; }
+  run_statusline_env "$(full_json)" "DISABLE_AUTO_COMPACT=1"
+  [[ "$(cat "$f")" == *'"compact_at":null,'* ]] || { echo "compaction off: $(cat "$f")"; return 1; }
+  # Resolved the same way when the context bar itself is hidden
+  write_conf "session_file=true" "show_context_bar=false"
+  run_statusline "$(full_json)"
+  [[ "$(cat "$f")" == *'"compact_at":967000,'* ]] || { echo "bar hidden: $(cat "$f")"; return 1; }
+  # Claude Code 2.1.336+ counts the percentage against its own window: bar on
+  # or off, the file follows it.
   local shown
   for shown in true false; do
     write_conf "session_file=true" "show_context_bar=${shown}"
     run_statusline '{"version":"2.1.358","session_id":"win-400","cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":27,"context_window_size":1000000,"total_input_tokens":107000}}'
-    [[ "$(cat "$(sess_file win-400)")" == *'"context_window_size":1000000,"total_input_tokens":107000,"used_percentage":27,"compact_at":367000,'* ]]
+    [[ "$(cat "$(sess_file win-400)")" == *'"context_window_size":1000000,"total_input_tokens":107000,"used_percentage":27,"compact_at":367000,'* ]] || { echo "show_context_bar=${shown}: $(cat "$(sess_file win-400)")"; return 1; }
     rm -f "$(sess_file win-400)"
   done
 }

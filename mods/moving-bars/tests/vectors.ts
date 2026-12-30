@@ -1,4 +1,4 @@
-// Shared pacing vectors, run against the TypeScript maths here (bars.test.tsx)
+// Shared pacing vectors, run against the TypeScript maths here (row.test.tsx)
 // and against the bash functions in statusline-command.sh (tests/moving_bars.bats
 // at the repo root parses this file, one case per line). Keep one case per
 // line in exactly this shape.

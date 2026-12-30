@@ -9,67 +9,45 @@ load test_helper
 
 JSON='{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":42}}'
 
-@test "CLAUDE_CONFIG_DIR: statusline.conf is read from the configured dir" {
+@test "CLAUDE_CONFIG_DIR: statusline.conf is read from it, trailing slash or not, and --dump-config shows it" {
   local cfg="${TEST_HOME}/custom-config"
   mkdir -p "$cfg"
   printf 'show_model=false\n' > "${cfg}/statusline.conf"
   run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${cfg}" "COLUMNS=200"
   [ "$status" -eq 0 ]
   assert_plain_not_contains "Opus"
-}
-
-@test "CLAUDE_CONFIG_DIR: ~/.claude/statusline.conf is ignored when the var is set" {
-  local cfg="${TEST_HOME}/custom-config"
-  mkdir -p "$cfg"
-  write_conf "show_model=false"
-  run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${cfg}" "COLUMNS=200"
-  [ "$status" -eq 0 ]
-  assert_plain_contains "Opus"
-}
-
-@test "CLAUDE_CONFIG_DIR unset: ~/.claude/statusline.conf still applies" {
-  write_conf "show_model=false"
-  run_statusline_env "$JSON" "COLUMNS=200"
-  [ "$status" -eq 0 ]
-  assert_plain_not_contains "Opus"
-}
-
-@test "CLAUDE_CONFIG_DIR with a trailing slash still finds statusline.conf" {
-  local cfg="${TEST_HOME}/custom-config"
-  mkdir -p "$cfg"
-  printf 'show_model=false\n' > "${cfg}/statusline.conf"
   run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${cfg}/" "COLUMNS=200"
   [ "$status" -eq 0 ]
   assert_plain_not_contains "Opus"
-}
-
-@test "CLAUDE_CONFIG_DIR: --dump-config reports the configured conf path" {
-  local cfg="${TEST_HOME}/custom-config"
-  mkdir -p "$cfg"
-  printf 'show_model=false\n' > "${cfg}/statusline.conf"
   run env CLAUDE_CONFIG_DIR="$cfg" HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" --dump-config
-  [[ "$output" == *"show_model=false"* ]]
+  [[ "$output" == *"show_model=false"* ]] || { echo "--dump-config: $output"; return 1; }
 }
 
-@test "CLAUDE_CONFIG_DIR without an install or conf keeps the ~/.claude install" {
-  # Multi-profile: a second profile dir whose settings.json still runs the
-  # ~/.claude install. Its conf must keep applying.
-  local cfg="${TEST_HOME}/second-profile"
-  mkdir -p "$cfg"
-  : > "${TEST_HOME}/.claude/statusline-command.sh"
+@test "CLAUDE_CONFIG_DIR: which of its conf and the ~/.claude one applies" {
+  local bare="${TEST_HOME}/bare-config" second="${TEST_HOME}/second-profile" own="${TEST_HOME}/custom-config"
+  mkdir -p "$bare" "$second" "$own"
   write_conf "show_model=false"
-  run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${cfg}" "COLUMNS=200"
+
+  # Unset: ~/.claude/statusline.conf applies.
+  run_statusline_env "$JSON" "COLUMNS=200"
   [ "$status" -eq 0 ]
   assert_plain_not_contains "Opus"
-}
 
-@test "CLAUDE_CONFIG_DIR with its own install wins over the ~/.claude install" {
-  local cfg="${TEST_HOME}/custom-config"
-  mkdir -p "$cfg"
+  # Set, and ~/.claude has no install: the ~/.claude conf is ignored.
+  run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${bare}" "COLUMNS=200"
+  [ "$status" -eq 0 ]
+  assert_plain_contains "Opus"
+
+  # Multi-profile: a second profile dir without an install or conf, whose
+  # settings.json still runs the ~/.claude install. Its conf must keep applying.
   : > "${TEST_HOME}/.claude/statusline-command.sh"
-  : > "${cfg}/statusline-command.sh"
-  write_conf "show_model=false"
-  run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${cfg}" "COLUMNS=200"
+  run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${second}" "COLUMNS=200"
+  [ "$status" -eq 0 ]
+  assert_plain_not_contains "Opus"
+
+  # A dir with its own install wins over the ~/.claude install.
+  : > "${own}/statusline-command.sh"
+  run_statusline_env "$JSON" "CLAUDE_CONFIG_DIR=${own}" "COLUMNS=200"
   [ "$status" -eq 0 ]
   assert_plain_contains "Opus"
 }

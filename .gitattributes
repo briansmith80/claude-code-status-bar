@@ -52,6 +52,7 @@ CHANGELOG.md linguist-documentation
 
 # ── Dev plumbing: keep in tree + CI, hide from the bar, out of archives ──
 tests/**       linguist-vendored export-ignore
+scripts/test.sh linguist-vendored export-ignore
 .github/**     export-ignore
 .gitattributes export-ignore
 .gitignore     export-ignore
