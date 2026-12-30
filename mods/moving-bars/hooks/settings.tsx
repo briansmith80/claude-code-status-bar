@@ -13,8 +13,8 @@ const TWO_WIDE = 34
 const SWITCH_WIDE = 28
 
 export type Turns = { pick: (picks: Picks) => void; theme: (name: string) => void; undo: () => void; back: () => void }
-/** `conf` is the file's text. `hasWords` says that the status bar is there, and drawn here. `kinds` are the limits the account has, or null where nobody knows yet. */
-type Shown = { conf: string; hasBlock: boolean; hasWords: boolean; isTerminal: boolean; isPlain: boolean; kinds: readonly Gauge['kind'][] | null; modelName: string | null; saved: Saved; columns: number; turns: Turns }
+/** `conf` is the file's text. `isMoving` says that bars can move on this surface. `hasWords` says that the status bar is there, and drawn here. `kinds` are the limits the account has, or null where nobody knows yet. */
+type Shown = { conf: string; hasBlock: boolean; hasWords: boolean; isTerminal: boolean; isMoving: boolean; isPlain: boolean; kinds: readonly Gauge['kind'][] | null; modelName: string | null; saved: Saved; columns: number; turns: Turns }
 
 const HEADS = [
   ['bar', 'Bars'],
@@ -23,13 +23,14 @@ const HEADS = [
   ['chat', 'What this chat used'],
 ] as const
 
-export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Select'>, { conf, hasBlock, hasWords, isTerminal, isPlain, kinds, modelName, saved, columns, turns }: Shown): RenderElement {
+export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Select'>, { conf, hasBlock, hasWords, isTerminal, isMoving, isPlain, kinds, modelName, saved, columns, turns }: Shown): RenderElement {
   const width = Math.max(1, columns - 2)
   const isBelow = isTerminal && hasWords && isUnder(conf)
   const isHere = (one: Setting): boolean => {
     const { where, key, kind, token } = one
     // Claude Code has its list of agents on every surface, wherever the bars are.
     if (key === 'subagent_rows') return true
+    if (key === 'bars_shine') return isMoving && !isPlain
     // Under the message box the status bar draws its own words, and this one is about the words above it.
     if (isBelow && token === undefined && where === 'work') return false
     // A limit that the account doesn't have needs no switch. Of the one for a model nothing is known while it is switched off.

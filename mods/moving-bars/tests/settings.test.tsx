@@ -43,7 +43,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === !['bars_under', 'show_claude_status'].includes(key))]).toEqual([conf, 'full', true])
     const both = changed(changed(simple, {}, 'dracula'), { show_stash: true })
     expect([conf, lookOf(both), themeOf(both), isSet(both, 'show_stash'), both.split('# >>>').length]).toEqual([conf, 'own', 'dracula', true, 2])
-    expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true', says: USUAL })
+    expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true', hasShine: true, says: USUAL })
     // By hand after the block, and it has the last word.
     expect(themeOf(changed(`${both}colour_theme=matrix\n`, { show_stash: false }))).toBe('matrix')
   }
@@ -54,7 +54,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● Tool counts|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
+  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● Tool counts|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
@@ -88,7 +88,7 @@ test('the bars and the panel follow at once', async ($, on) => {
   await ui.select({ key: 'theme', value: 'dracula' })
   await clock.settle()
   const [bars] = (await row.findAll({ type: 'Client' })) as unknown as { props: { props: { look: unknown } } }[]
-  expect([blockIn(now()!), bars!.props.props.look]).toEqual(['show_usage_7d=false\ncolour_theme=dracula\n', { theme: THEMES.dracula, gradient: 'true', says: USUAL }])
+  expect([blockIn(now()!), bars!.props.props.look]).toEqual(['show_usage_7d=false\ncolour_theme=dracula\n', { theme: THEMES.dracula, gradient: 'true', hasShine: true, says: USUAL }])
   // With none left the row goes, and comes back.
   await press('show_usage_5h')
   await press('show_context_bar')
@@ -126,7 +126,7 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Claude's work|● Tool counts|● Agent rows|● Cost", undefined])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● Tool counts|● Agent rows|● Cost", undefined])
   await press('show_tool_counts')
   expect([now()!.includes('show_tool_counts=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()
@@ -142,7 +142,7 @@ test('a look is picked with one press, on this surface where it changes somethin
   await ui.unmount()
   for (const surface of ['desktop', 'vscode']) {
     const other = (await $.ui.mount(pane(surface))) as never as Panel
-    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', '● Agent rows', '● Cost', 'Undo']])
+    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', ...(surface === 'desktop' ? ['● Shine on change'] : []), '● Agent rows', '● Cost', 'Undo']])
     await other.unmount()
   }
 })
@@ -376,7 +376,7 @@ for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Ba
 test('there is a switch for the limits that the account has, and for no others', async ($, on) => {
   on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, press, words, now } = await tabbed($, on, 'show_usage_7d=false\n', { hasLimits: () => false })
-  const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Settings\||\|● Model\|.*/g, '')
+  const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Settings\||\|● Shine on change\|.*/g, '')
   const inAnHour = new Date(Date.now() + HOUR).toISOString()
   // Before Claude's first answer nobody knows.
   expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
@@ -504,8 +504,8 @@ test('under the message box a bar fills by eighths of a cell and never changes i
   const spot = spotsIn(rowsIn(`5hr (2h1m) ${E}[32m███${E}[35m│${E}[2m░░░░░░${E}[0m 42%`))[0]!
   const seen = new Set<string>()
   for (let shown = 0; shown <= 100; shown += 0.7) {
-    const bars = [{ kind: spot.kind, reading: toldBy(spot), shown, beat: 1 }]
-    const drawn = plain(cellsOf(spot, viewOf(bars[0]!, spot.width, false, { bars, columns: 0, t: T + shown * 91, isWorking: true, isStill: false, look: DEFAULT_LOOK }), '#ff00af', false))
+    const bars = [{ kind: spot.kind, reading: toldBy(spot), shown, beat: 1, shine: (shown % 10) / 10 }]
+    const drawn = plain(cellsOf(spot, viewOf(bars[0]!, spot.width, false, { bars, columns: 0, t: T + shown * 91, isStill: false, look: DEFAULT_LOOK }), '#ff00af', false))
     expect([shown, cellsIn(drawn), drawn[3]]).toEqual([shown, 10, '│'])
     for (const cell of drawn) seen.add(cell)
   }
@@ -530,26 +530,30 @@ test('under the message box the status bar keeps its place and its words, and it
   await ui.unmount()
 })
 
-test('under the message box the bars move while Claude works, and stop when nobody draws them', async ($, on) => {
+test('under the message box a bar moves when its number does, and stops when nobody draws it', async ($, on) => {
   // Ten cells, as the status bar has them.
   const five = `5hr (2h1m) ${E}[32m████${E}[2m░░░░░░${E}[32m${E}[0m ${E}[32m42%${E}[0m`
   const { ui, line, draw, tick, stepsIn } = await under($, on, `${MODEL}  ${five}`)
   await tick(40)
   expect(await stepsIn(20)).toBe(0)
   await line.unmount()
-  const busy = await draw(undefined, { isWorking: true })
+  // That Claude works is no reason by itself.
+  const calm = await draw(undefined, { isWorking: true })
+  expect(await stepsIn(20)).toBe(0)
+  await calm.unmount()
+  const busy = await draw(`${MODEL}  ${five.replace('42%', '43%')}`, { isWorking: true })
   const looks = new Set<string>()
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     await tick()
     looks.add(JSON.stringify(await busy.drawn()))
   }
   // The shine runs along the fill: other colours, the same words.
-  expect([looks.size > 8, await rowsUnder(busy), (await stepsIn(10)) >= 9]).toEqual([true, ['◆ Opus  5hr (2h1m) ████▎░░░░░ 42%'], true])
+  expect([looks.size > 8, await rowsUnder(busy), (await stepsIn(2)) >= 1]).toEqual([true, ['◆ Opus  5hr (2h1m) ████▎░░░░░ 43%'], true])
   // A dialog covers it, or the status bar is switched off: it stops by itself.
   await busy.unmount()
   await tick(30)
   expect(await stepsIn(20)).toBe(0)
-  const again = await draw(undefined, { isWorking: true })
+  const again = await draw(`${MODEL}  ${five}`, { isWorking: true })
   expect((await stepsIn(10)) >= 9).toBe(true)
   // The number moved on: the fill goes there, and the words are right at once.
   await again.unmount()

@@ -554,8 +554,8 @@ function underRows(text: string, { demoFrom: from, isWorking, isHeld, hasChat, l
   const isStill = isHeld && demo === null
   const works = demo?.isWorking ?? isWorking
   pace ??= { kept: new Map(), last: now, wasWorking: false }
-  const { bars, isMoving } = advance(pace, spots.map(spot => ({ kind: spot.kind, reading: made.get(spot.kind) ?? toldBy(spot) })), works, isStill, now)
-  const scene: Scene = { bars, columns: 0, t: now, isWorking: works, isStill, look }
+  const { bars, isMoving } = advance(pace, spots.map(spot => ({ kind: spot.kind, reading: made.get(spot.kind) ?? toldBy(spot) })), works, look.hasShine, isStill, now)
+  const scene: Scene = { bars, columns: 0, t: now, isStill, look }
   const cells = (spot: Spot): Styled[] => cellsOf(spot, viewOf(bars.find(({ kind }) => kind === spot.kind)!, spot.width, false, scene), look.theme.pace, isPlain)
   return { rows: rows.map(row => drawnRow(row, cells, spot => made.get(spot.kind)?.percent.replace(/%$/, '') ?? null)), isMoving: (isMoving || demo !== null) && !isStill }
 }
@@ -1092,6 +1092,7 @@ export const register: Register = on => {
               hasBlock: blockIn(conf) !== '',
               hasWords: hasBar,
               isTerminal,
+              isMoving: e.surface === 'terminal' || e.surface === 'desktop',
               isPlain,
               // One that has a bar has a switch, whatever the last answer named.
               kinds: has && [...has, ...gauges.flatMap(({ kind }) => (kind === 'context' ? [] : [kind]))],

@@ -5,7 +5,8 @@ import { isSet } from '../hooks/conf'
 import { demoAt, DEMO_MS } from '../hooks/demo'
 import { clockOf, forecast, pacingTarget } from '../hooks/pacing'
 import { answered as afterAnswer, joined, renewed } from '../hooks/known'
-import { advance, begin, FRAME_MS, keepUp } from '../hooks/motion'
+import { advance, begin, FRAME_MS, keepUp, SHINE_MS, step } from '../hooks/motion'
+import type { Props } from '../hooks/motion'
 import { readingOf, size } from '../hooks/reading'
 import { boxesOf } from '../hooks/smooth'
 import { DEFAULT_LOOK, parseConf, THEME_NAMES, THEMES, USUAL } from '../hooks/theme'
@@ -26,7 +27,7 @@ test('the maths gives what the status bar gives', () => {
 test('the row never changes its width while it moves', () => {
   for (const columns of [14, 24, 40, 57, 75, 80, 111, 200]) {
     const widths = new Set<number>()
-    for (let used = 0; used <= 100; used += 0.7) for (const isPlain of [false, true]) widths.add([...text(scene(used, 100 - used, columns, { isWorking: true, t: T + used * 91 }), isPlain)].length)
+    for (let used = 0; used <= 100; used += 0.7) for (const isPlain of [false, true]) widths.add([...text(scene(used, 100 - used, columns, { t: T + used * 91 }), isPlain)].length)
     expect(widths.size).toBe(1)
     expect([...widths][0]! <= columns).toBe(true)
   }
@@ -90,14 +91,14 @@ test('over an even pace it says when the limit runs out', () => {
 })
 
 test('held still it does not change with time', () => {
-  const at = (t: number): string => JSON.stringify(rowOf(scene(95, 80, 100, { isStill: true, isWorking: true, t })))
+  const at = (t: number): string => JSON.stringify(rowOf(scene(95, 80, 100, { isStill: true, t })))
   expect(at(T)).toBe(at(T + 777))
 })
 
 test('every theme draws in the terminal and in the app', () => {
   for (const name of THEME_NAMES) {
     const look = { ...DEFAULT_LOOK, theme: THEMES[name]! }
-    const s = scene(63, 97, 100, { look, isWorking: true })
+    const s = scene(63, 97, 100, { look })
     expect(rowOf(s).every(({ color }) => color === undefined || /^#[0-9a-f]{6}$/.test(color))).toBe(true)
     expect(boxesOf(s).length).toBe(3)
   }
@@ -105,7 +106,7 @@ test('every theme draws in the terminal and in the app', () => {
 
 test('the app\'s boxes stay inside their track and fill it as far as was used', () => {
   for (let used = 0; used <= 100; used += 1.3) {
-    for (const one of boxesOf(scene(used, 50, 120, { isWorking: true, t: T + used * 37 }))) {
+    for (const one of boxesOf(scene(used, 50, 120, { t: T + used * 37 }))) {
       const end = Math.max(0, ...one.slices.map(({ left, width }) => left + width))
       expect(end <= one.width + 0.001).toBe(true)
       expect(one.marker !== null && one.marker >= 0 && one.marker < one.width).toBe(true)
@@ -583,15 +584,50 @@ test('a warning pulses for a few seconds, then it stands and nothing runs on', (
   expect(run(life, 2000, rest.now).isMoving).toBe(true)
 })
 
-test('under an even pace it rests as soon as the fill is there, and moves while Claude works', () => {
-  const life = begin(props(30), T)
-  const { now, isMoving } = run(life, 5000, T)
-  expect(isMoving).toBe(false)
-  life.props = props(30, { isWorking: true })
-  const busy = run(life, 2000, now)
-  expect(busy.isMoving && busy.changes > 20).toBe(true)
-  life.props = props(30)
-  expect(run(life, 200, busy.now).isMoving).toBe(false)
+test('a shine runs along a bar once when it moved, on that bar only, and not just because Claude works', () => {
+  const both = (tokens: number, used: number): Props => ({ ...props(used, { isWorking: true }), gauges: [room(tokens), five(used)] })
+  const life = begin(both(40_000, 30), T)
+  // They come in without one, or all would shine together.
+  const first = run(life, 5000, T)
+  expect([first.isMoving, run(life, 20_000, first.now).changes]).toEqual([false, 1])
+  /** Which bars shine at some time in the next seconds, how often one starts, and whether it is over then. */
+  let now = first.now + 20_000
+  const shining = (): [string, number, boolean] => {
+    const seen = new Set<string>()
+    let [starts, was, isMoving] = [0, false, false]
+    for (const end = now + 3000; now < end; now += 40) {
+      isMoving = step(life, 100, false, now).isMoving
+      const lit = [...life.kept].filter(([, one]) => now - one.shinesFrom < SHINE_MS).map(([kind]) => kind)
+      for (const kind of lit) seen.add(kind)
+      if (lit.length > 0 && !was) starts += 1
+      was = lit.length > 0
+    }
+    return [[...seen].join(), starts, isMoving]
+  }
+  life.props = both(46_000, 30)
+  expect(shining()).toEqual(['context', 1, false])
+  life.props = both(46_000, 31)
+  expect(shining()).toEqual(['five_hour', 1, false])
+  // Too little to see adds up until it can be seen.
+  life.props = both(46_600, 31)
+  expect(shining()).toEqual(['', 0, false])
+  life.props = both(47_200, 31)
+  expect(shining()).toEqual(['context', 1, false])
+  // What moved while nobody looked is no news once somebody does.
+  life.props = both(60_000, 40)
+  step(life, 100, true, now)
+  expect(shining()).toEqual(['', 0, false])
+  // Switched off, the fill still goes there.
+  life.props = { ...both(80_000, 40), look: parseConf('bars_shine=false') }
+  expect([shining(), life.kept.get('context')?.shown]).toEqual([['', 0, false], 40])
+})
+
+test('the shine is seen on the fill, and only there', () => {
+  const at = (shine: number | null): string => {
+    const is = scene(60, 40, 100)
+    return JSON.stringify(rowOf({ ...is, bars: is.bars.map((one, i) => ({ ...one, beat: 0, shine: i === 1 ? shine : null })) }))
+  }
+  expect([at(0.5) === at(null), at(0.5) === at(0.7), at(0) === at(null), at(1) === at(null)]).toEqual([false, false, true, true])
 })
 
 test('held still it is there at once and never moves', () => {

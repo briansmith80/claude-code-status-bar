@@ -20,6 +20,8 @@ export const SETTINGS: readonly Setting[] = [
   one('bar', 'show_usage_5h', '5-hour limit', true, { kind: 'five_hour' }),
   one('bar', 'show_usage_7d', 'Weekly limit', true, { kind: 'seven_day' }),
   one('bar', 'usage_scoped', 'Model weekly', true, { kind: 'model_week' }),
+  // How they look, so no part that a look picks.
+  one('bar', 'bars_shine', 'Shine on change', true, { isApart: true }),
   one('words', 'show_model', 'Model', true, { token: 'model', like: likeOf('model') }),
   one('words', 'show_effort', 'Effort', true, { token: 'effort', like: likeOf('effort') }),
   one('words', 'show_directory', 'Folder', true, { token: 'dir' }),

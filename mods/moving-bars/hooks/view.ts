@@ -11,11 +11,11 @@ import { fillFor } from './theme'
 
 /**
  * `shown` is how far the fill is, on its way to `reading.used`: only the fill moves, the words are right at once. `beat` is
- * how much of the pulse there is, from 0 to 1.
+ * how much of the pulse there is, from 0 to 1. `shine` is how far the shine is along the fill, from 0 to 1, or null without one.
  */
-export type Bar = { kind: Gauge['kind']; reading: Reading; shown: number; beat: number }
+export type Bar = { kind: Gauge['kind']; reading: Reading; shown: number; beat: number; shine: number | null }
 /** `t` drives the motion, in milliseconds. `isStill` holds everything where it is. The name of the bar that is `pointed` at lights up. */
-export type Scene = { bars: readonly Bar[]; columns: number; t: number; isWorking: boolean; isStill: boolean; look: Look; pointed?: Gauge['kind'] }
+export type Scene = { bars: readonly Bar[]; columns: number; t: number; isStill: boolean; look: Look; pointed?: Gauge['kind'] }
 export type View = {
   name: string
   isPointed: boolean
@@ -63,14 +63,14 @@ function along(stops: readonly Rgb[], at: number): Rgb {
 }
 const breath = (t: number, ms: number): number => (1 - Math.cos((2 * Math.PI * t) / ms)) / 2
 
-export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNote: boolean, { t, isWorking, isStill, look, pointed }: Scene): View {
+export function viewOf({ kind, reading, shown, beat, shine }: Bar, width: number, hasNote: boolean, { t, isStill, look, pointed }: Scene): View {
   const { name, percent, note, isOver, isHigh } = reading
   const filled = (shown / 100) * width
   const marker = reading.marker === null ? null : (reading.marker / 100) * width
   // A full limit stops the work, a full context only gets compacted: that one stays calm.
   const pulse = isStill ? 0 : beat * breath(t, isHigh && kind !== 'context' ? 800 : 1500)
-  // The shine runs along the fill, then rests a moment before the next one.
-  const shine = isWorking && !isStill ? ((t % 2200) / 1500) * (filled + 12) - 6 : null
+  // It comes in before the fill and goes out after it.
+  const lit = shine === null || isStill ? null : shine * (filled + 12) - 6
   const stops = fillFor(look, shown).map(rgb)
 
   return {
@@ -81,7 +81,7 @@ export function viewOf({ kind, reading, shown, beat }: Bar, width: number, hasNo
     colorAt: cell => {
       let c = along(stops, cell / Math.max(1, width - 1))
       if (isHigh || (isOver && marker !== null && cell + 1 > marker)) c = mix(c, WHITE, 0.5 * pulse)
-      const near = shine === null ? 0 : Math.exp(-(((cell - shine) / 2.4) ** 2))
+      const near = lit === null ? 0 : Math.exp(-(((cell - lit) / 2.4) ** 2))
       return hex(near > 0.02 ? mix(c, WHITE, 0.6 * near) : c)
     },
     percent,

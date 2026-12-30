@@ -40,9 +40,13 @@ const EASE_MS = 420
 /** While Claude is idle a warning pulses for so long after it came or grew, or after the work was done, and then it stands. */
 const WARNS_MS = 6000
 const FADES_MS = 800
+/** A shine runs along a bar once when that bar moved: each for itself, so they don't all go together. */
+export const SHINE_MS = 1500
+/** In percent. Less can hardly be seen, so it adds up until it can. */
+const MOVED = 0.5
 
-/** One bar as it was last drawn. */
-type Kept = { shown: number; alarm: string; warnsUntil: number }
+/** One bar as it was last drawn. `told` is what it said when it last shone, or would have. */
+type Kept = { shown: number; alarm: string; warnsUntil: number; told: number; shinesFrom: number }
 /** What moves on from one drawing to the next. */
 export type Pace = { kept: Map<string, Kept>; last: number; wasWorking: boolean }
 /** `pointer` is where the pointer rests, and since when. */
@@ -76,28 +80,35 @@ export function cardAt(life: Life, columns: number, now: number): Card | null {
 /** What a bar has to say, whoever worked it out. */
 export type Told = { kind: Gauge['kind']; reading: Reading }
 /** Moves every fill and every warning on to now. Says where they are, and whether anything still moves. */
-export function advance(life: Pace, told: readonly Told[], isWorking: boolean, isStill: boolean, now: number): { bars: Bar[]; isMoving: boolean } {
+export function advance(life: Pace, told: readonly Told[], isWorking: boolean, hasShine: boolean, isStill: boolean, now: number): { bars: Bar[]; isMoving: boolean } {
   const { kept } = life
   const by = isStill ? 1 : 1 - Math.exp(-Math.max(0, Math.min(250, now - life.last)) / EASE_MS)
   life.last = now
   const isDone = life.wasWorking && !isWorking
   life.wasWorking = isWorking
-  let isMoving = isWorking
+  let isMoving = false
 
   for (const kind of kept.keys()) if (!told.some(one => one.kind === kind)) kept.delete(kind)
   const bars = told.map(({ kind, reading }): Bar => {
     const used = reading.used ?? 0
-    const one = kept.get(kind) ?? { shown: 0, alarm: '', warnsUntil: 0 }
+    const one = kept.get(kind) ?? { shown: 0, alarm: '', warnsUntil: 0, told: used, shinesFrom: -Infinity }
     const alarm = reading.isOver || reading.isHigh ? `${reading.isHigh} ${reading.percent}` : ''
     if (alarm !== one.alarm || isDone) {
       one.alarm = alarm
       one.warnsUntil = alarm === '' ? 0 : now + WARNS_MS
     }
+    if (Math.abs(used - one.told) >= MOVED) {
+      one.told = used
+      // One that runs is not started again.
+      if (hasShine && !isStill && now - one.shinesFrom >= SHINE_MS) one.shinesFrom = now
+    }
     one.shown = Math.abs(used - one.shown) < 0.05 ? used : one.shown + (used - one.shown) * by
     kept.set(kind, one)
     const left = one.warnsUntil - now
-    if (one.shown !== used || left > 0) isMoving = true
-    return { kind, reading, shown: one.shown, beat: alarm === '' ? 0 : isWorking ? 1 : Math.max(0, Math.min(1, left / FADES_MS)) }
+    const shine = (now - one.shinesFrom) / SHINE_MS
+    const beat = alarm === '' ? 0 : isWorking ? 1 : Math.max(0, Math.min(1, left / FADES_MS))
+    if (one.shown !== used || beat > 0 || shine < 1) isMoving = true
+    return { kind, reading, shown: one.shown, beat, shine: shine < 1 && hasShine ? shine : null }
   })
   return { bars, isMoving }
 }
@@ -106,8 +117,8 @@ export function advance(life: Pace, told: readonly Told[], isWorking: boolean, i
 export function step(life: Life, columns: number, isStill: boolean, now: number): { drawn: Drawn; isMoving: boolean } {
   const { props } = life
   const { gauges, isWorking, isDemo } = known(props, now)
-  const { bars, isMoving } = advance(life, gauges.map(gauge => ({ kind: gauge.kind, reading: readingOf(gauge, now, props.look.says) })), isWorking, isStill, now)
-  const scene = { bars, columns, t: now, isWorking, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
+  const { bars, isMoving } = advance(life, gauges.map(gauge => ({ kind: gauge.kind, reading: readingOf(gauge, now, props.look.says) })), isWorking, props.look.hasShine, isStill, now)
+  const scene = { bars, columns, t: now, isStill, look: props.look, pointed: pointedAt(life, columns, now)?.bar.kind }
 
   return { drawn: props.isSmooth ? { runs: [], boxes: boxesOf(scene) } : { runs: rowOf(scene, props.isPlain), boxes: [] }, isMoving: (isMoving || isDemo) && !isStill }
 }

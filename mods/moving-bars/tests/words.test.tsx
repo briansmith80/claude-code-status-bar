@@ -837,12 +837,12 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
   on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${DOING}`)
-  /** The line of what Claude is doing, wherever it comes from. */
+  /** The line of what Claude is doing, wherever it comes from. How long a step takes here is up to the computer. */
   const doing = async (): Promise<string> => {
     await clock.advance(5)
     await clock.settle()
     const live = await ui.findAll({ type: 'Text', in: 'activity' }).catch(() => [])
-    return live.length > 0 ? live.map(one => one.text).join('').replace(/ {2,}/g, '|') : ((await wordsAbove(ui)).at(-1) ?? '')
+    return live.length > 0 ? live.map(one => one.text).join('').replace(/ {2,}/g, '|').replace(/[▂▃▄▅▆▇█]/g, '▁') : ((await wordsAbove(ui)).at(-1) ?? '')
   }
   expect([await left(), await doing()]).toEqual(['', '⠸ Bash git log 3s|│|[Bash 2]'])
   // Words alone, what an agent does by itself, and the end of a call that nobody heard of, change nothing.

@@ -25,13 +25,12 @@ export const T = 1_793_700_000_000
 export const room = (tokens: number | null, window = 200_000, compactAt: number | null = window - 33_000): Context => ({ kind: 'context', tokens, window, compactAt })
 export const bar = (gauge: Gauge) => {
   const reading = readingOf(gauge, T)
-  return { kind: gauge.kind, reading, shown: reading.used ?? 0, beat: 1 }
+  return { kind: gauge.kind, reading, shown: reading.used ?? 0, beat: 1, shine: 0.5 }
 }
 export const scene = (five: number, week: number, columns: number, more: Partial<Scene> = {}, tokens: number | null = five * 2000): Scene => ({
   bars: [bar(room(tokens)), bar({ kind: 'five_hour', used: five, resetAt: T + 2 * HOUR, at: T }), bar({ kind: 'seven_day', used: week, resetAt: T + 90 * HOUR, at: T })],
   columns,
   t: T,
-  isWorking: false,
   isStill: false,
   look: DEFAULT_LOOK,
   ...more,
@@ -464,8 +463,8 @@ export const BLOCKS = /[█░│▏▎▍▌▋▊▉]/g
 /** The rows as they are at rest: every fill where its number is. */
 export function atRest(text: string, isPlain = false, isGone?: (part: string) => boolean): Styled[][] {
   const rows = rowsIn(text, isGone)
-  const { bars } = advance({ kept: new Map(), last: T, wasWorking: false }, spotsIn(rows).map(spot => ({ kind: spot.kind, reading: toldBy(spot) })), false, true, T)
-  const view = (spot: Spot) => viewOf(bars.find(one => one.kind === spot.kind)!, spot.width, false, { bars, columns: 0, t: T, isWorking: false, isStill: true, look: DEFAULT_LOOK })
+  const { bars } = advance({ kept: new Map(), last: T, wasWorking: false }, spotsIn(rows).map(spot => ({ kind: spot.kind, reading: toldBy(spot) })), false, true, true, T)
+  const view = (spot: Spot) => viewOf(bars.find(one => one.kind === spot.kind)!, spot.width, false, { bars, columns: 0, t: T, isStill: true, look: DEFAULT_LOOK })
   return rows.map(row => drawnRow(row, spot => cellsOf(spot, view(spot), DEFAULT_LOOK.theme.pace, isPlain), () => null))
 }
 

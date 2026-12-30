@@ -5,7 +5,7 @@ Moving bars just above Claude Code's message box: how full the conversation is (
 Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Everything:** have the status bar too, as the model, the folder, the git branch, pull requests and trouble at Claude come from there, in the terminal.
 
 - **They fill smoothly** instead of jumping to a new number. The context goes up while Claude works, not only when it is done.
-- **A shine runs along them** while Claude works.
+- **A shine runs along a bar when it moves**, once and only on that bar, so you see which one went up. `ctx` does it most. Switch it off with **Shine on change** in the settings tab.
 - **They pulse when it is time to look.** The upright line on a limit is where an even spend would be. Go past it and the time changes: no longer when the limit resets, but `▲` and when you will run out. From 90% it pulses faster.
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
 - **The status bar's words sit around them**, if you have the status bar: the model and its effort beside the bars, the folder, the branch and the changes under the message box, and what the chat used at the right end of that row. What the chat used stands there in grey, without the status bar's cost colours.
@@ -133,7 +133,7 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.
-- Four settings are only known to the moving bars: `show_tool_counts`, for the list of how often each tool was used, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
+- Five settings are only known to the moving bars: `bars_shine`, for the shine, `show_tool_counts`, for the list of how often each tool was used, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
 - You only get a switch for the limits that your account has, once Claude has answered for the first time.
 - **Agent rows** is for the rows of the agent list under the message box. It is no part of a look: `Simple` and `Full` leave it as it is.

@@ -35,28 +35,31 @@ export type Says = { isClock: boolean; hasForecast: boolean; warnAt: number | nu
 export const USUAL: Says = { isClock: false, hasForecast: true, warnAt: null }
 /** No percentage gets there. */
 const NEVER = 101
-export type Look = { theme: Theme; gradient: 'true' | 'false' | 'heat'; says: Says }
+/** `hasShine` is for the mod alone: a shine runs along a bar when it moves. */
+export type Look = { theme: Theme; gradient: 'true' | 'false' | 'heat'; hasShine: boolean; says: Says }
 
-export const DEFAULT_LOOK: Look = { theme: THEMES.default!, gradient: 'true', says: USUAL }
+export const DEFAULT_LOOK: Look = { theme: THEMES.default!, gradient: 'true', hasShine: true, says: USUAL }
 
 // Reads these settings the way the bar does: the conf is sourced as shell, so
 // the last uncommented assignment wins, and an odd value means what it means there.
 export function parseConf(text: string): Look {
   let themeName = 'default'
   let gradient: Look['gradient'] = 'true'
+  let hasShine = true
   const says: Says = { ...USUAL }
   for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(colour_theme|bar_gradient|usage_label|usage_forecast|context_warn_threshold)=["']?([\w-]*)["']?(?=\s*(?:[;#&|]|$))/.exec(line)
+    const m = /^\s*(colour_theme|bar_gradient|bars_shine|usage_label|usage_forecast|context_warn_threshold)=["']?([\w-]*)["']?(?=\s*(?:[;#&|]|$))/.exec(line)
     if (!m) continue
     const value = m[2]!
     if (m[1] === 'colour_theme') themeName = value
+    else if (m[1] === 'bars_shine') hasShine = value === 'true'
     else if (m[1] === 'usage_label') says.isClock = value !== 'countdown'
     else if (m[1] === 'usage_forecast') says.hasForecast = value === 'true' || value === ''
     else if (m[1] === 'context_warn_threshold') says.warnAt = value === 'auto' || value === '' ? null : /^\d+$/.test(value) ? Number(value) : NEVER
     else if (value === 'true' || value === 'false' || value === 'heat') gradient = value
   }
   // Own names only: `constructor` and the like are on every object.
-  return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient, says }
+  return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient, hasShine, says }
 }
 
 // What the fill is painted with: a gradient's stops, or one flat colour.
