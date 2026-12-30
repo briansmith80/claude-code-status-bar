@@ -24,7 +24,7 @@ installed_version() {
 # A release 9.9.9 to update from, in a new folder ($remote_dir).
 # Usage: make_remote <text of the new statusline-command.sh>
 make_remote() {
-  remote_dir="$(mktemp -d "${BATS_TMPDIR:-/tmp}/cc-remote-XXXXXX")"
+  remote_dir="${TEST_HOME}/remote"; mkdir -p "$remote_dir"
   printf '9.9.9\n'              > "${remote_dir}/VERSION"
   printf '%s\n' "$1"            > "${remote_dir}/statusline-command.sh"
   printf '// new helper\n'      > "${remote_dir}/statusline-helper.js"
@@ -101,7 +101,6 @@ make_remote() {
   output="$(HOME="${TEST_HOME}" STATUSLINE_REPO_RAW="$(file_url "$remote_dir")" \
     bash "${STATUSLINE_SCRIPT}" --update 2>&1)"
   [[ "$output" == *"Already up to date"* ]] || { echo "$output"; return 1; }
-  rm -rf "${remote_dir}"
 }
 
 # ── Integrity-verified self-update (G1) ──────────────────────
@@ -150,7 +149,6 @@ EOF
   ! grep -q "tampered" "${TEST_HOME}/.claude/statusline-command.sh" || { echo "tampered file installed"; return 1; }
   # No staging files left behind.
   [ -z "$(find "${TEST_HOME}/.claude" -maxdepth 1 -name '*.update.*' 2>/dev/null)" ]
-  rm -rf "${remote_dir}"
 }
 
 # ── Opt-in auto-update (v2.12.0) ─────────────────────────────
@@ -170,7 +168,7 @@ EOF
   [ "$(installed_version)" = "$ver" ] || { echo "installed with auto_update=false"; return 1; }
 
   # auto_update=true does nothing when already current.
-  cur_dir="$(mktemp -d "${BATS_TMPDIR:-/tmp}/cc-remote-XXXXXX")"
+  cur_dir="${TEST_HOME}/remote-current"; mkdir -p "$cur_dir"
   printf '%s\n' "$ver" > "${cur_dir}/VERSION"
   write_conf "auto_update=true"
   cache_remote_version "$ver"
@@ -191,5 +189,4 @@ EOF
   # Cache cleared and lock released afterwards.
   [ ! -f "${TEST_HOME}/.claude/.statusline-update-cache" ]
   [ ! -d "${TEST_HOME}/.claude/.statusline-autoupdate.lock" ]
-  rm -rf "${remote_dir}" "${cur_dir}"
 }

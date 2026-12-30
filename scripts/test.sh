@@ -43,16 +43,20 @@ else
 fi
 [ -n "$picked" ] || { echo "no test file is named like: $*" >&2; exit 1; }
 
-out="$(mktemp -d "${TMPDIR:-/tmp}/statusline-tests-XXXXXX")" || exit 1
-trap 'rm -rf "$out"' EXIT
+# A short name: some tests look at how a long folder fits in a narrow window.
+out="$(mktemp -d "${TMPDIR:-/tmp}/sl-XXXXXX")" || exit 1
+# A bar's background job may hold a file for a moment after the last test, and
+# Windows deletes no open file.
+clean() { rm -rf "$out" 2> /dev/null || { sleep 2; rm -rf "$out"; }; }
+trap clean EXIT
 
 # Each worker takes the next file nobody has yet; making a folder is the claim.
 work() {
-  local f name
+  local f name nr=0
   for f in $picked; do
-    name="${f#tests/}"
+    name="${f#tests/}" nr=$(( nr + 1 ))
     mkdir "$out/$name.taken" 2> /dev/null || continue
-    bash "$bats" --tap "$f" > "$out/$name.tap" 2>&1
+    bash "$bats" --tap --tempdir "$out/$nr" "$f" > "$out/$name.tap" 2>&1
   done
 }
 
