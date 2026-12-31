@@ -18,12 +18,16 @@ export type Lower = { lead: number; wide: number }
 export type Raised = { words: string; busy: string }
 /** A call that Claude made `at`: what it is about, and how long the same command took `before`. A command (`isRun`) runs since `ranAt`, which is null before and after that, and `tookMs` is how long it did. `file` is the one a tool changes. */
 export type Doing = { id: string; name: string; about: string; key: string; at: number; before: number | null; isRun: boolean; ranAt: number | null; tookMs: number | null; file: string | null }
+/** A call that is done: how long it took, and whether it failed. */
+export type Step = { name: string; about: string; at: number; ms: number; isError: boolean }
 /** What came of a call the last time: how long it took, where that is known, and how often it failed in a row in this turn. */
 export type Known = { says: string; ms: number | null; fails: number }
 /** From a prompt to the end of Claude's work on it. `until` is null while it works, and `isCut` says that the person stopped it, or just said no to a call. */
-export type Turn = { from: number; until: number | null; files: string[]; isCut: boolean }
-/** What Claude is doing in this chat, and what is known of its calls, the latest last. `waits` says for what it waits, and `since` when something happened last. */
-export type Busy = { now: Doing[]; known: Record<string, Known>; turn: Turn | null; waits: string | null; since: number }
+export type Turn = { from: number; until: number | null; steps: number; files: string[]; isCut: boolean }
+/** What Claude is doing in this chat, its latest steps, how often it used what, and what is known of its calls, the latest last. `waits` says for what it waits, and `since` when something happened last. */
+export type Busy = { now: Doing[]; steps: Step[]; counts: Record<string, number>; known: Record<string, Known>; turn: Turn | null; waits: string | null; since: number }
+/** Until when Claude's servers keep this chat ready, for how long they do after each request, and how many tokens they read again once that is over. */
+export type Warmth = { until: number; keeps: number; tokens: number }
 /** An agent at work for this chat. `isListed` says that Claude Code's own list has a row for it. */
 export type Helper = { about: string; at: number; isListed: boolean }
 /** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `note` is one plain line more, `bonus` the promotion's. */
@@ -40,6 +44,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
+    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
   }
 }

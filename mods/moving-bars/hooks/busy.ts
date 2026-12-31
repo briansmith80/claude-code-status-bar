@@ -1,14 +1,17 @@
-// What the chat doesn't show by itself while Claude works: a command that takes
-// long, one that fails again and again, the files that were changed, and how long
-// ago it was done. Heard as it happens, so nothing has to be read back.
+// What Claude does, in one row. On the left what runs now and for how long, what
+// fails again and again, the files that were changed, and once it is done how long
+// the chat stays warm. On the right a mark for each step, and how often it used
+// what. Heard as it happens, so nothing has to be read back.
 
-import type { Busy, Doing, Helper } from '../types'
-import { cutTo as cut, joined } from './cells'
+import type { Busy, Card, Doing, Helper, Step, Warmth } from '../types'
+import { WORDS_WIDE } from './card'
+import { cellsIn, cutTo as cut, joined } from './cells'
 import type { Run } from './cells'
+import { size } from './reading'
 import { styled, wideOf } from './styled'
 import type { Look } from './theme'
 
-export const IDLE: Busy = { now: [], known: {}, turn: null, waits: null, since: 0 }
+export const IDLE: Busy = { now: [], steps: [], counts: {}, known: {}, turn: null, waits: null, since: 0 }
 
 // ---- What a call is about ----
 
@@ -100,6 +103,8 @@ function keyOf(tool: string, input: unknown): string {
 /** No more than anybody can read, in case an end is never heard. */
 const MOST = 20
 const FILES = 200
+/** So many marks at most. */
+const MARKS = 30
 /** So many calls are remembered, for how long they took and whether they failed. */
 const KNOWN = 60
 
@@ -109,7 +114,7 @@ export const resumed = (busy: Busy, at: number): Busy => (busy.waits === null ? 
 export const begun = (busy: Busy, at: number): Busy =>
   busy.turn !== null && busy.turn.until === null
     ? resumed(busy, at)
-    : { ...busy, now: [], known: Object.fromEntries(Object.entries(busy.known).map(([key, one]) => [key, { ...one, fails: 0 }])), waits: null, since: at, turn: { from: at, until: null, files: [], isCut: false } }
+    : { ...busy, now: [], known: Object.fromEntries(Object.entries(busy.known).map(([key, one]) => [key, { ...one, fails: 0 }])), waits: null, since: at, turn: { from: at, until: null, steps: 0, files: [], isCut: false } }
 /** Claude waits for the person, `why` is Claude Code's word for it. */
 export const paused = (busy: Busy, why: string, at: number): Busy => (busy.waits === why ? busy : { ...busy, waits: why, since: at })
 /** The end of a turn, also by Esc, which may be heard after the end itself. A tool whose end was not heard until then has none. A question stays, as an agent may ask it. */
@@ -148,14 +153,17 @@ export function ended(busy: Busy, id: string, isError: boolean, at: number): Bus
   const { [key]: was, ...others } = busy.known
   const { turn } = busy
   const ms = isRun ? (one.tookMs ?? was?.ms ?? null) : null
+  const step: Step = { name, about, at: one.at, ms: one.tookMs ?? Math.max(0, at - one.at), isError }
   const is = { says: (isRun && about !== '' ? about : `${name} ${about}`).trim(), ms, fails: isError ? (was?.fails ?? 0) + 1 : 0 }
   return {
     ...busy,
     now: busy.now.filter(each => each !== one),
     since: at,
+    steps: [...busy.steps, step].slice(-MARKS),
+    counts: { ...busy.counts, [name]: (busy.counts[name] ?? 0) + 1 },
     // The latest last. What neither ran nor failed is not worth keeping.
     known: ms === null && is.fails === 0 ? others : Object.fromEntries([...Object.entries(others), [key, is] as const].slice(-KNOWN)),
-    turn: turn && { ...turn, files: file === null || isError || turn.files.includes(file) ? turn.files : [...turn.files, file].slice(-FILES) },
+    turn: turn && { ...turn, steps: turn.steps + 1, files: file === null || isError || turn.files.includes(file) ? turn.files : [...turn.files, file].slice(-FILES) },
   }
 }
 /** The person said no, so the call never ran. Mostly that is the end of the turn, which Claude Code then calls an answer like any other. */
@@ -168,6 +176,18 @@ export const wentOn = (busy: Busy): Busy => (busy.turn?.until === null && busy.t
 /** The parts of the status bar's own line about it. Its counts are the end of one: `[Bash 22 · Edit 9]`, or `→ Read main.ts  [Bash 22 · Edit 9]`. Where room was short ` …` comes after it. */
 const COUNTS = /(^|^→ .*  )\[([^[\]]+ \d+)\](?: …)?$/
 const splitUp = (line: string): { part: string; plain: string }[] => line.split('  │  ').map(part => ({ part, plain: part.replace(/\x1b\[[0-9;]*m/g, '') }))
+/** What the status bar counted, also before anything was heard here. */
+export function countsIn(line: string): Record<string, number> {
+  const list = splitUp(line).flatMap(({ plain }) => COUNTS.exec(plain)?.[2] ?? [])[0] ?? ''
+  const counts: Record<string, number> = {}
+  for (const [, tool, times] of list.matchAll(/([^·\s][^·]*?) (\d+)(?= ·|$)/g)) counts[nameOf(tool!)] = (counts[nameOf(tool!)] ?? 0) + Number(times)
+  return counts
+}
+/** It counts since the chat began, so where it knows of more, it is right. */
+export function recounted(busy: Busy, counts: Record<string, number>): Busy {
+  const more = Object.entries(counts).filter(([name, times]) => times > (busy.counts[name] ?? 0))
+  return more.length === 0 ? busy : { ...busy, counts: { ...busy.counts, ...Object.fromEntries(more) } }
+}
 /** That line without its counts. */
 export const uncounted = (line: string): string => splitUp(line).flatMap(({ part, plain }) => (!COUNTS.test(plain) ? [part] : COUNTS.exec(plain)![1] === '' ? [] : [part.replace(/  (?:\x1b\[[0-9;]*m)*\[[^[\]]+ \d+\](?=(?:\x1b\[[0-9;]*m| …)*$)/, '')])).join('  │  ')
 
@@ -179,7 +199,9 @@ export function lasted(ms: number): string {
 
 // ---- The row ----
 
-/** From here on a call is worth a word: a quick one was in the chat and over before anybody read it here. */
+/** Less than this is not worth a number. */
+const QUICK_MS = 2000
+/** So long a wait for the person is worth a word. */
 const SLOW_MS = 5000
 /** From here on a command takes long, when nobody knows how long it took before. */
 const LONG_MS = 60_000
@@ -190,83 +212,176 @@ const SOME = 3
 const NAME_WIDE = 24
 const TURNS = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 const BETWEEN = '  │  '
+const GAP = 3
 const LEAST = 12
-/** Under so many columns a failure is told in fewer words. */
+/** Under so many columns a cold chat is told in few words, from so many on it and a failure in more, and under so many there are no marks. */
 const NARROW = 70
+const ROOMY = 130
+const BARE = 40
+/** A mark is as high as its step took long: under so many seconds each. */
+const HIGHER = [1, 3, 8, 20, 60, 180, 600]
+const HEIGHTS = '▁▂▃▄▅▆▇█'
+const heightOf = (ms: number): string => HEIGHTS[HIGHER.filter(s => ms >= s * 1000).length]!
+const FAILED = '✗'
+const LOOKS = /^(Read|Grep|Glob|WebFetch|WebSearch|ToolSearch)$/
+/** A chat with less in it than this costs next to nothing to read again. */
+const WORTH = 20_000
+/** It empties as the time runs out. */
+const CLOCK = '○◔◑◕●'
 const isHelper = ({ name }: { name: string }): boolean => name === 'Agent' || name === 'Task'
 
-type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; columns: number; look: Look; isPlain: boolean; isStill: boolean }
-/** Where room is short the part with the highest rank goes first. */
-type Part = { rank: number; runs: Run[] }
+type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
+/** Where room is short the part with the highest rank goes first. `isMore` is one more of what the part before it is. */
+type Part = { rank: number; runs: Run[]; isMore?: boolean }
+/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. */
+type Row = { runs: Run[]; left: number; marks: (Step | Doing)[] }
 
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
 /** `just now`, `6m ago`, `1h3m ago`. */
 const agoOf = (ms: number): string => (ms < 60_000 ? 'just now' : `${lasted(ms).replace(/(\d+m)\d+s$/, '$1')} ago`)
+const startOf = (one: Doing): number | null => (one.isRun ? one.ranAt : one.at)
 
-/** Only what the chat doesn't show, so there may be nothing to say. */
-export function busyRow({ busy, helpers, todo, columns, look: { theme }, isPlain, isStill }: Scene, now: number): Run[] {
+/** The left part takes what the right part leaves, whose size hangs on the window alone: so it stands still while the words change. */
+export function rowAt({ busy, helpers, todo, warmth, columns, look: { theme }, hasCounts, isPlain, isStill }: Scene, now: number): Row {
   const paint = (text: string, color: string, isBold = false): Run => ({ text, ...(!isPlain && { color }), ...(isBold && { bold: true }) })
   const dim = (text: string): Run => ({ text, dim: true })
   const { turn, waits } = busy
   const isOver = turn !== null && turn.until !== null
   // Agents have a row of their own, here or in Claude Code's list.
-  const slow = waits !== null ? [] : busy.now.map(one => ({ ...one, at: one.isRun ? (one.ranAt ?? now) : one.at })).filter(one => !isHelper(one) && now - one.at >= SLOW_MS).sort((a, b) => a.at - b.at)
+  const running = busy.now.filter(one => !isHelper(one))
   const loud = helpers.filter(({ isListed }) => !isListed)
+
+  // ---- On the right: the marks and the counts ----
+
+  const isFresh = ({ at }: { at: number }): boolean => turn !== null && at >= turn.from
+  const markOf = (one: Step | Doing): Run => {
+    if (!('ms' in one)) return { text: heightOf(one.tookMs ?? now - (startOf(one) ?? now)), bold: true }
+    if (one.isError) return isFresh(one) ? paint(FAILED, theme.high, true) : dim(FAILED)
+    // Those of an earlier turn are grey.
+    const color = theme.ramp === null ? theme.ok : LOOKS.test(one.name) ? 'cyan' : CHANGES.test(one.name) ? theme.ok : RUNS.test(one.name) ? theme.med : theme.pace
+    return isFresh(one) ? paint(heightOf(one.ms), color) : dim(heightOf(one.ms))
+  }
+  const all = [...busy.steps, ...running]
+  const steps = turn === null ? 0 : turn.steps + running.length
+  const often = Object.entries(hasCounts ? busy.counts : {}).sort(([, a], [, b]) => b - a)
+  const rightOf = (marks: number, hasSteps: boolean, tools: number): Run[][] =>
+    [all.slice(-marks).map(markOf), hasSteps && steps > 0 ? [{ text: count(steps, 'step') }] : [], tools > 0 && often.length > 0 ? [dim(often.slice(0, tools).map(([name, times]) => `${name} ${times}`).join(' · '))] : []].filter(runs => runs.length > 0)
+  const spread = (parts: Run[][]): Run[] => parts.flatMap((runs, i) => (i === 0 ? runs : [{ text: ' '.repeat(GAP) }, ...runs]))
+  const most = columns < BARE || all.length === 0 ? 0 : Math.floor(columns * (columns < ROOMY ? 0.35 : 0.45))
+  // Reckoned with all of its marks, so that nothing goes and comes as they get more.
+  const [marked, hasSteps, tools] = ([[MARKS, true, 4], [MARKS, true, 3], [MARKS, true, 2], [20, true, 2], [20, true, 1], [12, true, 1], [12, true, 0], [8, false, 0]] as const).find(([m, isWith, n]) => wideOf(spread(rightOf(m, isWith, n))) + m - Math.min(m, all.length) <= most) ?? [0, false, 0]
+  const right = marked === 0 ? [] : spread(rightOf(marked, hasSteps, tools))
+  const room = columns - (right.length === 0 ? 0 : wideOf(right) + GAP)
+
+  // ---- On the left: what goes on ----
+
   // Failed when it was last tried. One that went well since is not among them.
   const failed = Object.values(busy.known).filter(({ fails }) => fails > 0)
   const again = failed.findLast(({ fails }) => fails >= AGAIN)
   const others = failed.filter(one => one !== again)
   const files = turn?.files ?? []
   const wheel = paint(`${[...TURNS][isStill ? 0 : Math.floor(now / 1000) % TURNS.length]!} `, theme.ok)
+  const nameAnd = (name: string, about: string, letters: number): Run[] => [dim(name), ...(about === '' ? [] : [{ text: ` ${cut(about, letters)}` }])]
+  const last = busy.steps.at(-1)
+
+  /** Only while nobody works: each request makes it warm again. */
+  const warm = (): Part[] => {
+    if (warmth === null || warmth.tokens < WORTH || !(isOver || waits !== null)) return []
+    const left = warmth.until - now
+    if (left <= 0) return [{ rank: 0.5, runs: [paint('❄ Cold', theme.ramp === null ? theme.pace : 'cyan', true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }] }]
+    const text = `${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}`
+    return [{ rank: 0.5, runs: [left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text)] }]
+  }
 
   /** With so many letters for each command and the like. */
   const partsOf = (letters: number): Part[] => {
-    const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [paint(`▲ ${cut(again.says, letters)} failed ${again.fails}${columns < NARROW ? 'x' : ' times in a row'}`, theme.high)] }]
+    const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [paint(`▲ ${cut(again.says, letters)} failed ${again.fails}${columns < ROOMY ? 'x' : ' times in a row'}`, theme.high)] }]
     const changed: Part[] = files.length === 0 ? [] : [{ rank: 20, runs: isOver && files.length > SOME ? [{ text: count(files.length, 'file') }, dim(' changed')] : [dim('Changed '), { text: files.slice(-SOME).reverse().map(file => cut(clean(lastOf(file)), Math.min(letters, NAME_WIDE))).join(', ') }, ...(files.length > SOME ? [dim(` +${files.length - SOME}`)] : [])] }]
     const fails: Part[] = others.length === 0 ? [] : [{ rank: 15, runs: [paint(others.length === 1 ? `${cut(others[0]!.says, letters)} failed` : `${others.length} steps failed`, theme.high)] }]
     const agents: Part[] = loud.length === 0 ? [] : [{ rank: 10, runs: [paint('⚒ ', theme.med), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
     const tasks: Part[] = todo === '' ? [] : [{ rank: 30, runs: styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run)) }]
     // An agent may ask too, when Claude's own turn is over.
     const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [paint('? Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
-    if (isOver) {
-      const ago = now - turn.until!
-      // Fresh from the press, the answer itself says that it is done.
-      const isNews = waits === null && (turn.isCut || ago >= 60_000 || files.length > 0 || failed.length > 0)
-      const end: Part[] = isNews ? [{ rank: 0, runs: [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: turn.isCut ? 'Stopped' : 'Done' }, dim(` ${agoOf(ago)}`)] }] : []
-      return [...wait, ...end, ...alarm, ...changed, ...fails, ...agents, ...tasks]
-    }
-    const calls = slow.slice(0, SOME).map(({ name, about, at, before }, i): Part => {
-      const ms = now - at
+    if (isOver) return [...(wait.length > 0 ? wait : [{ rank: 0, runs: [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: turn.isCut ? 'Stopped' : 'Done' }, dim(` ${agoOf(now - turn.until!)}`)] }]), ...warm(), ...alarm, ...changed, ...fails, ...agents, ...tasks]
+
+    // Those that run, the first ones first, and then those that wait for them. A command that is over may still wait for the others.
+    const going = running.filter(({ tookMs }) => tookMs === null)
+    const calls = going.sort((a, b) => (startOf(a) ?? Infinity) - (startOf(b) ?? Infinity) || 0).slice(0, SOME).map((one, i): Part => {
+      const { name, about, before } = one
+      const from = startOf(one)
+      const ms = from === null ? 0 : now - from
       const isLate = before === null ? ms >= LONG_MS : ms >= Math.max(2 * before, 2 * SLOW_MS)
       return {
         rank: 2 + i,
+        isMore: i > 0,
         runs: [
           ...(i === 0 ? [wheel] : []),
-          dim(name),
-          ...(about === '' ? [] : [{ text: ` ${cut(about, letters)}` }]),
-          isLate ? paint(` ${lasted(ms)}`, theme.med) : dim(` ${lasted(ms)}`),
-          ...(before === null || before < 1000 ? [] : [dim(` (last time ${lasted(before)})`)]),
-          ...(i === SOME - 1 && slow.length > SOME ? [dim(` +${slow.length - SOME}`)] : []),
+          ...nameAnd(name, about, letters),
+          ...(ms < QUICK_MS ? [] : [isLate ? paint(` ${lasted(ms)}`, theme.med) : dim(` ${lasted(ms)}`)]),
+          ...(before === null || before < SLOW_MS || from === null ? [] : [dim(` (last time ${lasted(before)})`)]),
+          ...(i === SOME - 1 && going.length > SOME ? [dim(` +${going.length - SOME}`)] : []),
         ],
       }
     })
-    return [...wait, ...alarm, ...calls, ...agents, ...changed, ...fails, ...tasks]
+    // Between two steps the last one stands there still, so that the row does not come and go.
+    const asked = busy.now.filter(isHelper)
+    const rest: Part[] = turn === null || calls.length > 0 || waits !== null || loud.length > 0 ? [] : [{ rank: 2, runs: asked.length > 0 ? [wheel, dim(`Waiting for the agent${asked.length === 1 ? '' : 's'} ${lasted(now - Math.min(...asked.map(({ at }) => at)))}`)] : last !== undefined && isFresh(last) ? [wheel, dim('Thinking, last: '), ...nameAnd(last.name, last.about, letters), ...(last.ms < QUICK_MS ? [] : [dim(` ${lasted(last.ms)}`)])] : [wheel, dim('Thinking')] }]
+    return [...wait, ...(wait.length > 0 ? warm() : []), ...alarm, ...(waits === null ? calls : []), ...rest, ...agents, ...changed, ...fails, ...tasks]
   }
 
-  const whole = partsOf(LONGEST)
-  const ranks = whole.map(({ rank }) => rank).sort((a, b) => a - b)
+  const ranks = partsOf(LONGEST).map(({ rank }) => rank).sort((a, b) => a - b)
   // Everything with its words cut short, then without what is needed least, one part after the other.
-  const rowOf = (n: number, letters: number): Run[] =>
+  const leftOf = (n: number, letters: number): Run[] =>
     partsOf(letters)
       .filter(({ rank }) => rank <= ranks[n - 1]!)
-      .flatMap((part, i) => (i === 0 ? part.runs : [dim(BETWEEN), ...part.runs]))
-  for (let n = ranks.length; n > 0; n -= 1) {
-    const least = n === 1 ? 1 : LEAST
-    if (wideOf(rowOf(n, least)) > columns) continue
-    for (let letters = LONGEST; ; letters -= letters > 40 ? 8 : 1) {
-      const runs = rowOf(n, letters)
-      if (letters <= least || wideOf(runs) <= columns) return joined(runs)
+      .flatMap(({ runs, isMore }, i) => (i === 0 ? runs : [dim(isMore ? ', ' : BETWEEN), ...runs]))
+  const fitting = (): Run[] => {
+    for (let n = ranks.length; n > 0; n -= 1) {
+      const least = n === 1 ? 1 : LEAST
+      if (wideOf(leftOf(n, least)) > room) continue
+      for (let letters = LONGEST; ; letters -= letters > 40 ? 8 : 1) {
+        const runs = leftOf(n, letters)
+        if (letters <= least || wideOf(runs) <= room) return runs
+      }
     }
+    return []
   }
-  return []
+  const left = fitting()
+  const from = columns - wideOf(right)
+  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked) }
+}
+export const busyRow = (scene: Scene, now: number): Run[] => rowAt(scene, now).runs
+
+// ---- The card of a mark ----
+
+/** Two lines of it at most. */
+function wrapped(text: string): string[] {
+  const lines = ['']
+  for (const word of text.split(' ')) {
+    const line = lines.at(-1)!
+    if (line !== '' && cellsIn(line) + 1 + cellsIn(word) > WORDS_WIDE) lines.push(word)
+    else lines[lines.length - 1] = line === '' ? word : `${line} ${word}`
+  }
+  const [first = '', ...rest] = lines
+  return [cut(first, WORDS_WIDE), ...(rest.length === 0 ? [] : [cut(rest.join(' '), WORDS_WIDE)])]
+}
+/** What the mark in that column stands for, if there is one. */
+export function markCard(scene: Scene, x: number, now: number): Card | null {
+  const { left, marks } = rowAt(scene, now)
+  const one = marks[x - left]
+  if (one === undefined) return null
+  const isDone = 'ms' in one
+  const ms = isDone ? one.ms : (one.tookMs ?? now - (startOf(one) ?? now))
+  const ago = isDone ? now - one.at - one.ms : 0
+  const when = ago < SLOW_MS ? 'just now' : `${lasted(ago).replace(/(\d+m)\d+s$/, '$1')} ago`
+  return {
+    title: one.name,
+    percent: ms < 1000 ? '<1s' : lasted(ms),
+    isHigh: isDone && one.isError,
+    lines: [...(one.about === '' ? [] : wrapped(one.about).map(text => ({ text, isAlarm: false }))), !isDone ? { text: startOf(one) === null && one.tookMs === null ? 'Not started yet' : 'Still running', isAlarm: false } : one.isError ? { text: `▲ Failed ${when}`, isAlarm: true } : { text: `Done ${when}`, isAlarm: false }],
+    note: null,
+    bonus: null,
+    left: x,
+    columns: scene.columns,
+  }
 }

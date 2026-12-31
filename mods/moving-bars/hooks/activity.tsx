@@ -1,30 +1,46 @@
 import type { ClientModule } from 'claude-code'
 
-import type { Busy, Helper } from '../types'
-import { busyRow } from './busy'
+import type { Busy, Helper, Warmth } from '../types'
+import { markCard, rowAt } from './busy'
 import type { Run } from './cells'
+import { CARD_MS } from './motion'
 import type { Look } from './theme'
 
-type Props = { busy: Busy; helpers: Helper[]; todo: string; columns: number; look: Look; isPlain: boolean; isStill: boolean }
+type Props = { busy: Busy; helpers: Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
 
 /** A look a second is all it takes: the times count in seconds, and the little wheel turns with them. */
 const EVERY_MS = 1000
-type Life = { props: Props }
+type Life = { props: Props; pointer: { x: number; at: number } | null }
 const lives = new WeakMap<object, Life>()
 
 const Activity: ClientModule<Props, { at: number }> = (props, surface) => {
   const { Box, Text } = surface.elements
-  const rowOf = ({ props: is }: Life): Run[] => busyRow({ ...is, columns: surface.columns || is.columns, isStill: is.isStill || surface.isMotionReduced }, Date.now())
+  const sceneOf = ({ props: is }: Life): Props => ({ ...is, columns: surface.columns || is.columns, isStill: is.isStill || surface.isMotionReduced })
+  const rowOf = (life: Life): Run[] => rowAt(sceneOf(life), Date.now()).runs
   let life = lives.get(surface)
   if (life === undefined) {
-    const mine: Life = { props }
+    const mine: Life = { props, pointer: null }
     life = mine
     lives.set(surface, mine)
     let last = ''
+    let said = 'null'
+    const report = (): void => {
+      const now = Date.now()
+      const { pointer } = mine
+      const card = pointer === null || now - pointer.at >= CARD_MS ? null : markCard(sceneOf(mine), pointer.x, now)
+      const key = JSON.stringify(card)
+      if (key !== said) surface.post({ card })
+      said = key
+    }
     surface.every(EVERY_MS, () => {
       const row = JSON.stringify(rowOf(mine))
       if (row !== last) surface.setState({ at: Date.now() })
       last = row
+      report()
+    })
+    surface.onPointer(({ type, x, y }) => {
+      mine.pointer = type === 'leave' || y !== 0 ? null : { x, at: Date.now() }
+      report()
     })
   } else life.props = props
 

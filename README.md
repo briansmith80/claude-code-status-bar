@@ -97,7 +97,7 @@ An optional add-on: your context, 5-hour and weekly limits as bars that move, ri
 - **Point at a bar** for a small card: when the limit resets and whether it lasts at this speed. **Click a bar**, or type `/bars panel`, for a panel with what fills your context, what the chat cost so far, and the settings.
 - **No file to edit.** `/bars settings` opens a tab with a switch for each part, a theme, and two ready looks: **Simple** (the model and the bars) or **Full**.
 - **One message when a limit reaches 90%**: when it runs out at this speed and when it resets.
-- **A row for what the chat doesn't show**: slow commands, ones that keep failing, and the files Claude changed. **The agent list** gets the same look: the name, model, time, context and cost of each agent.
+- **A row for Claude's work**: what runs and for how long, a mark for each step, what keeps failing, and how long the chat stays warm before the next message costs more. **The agent list** gets the same look: the name, model, time, context and cost of each agent.
 
 Install it in Claude Code 2.1.358 or newer:
 

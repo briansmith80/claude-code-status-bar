@@ -18,7 +18,7 @@ import { cellsOf, drawnRow, rowsIn, spotsIn, toldBy } from '../hooks/under'
 import type { Spot } from '../hooks/under'
 import { viewOf } from '../hooks/view'
 import type { Scene } from '../hooks/view'
-import type { Busy, Context, Gauge, Helper, Limit, ModelLimit, Promo } from '../types'
+import type { Busy, Context, Gauge, Helper, Limit, ModelLimit, Promo, Warmth } from '../types'
 
 export const HOUR = 3600e3
 export const T = 1_793_700_000_000
@@ -416,7 +416,10 @@ export const S = 1000
 export const call = (id: string, name: string, input: object = {}): object => ({ type: 'tool_use', id, name, input })
 export const answer = (id: string, isError = false): object => ({ type: 'tool_result', tool_use_id: id, content: 'x', ...(isError && { is_error: true }) })
 /** A row of what Claude is doing, `at` so many seconds after T. */
-export const row = (busy: Busy, at: number, columns = 120, more: { helpers?: Helper[]; todo?: string; isPlain?: boolean; isStill?: boolean } = {}): string => plain(busyRow({ busy, helpers: [], todo: '', columns, look: DEFAULT_LOOK, isPlain: false, isStill: false, ...more }, T + at * S)).replace(/ {2,}/g, '|')
+export const row = (busy: Busy, at: number, columns = 120, more: { helpers?: Helper[]; todo?: string; warmth?: Warmth | null; hasCounts?: boolean; isPlain?: boolean; isStill?: boolean } = {}): string => plain(busyRow({ busy, helpers: [], todo: '', warmth: null, columns, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false, ...more }, T + at * S)).replace(/ {2,}/g, '|')
+/** The same without the marks, and without what Claude thinks about between two steps. */
+export const newsIn = (row: string): string => row.replace(/\|[▁-█✗]+(\|\d+ steps?)?(\|[A-Z]\w* \d.*)?$/, '').replace(/^. Thinking(, last: [^|]*)?(\|│\|)?/, '')
+export const news = (...of: Parameters<typeof row>): string => newsIn(row(...of))
 
 export const append = ($: Engine, door: 'response' | 'tool-result', content: object[], agentId?: string): Promise<unknown> => $.session.append({ door, message: { role: door === 'response' ? 'assistant' : 'user', content }, ...(agentId !== undefined && { agentId }) } as never)
 

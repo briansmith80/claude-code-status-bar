@@ -125,7 +125,7 @@ const frames = Array.from({ length: count }, (_, i) => {
     taken,
     beside: sideBySide(beside),
     bars: step(life, columns, false, now).drawn.runs,
-    busy: busyRow({ busy: busyAt(now), helpers: [], todo: '', columns: BODY, look: DEFAULT_LOOK, isPlain: false, isStill: false }, now),
+    busy: busyRow({ busy: busyAt(now), helpers: [], todo: '', warmth: { until: start + 3621_500, keeps: 3600e3, tokens: 84_000 }, columns: BODY, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false }, now),
     under: wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, BODY - INSET),
   }
 })

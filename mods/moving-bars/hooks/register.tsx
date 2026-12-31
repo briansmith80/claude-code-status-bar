@@ -1,10 +1,10 @@
 import { atom, read, update } from 'claude-code'
-import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement } from 'claude-code'
+import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Warmth } from '../types'
 import { agentRow, isOver, levelOf, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { begun, clean, ended, halted, IDLE, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
+import { begun, clean, countsIn, ended, halted, IDLE, paused, ran, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
 import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
@@ -62,7 +62,9 @@ const lower = atom({ plugin: 'usage-bars', key: 'lower' } as const, null, { shap
 /** What the status bar wrote beside its bars, to stand beside these. */
 const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
-const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-3' })
+const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-4' })
+/** Null where Claude Code doesn't say. */
+const warmth = atom({ plugin: 'usage-bars', key: 'warmth' } as const, null, { shape: 'warmth-1' })
 const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
 /** Goes up while the bars under the message box move: each step is one drawing of them. */
 const frame = atom({ plugin: 'usage-bars', key: 'frame' } as const, 0)
@@ -259,6 +261,12 @@ async function learn($: EngineInterface, heard: readonly Limit[], isAnswered = f
   if ((await read($, limitKinds))?.join() !== all.join()) await update($, limitKinds, () => all)
 }
 
+/** Until when the chat is warm. Where Claude Code says nothing of its size, as right after a compact, neither does the row. */
+async function feel($: EngineInterface, is: SessionPromptCache | undefined): Promise<void> {
+  const heard: Warmth | null = is?.expiresAt === undefined || is.recacheTokens === undefined ? null : { until: is.expiresAt, keeps: is.ttl === '1h' ? 3600e3 : 300e3, tokens: is.recacheTokens }
+  if (JSON.stringify(heard) !== JSON.stringify(await read($, warmth))) await update($, warmth, () => heard)
+}
+
 async function learnFromAnswer($: EngineInterface): Promise<void> {
   await learn($, limitsFrom((await $.session.usage()).rateLimits, 0), true)
 }
@@ -339,7 +347,8 @@ async function takeStock($: EngineInterface): Promise<void> {
   void $.store.set('mode', kept, { ifVersion: 0 }).catch(() => undefined)
   // The end of a turn is not heard during a reload.
   if ((await $.session.info().catch(() => undefined))?.state?.status === 'idle') change($, (is, now) => stopped(resumed(is, now), now), false)
-  const { rateLimits } = await $.session.usage()
+  const { rateLimits, promptCache } = await $.session.usage()
+  await feel($, promptCache)
   // How old these are is not said: they may be from before a reload.
   await learn($, limitsFrom(rateLimits, 0))
   await hear($, limitsFrom(rateLimits, 0))
@@ -444,12 +453,22 @@ let changes: Promise<void> = Promise.resolve()
 function change($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart = true): void {
   changes = changes.then(() => changeNow($, by, isStart)).catch(() => undefined)
 }
+/** From a drawing, which may not write: right after it, and again while the drawing is still at it. `by` has to give the same when it is done twice. */
+function changeSoon($: EngineInterface, by: (is: Busy, now: number) => Busy): void {
+  soon($, () => {
+    const done = changes.then(() => changeNow($, by, false))
+    changes = done.catch(() => undefined)
+    return done
+  }, () => undefined)
+}
 async function changeNow($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart: boolean): Promise<void> {
   const known = await read($, busy)
   if (known === null && !isStart) return
   const now = await $.clock.now()
+  // The status bar has counted since the chat began, which may be long before this mod was there.
+  const fresh: Busy = known ?? { ...IDLE, counts: countsIn((await read($, raised))?.busy ?? '') }
   // Changed as it is written: what was read can be from before the last change.
-  const to = (was: Busy | null): Busy => by(was ?? IDLE, now)
+  const to = (was: Busy | null): Busy => by(was ?? fresh, now)
   if (to(known) !== known) await update($, busy, to)
   hasHeard = true
 }
@@ -720,6 +739,7 @@ export const register: Register = on => {
   // Pushed after each turn, and when a window moves a whole point.
   on('session.measure', async ($, e, next) => {
     if (e.changed.includes('context')) weigh($)
+    if (e.changed.includes('promptCache')) await feel($, e.promptCache)
     await learn($, limitsFrom(e.rateLimits, 0))
     if (e.changed.includes('rateLimits')) {
       if (e.rateLimits.length === 0) await update($, limits, () => [])
@@ -855,7 +875,7 @@ export const register: Register = on => {
     const told = readAll(gauges, now, look.says)
     const wide = e.props.bodyColumns
     const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
-    const [words, doing, agents] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers)]) : [null, null, []]
+    const [words, doing, agents, warm] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers), read($, warmth)]) : [null, null, [], null]
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
     // Claude Code keeps the status bar's row under the message box, empty or not: so the folder and the numbers can stand there, and the bars need a row less.
@@ -863,7 +883,8 @@ export const register: Register = on => {
     const hasWords = words !== null && (isLowered || rows >= 2)
     const hasActivity = isSet(conf, 'show_activity')
     const isLive = doing !== null && hasActivity
-    const written = words === null || !hasActivity ? '' : uncounted(words.busy)
+    const hasCounts = isSet(conf, 'show_tool_counts')
+    const written = words === null || !hasActivity ? '' : isLive || hasCounts ? words.busy : uncounted(words.busy)
     const hasBusy = (isLive || written !== '') && rows >= (hasWords && !isLowered ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
@@ -945,7 +966,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: wide, look, isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
@@ -965,6 +986,10 @@ export const register: Register = on => {
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
     const all = e.props.text ?? ''
     const said = saidBy(all)
+    if (said !== null && hasHeard) {
+      const counts = countsIn(said.busy)
+      if (Object.keys(counts).length > 0) changeSoon($, is => recounted(is, counts))
+    }
     // Where the tools are heard here, its own line about them would only be written down for nothing.
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
     if (JSON.stringify(up) !== raisedAs) {
@@ -1030,6 +1055,11 @@ export const register: Register = on => {
       await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, left: card.left + (e.surface === 'terminal' ? leadWide : 0), surface: e.surface }))
       // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.
       if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
+    }
+    if (e.element === 'activity') {
+      const { card } = e.data as { card: Card | null }
+      const isOpen = await isPanelOpen($)
+      await update($, pointed, () => (card === null || isOpen ? null : { ...card, surface: e.surface }))
     }
     return next(e)
   })
