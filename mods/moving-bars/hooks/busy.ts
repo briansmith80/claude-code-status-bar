@@ -229,6 +229,8 @@ const AGAIN = 3
 /** So many calls and names of files at most. */
 const SOME = 3
 const NAME_WIDE = 24
+/** The little wheel turns as fast as Claude Code's own signs do. */
+export const WHEEL_MS = 100
 const TURNS = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 const BETWEEN = '  │  '
 const GAP = 3
@@ -256,8 +258,8 @@ const PART = 0.05
 type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
 /** Where room is short the part with the highest rank goes first. `glue` ties it to the part before it. */
 type Part = { rank: number; runs: Run[]; glue?: string }
-/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. */
-type Row = { runs: Run[]; left: number; marks: (Step | Doing)[] }
+/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. `isTurning` while the wheel may show. */
+type Row = { runs: Run[]; left: number; marks: (Step | Doing)[]; isTurning: boolean }
 
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
 const startOf = (one: Doing): number | null => (one.isRun ? one.ranAt : one.at)
@@ -310,7 +312,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
 
   // ---- On the left: what goes on ----
 
-  const wheel = paint(`${[...TURNS][isStill ? 0 : Math.floor(now / 1000) % TURNS.length]!} `, theme.ok)
+  const wheel = paint(`${[...TURNS][isStill ? 0 : Math.floor(now / WHEEL_MS) % TURNS.length]!} `, theme.ok)
   /** A command says by itself what it is. */
   const nameAnd = (name: string, about: string, letters: number): Run[] => (about === '' ? [dim(name)] : RUNS.test(name) ? [{ text: cut(about, letters) }] : [dim(name), { text: ` ${cut(about, letters)}` }])
   const last = busy.steps.at(-1)
@@ -394,7 +396,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   }
   const left = fitting()
   const from = columns - wideOf(right)
-  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked) }
+  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked), isTurning: !isStill && turn !== null && !isOver && waits === null }
 }
 export const busyRow = (scene: Scene, now: number): Run[] => rowAt(scene, now).runs
 

@@ -3,6 +3,7 @@ import { wordsOf } from '../hooks/card'
 import { cellsIn, cutTo, rowOf, TRACK } from '../hooks/cells'
 import { isSet } from '../hooks/conf'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
+import Activity from '../hooks/activity'
 import { aboutOf, begun, busyRow, ended, essenceOf, halted, hushed, IDLE, isTests, lasted, markCard, paused, ran, resumed, started, stopped } from '../hooks/busy'
 import { advance } from '../hooks/motion'
 import type { Props } from '../hooks/motion'
@@ -760,8 +761,8 @@ test('a call shows as it runs, each with its own time and how long it took befor
   busy = go(busy, 'b', 'PowerShell', { command: 'npm run build' }, 3)
   expect(news(busy, 4).slice(2)).toBe('cargo test 4s, npm run build')
   expect(news(busy, 10).slice(2)).toBe('cargo test 10s, npm run build 7s')
-  // The wheel turns once a second, or not at all.
-  expect([news(busy, 10)[0] !== news(busy, 11)[0], news(busy, 10, 120, { isStill: true })[0] === news(busy, 11, 120, { isStill: true })[0]]).toEqual([true, true])
+  // The wheel turns ten times a second, or not at all.
+  expect([new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => news(busy, 10 + i / 10)[0])).size, news(busy, 10)[0] === news(busy, 11)[0], news(busy, 10, 120, { isStill: true })[0] === news(busy, 11, 120, { isStill: true })[0]]).toEqual([10, true, true])
   for (const [id, at] of [['c', 4], ['d', 5]] as const) busy = go(busy, id, 'WebFetch', { url: `https://${id}.x/y` }, at)
   expect(news(busy, 20, 200).slice(2)).toBe('cargo test 20s, npm run build 17s, WebFetch c.x 16s +1')
   // Between two steps the last one stands there still.
@@ -838,10 +839,39 @@ test('what fails is told until it goes well, and louder when it does so again an
   busy = did(did(busy, 'Edit', { file_path: '/a/card.ts' }, 4, 5), 'Bash', test, 5, 6, true)
   expect(news(busy, 7)).toBe('Changed card.ts|│|cargo test failed')
   busy = did(busy, 'Bash', { command: 'cargo test 2>&1 | tail -9' }, 7, 8, true)
-  expect(news(busy, 9)).toBe('▲ cargo test failed 3x|│|⠏ Thinking, last: cargo test|│|Changed card.ts')
+  expect(news(busy, 9)).toBe('▲ cargo test failed 3x|│|⠋ Thinking, last: cargo test|│|Changed card.ts')
   // Also when the turn is over. The next one starts anew, and so does one that went well.
   expect(news(stopped(busy, T + 10 * S), 20)).toBe('✓ Done in 10s: thinking 5s, tests 3s, edits 2s|│|▲ cargo test failed 3x|│|Changed card.ts')
   expect([news(begun(stopped(busy, T + 10 * S), T + 20 * S), 21), news(did(busy, 'Bash', test, 10, 11), 12)]).toEqual(['', 'Changed card.ts'])
+})
+
+test('the wheel only turns fast while Claude works and somebody can see it', () => {
+  const timers = new Map<() => void, number>()
+  let draws = 0
+  const surface = { elements: { Box: 'Box', Text: 'Text' }, columns: 120, isWindowFocused: true, isMotionReduced: false, setState: () => (draws += 1), post: () => undefined, onPointer: () => undefined, every: (ms: number, fn: () => void) => (timers.set(fn, ms), () => timers.delete(fn)) }
+  const show = (busy: Busy, more = {}): void => void Activity({ busy, helpers: [], todo: '', warmth: null, columns: 120, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false, ...more }, surface as never)
+  /** One second goes by, and these timers are left. */
+  const later = (): number[] => {
+    for (const [fn, ms] of [...timers]) if (ms === 1000) fn()
+    return [...timers.values()]
+  }
+  const works = begun(IDLE, Date.now())
+  show(works)
+  expect([later(), draws]).toEqual([[1000, 100], 1])
+  // Once, however long it goes on.
+  expect(later()).toEqual([1000, 100])
+  surface.isWindowFocused = false
+  expect(later()).toEqual([1000])
+  surface.isWindowFocused = true
+  expect(later()).toEqual([1000, 100])
+  for (const [busy, more] of [[stopped(works, Date.now()), {}], [paused(works, 'permission prompt', Date.now()), {}], [works, { isStill: true }]] as const) {
+    show(busy, more)
+    expect(later()).toEqual([1000])
+    show(works)
+    expect(later()).toEqual([1000, 100])
+  }
+  surface.isMotionReduced = true
+  expect(later()).toEqual([1000])
 })
 
 test('the files that were changed are told, the latest first, and how long it took', () => {
