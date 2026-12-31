@@ -291,9 +291,9 @@ All of it, and how to report a problem: [SECURITY.md](SECURITY.md). What is stor
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md). Recent highlights:
 
+- **2.32.0**: the [moving bars](#moving-bars), an optional add-on: context and limits as bars that move above the message box, with a side panel, a settings tab and an update button. The end of the status bar is no longer cut at some window widths, and finished tools no longer show as running.
 - **2.31.1**: the context bar counts right again. Since Claude Code 2.1.336 it could say `27% of 1M` where it was 27% of 400k, with the compact line in the wrong place and, for many, no warning before a compact.
 - **2.31.0**: while Claude runs a usage promotion, the bar shows it with the time left, for example `2x usage (9d4h)`, and hides it when it ends. With your own `line1`/`line2`/`line3`, add the `usage_promo` token (#81, thanks @ArtMin96).
-- **2.30.1**: the bar no longer keeps a processor core busy in a project with many changed files (worst on macOS), a slow git no longer piles up background jobs, and each render and activity update does less work (#77, thanks @ArtMin96).
 
 ## License
 

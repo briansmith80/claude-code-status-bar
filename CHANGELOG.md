@@ -2,9 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.32.0] - 2027-01-01
 
-Moving bars, an optional add-on for Claude Code. Two fixes for the status bar itself: its end is no longer cut at some window widths, and tools that had finished no longer show as running.
+Moving bars, an optional add-on for Claude Code. The status bar itself has fixes too: its end is no longer cut at some window widths, and tools that had finished no longer show as running.
 
 ### Added
 
@@ -70,7 +70,14 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 - **On a line of your own with a part between `dir` and `branch`**, a part could be dropped two cells too early.
 - **`/claude-code-status-bar:setup` could put an older version back.** It copies the plugin's own copy of the script, which is older than a status bar that was updated with `--update`. It now takes the newest copy, leaves a newer install alone, and names `--update` as the way to update.
 - **The agent rows add-on (0.1.1) read `statusline.conf` from the wrong folder on a second profile** (`CLAUDE_CONFIG_DIR` set, the status bar installed in `~/.claude`), so `subagent_rows=false` did not reach it there. It now uses the status bar's own rule for that folder.
-- **The activity line showed tools that had long finished as still running**, with a timer that kept counting (`Bash … 46m57s`), and counted too few finished ones. Claude Code now also writes copies of earlier messages into the transcript, and the activity helper took those for new work. It reads only the conversation itself now, and forgets what it had wrongly remembered.
+- **The activity line showed tools that had long finished as still running**, with a timer that kept counting (`Bash … 46m57s`), and counted too few finished ones. Claude Code now also writes copies of earlier messages into the transcript, and the activity helper took those for new work. It reads only the conversation itself now, and forgets what it had wrongly remembered. After an update it runs again at once, so an old line does not stay on screen.
+- **An update that was cut off could leave the new version number on old files.** The number is now written last. When it can't be written the update says so, and the notice stays.
+- **Two updates at the same time could get in each other's way.** `--update`, `auto_update` and `--uninstall` now wait their turn: the second one stops and says why.
+- **Cleaning up after a broken update could delete files that are not ours.** It took anything in `~/.claude` with `.update.` in its name that was older than an hour. It now takes only its own files, by their exact names.
+- **`shopt -s failglob` or `set -f` in `statusline.conf` could break the bar.** Both are switched off again after your file is read.
+- **The installers could leave an old helper beside a new script** when one download failed. They now stop before anything is changed. They also no longer make a `statusline.conf` from an old template when the new one could not be fetched.
+- **`install.sh` skipped the setup when `"statusLine"` stood anywhere in `settings.json`**, for example inside another setting. It now looks at the right place (with Node or Python).
+- **The setup and configure commands used `~/.claude` in some steps** when `CLAUDE_CONFIG_DIR` points elsewhere.
 
 ### Changed
 
@@ -90,9 +97,9 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 ### Internal
 
-- The suite now has 247 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
-- `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
-- The moving bars have 275 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- The suite now has 268 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
+- `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well. A test program that stops with an error now counts as failed, also when its last lines look fine.
+- The moving bars have 281 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27
