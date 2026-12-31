@@ -213,7 +213,7 @@ seed_promo() {
   while read -r key usual token; do
     n=$((n + 1))
     # Those that only the mod reads.
-    case "$key" in bars_shine|bars_warm|show_tool_counts|show_chat_above|bars_under|words_under) ! grep -q "^${key}=" "$STATUSLINE_SCRIPT" || return 1; continue ;; esac
+    case "$key" in bars_shine|bars_warm|bars_emoji|show_tool_counts|show_chat_above|bars_under|words_under) ! grep -q "^${key}=" "$STATUSLINE_SCRIPT" || return 1; continue ;; esac
     got="$(sed -n "s/^${key}=\([a-z]*\).*/\1/p" "$STATUSLINE_SCRIPT" | head -1)"
     [ "$got" = "$usual" ] || { echo "$key: bash [$got] mod [$usual]"; return 1; }
     [ -z "$token" ] || [ "$token" = "activity" ] || grep -q "add_seg .* \"${token}\"" "$STATUSLINE_SCRIPT" || { echo "$key: no part is called $token"; return 1; }
@@ -236,7 +236,7 @@ seed_promo() {
   local one two json='{"cwd":"/tmp","display_name":"Opus","used_percentage":12}'
   one="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   mkdir -p "$TEST_HOME/.claude"
-  printf 'bars_shine=false\nbars_warm=false\nshow_tool_counts=false\nshow_chat_above=false\nbars_under=true\nwords_under=true\n' >> "$TEST_HOME/.claude/statusline.conf"
+  printf 'bars_shine=false\nbars_warm=false\nbars_emoji=true\nshow_tool_counts=false\nshow_chat_above=false\nbars_under=true\nwords_under=true\n' >> "$TEST_HOME/.claude/statusline.conf"
   two="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   [ -n "$one" ] && [ "$one" = "$two" ]
 }

@@ -966,7 +966,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}

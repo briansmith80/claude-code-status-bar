@@ -40,7 +40,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     // What only the panel tells stays as it was.
     expect([conf, lookOf(simple), ...(['show_cost', 'show_duration'] as const).map(key => isSet(simple, key))]).toEqual([conf, 'simple', isSet(conf, 'show_cost'), isSet(conf, 'show_duration')])
     const full = changed(simple, picksOf('full'))
-    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === !['bars_under', 'show_claude_status'].includes(key))]).toEqual([conf, 'full', true])
+    expect([conf, lookOf(full), Object.entries(ON(full)).every(([key, is]) => is === !['bars_under', 'bars_emoji', 'show_claude_status'].includes(key))]).toEqual([conf, 'full', true])
     const both = changed(changed(simple, {}, 'dracula'), { show_stash: true })
     expect([conf, lookOf(both), themeOf(both), isSet(both, 'show_stash'), both.split('# >>>').length]).toEqual([conf, 'own', 'dracula', true, 2])
     expect(parseConf(both)).toEqual({ theme: THEMES.dracula, gradient: 'true', hasShine: true, says: USUAL })
@@ -54,7 +54,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● What got done|● Warm or cold|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
+  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
@@ -126,7 +126,7 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● What got done|● Warm or cold|● Agent rows|● Cost", undefined])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|● Cost", undefined])
   await press('show_activity')
   expect([now()!.includes('show_activity=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()

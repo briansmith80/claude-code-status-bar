@@ -244,6 +244,15 @@ const HIGHER = [1, 3, 8, 20, 60, 180, 600]
 const HEIGHTS = '▁▂▃▄▅▆▇█'
 const heightOf = (ms: number): string => HEIGHTS[HIGHER.filter(s => ms >= s * 1000).length]!
 const FAILED = '✗'
+/**
+ * For who switches them on. All of them are from 2015 or before and one sign each, always two cells wide: a newer one is an
+ * empty box on an older computer, and one that asks for its picture (as in a snowflake's) is one cell in some terminals and two
+ * in others. The words stay, so none of them says anything by itself.
+ */
+export const EMOJIS: Record<Spent | 'done' | 'stopped' | 'alarm' | 'failed' | 'files' | 'warm' | 'cold', string> = {
+  thinking: '💭', tests: '🔬', commands: '💻', agents: '🤖', edits: '📝', reading: '📖', 'other tools': '🔧', 'waiting for you': '✋',
+  done: '✅', stopped: '⛔', alarm: '🚨', failed: '❌', files: '📁', warm: '🔥', cold: '⛄',
+}
 /** A chat with less in it than this costs next to nothing to read again. */
 const WORTH = 20_000
 /** It empties as the time runs out. */
@@ -255,7 +264,7 @@ const [FULL, EMPTY] = ['▰', '▱']
 const TOLD_MS = 10_000
 const PART = 0.05
 
-type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
+type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; hasEmoji?: boolean; isPlain: boolean; isStill: boolean }
 /** Where room is short the part with the highest rank goes first. `glue` ties it to the part before it. */
 type Part = { rank: number; runs: Run[]; glue?: string }
 /** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. `isTurning` while the wheel may show. */
@@ -265,9 +274,11 @@ const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' :
 const startOf = (one: Doing): number | null => (one.isRun ? one.ranAt : one.at)
 
 /** The left part takes what the right part leaves, whose size hangs on the window alone: so it stands still while the words change. */
-export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { theme }, hasCounts, isPlain, isStill }: Scene, now: number): Row {
+export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { theme }, hasCounts, hasEmoji = false, isPlain, isStill }: Scene, now: number): Row {
   const paint = (text: string, color: string, isBold = false): Run => ({ text, ...(!isPlain && { color }), ...(isBold && { bold: true }) })
   const dim = (text: string): Run => ({ text, dim: true })
+  /** The emoji where they are on, else the plain sign, if there is one. */
+  const sign = (of: keyof typeof EMOJIS, ...plain: Run[]): Run[] => (hasEmoji ? [{ text: `${EMOJIS[of] ?? EMOJIS['other tools']} ` }] : plain)
   // Right after an update of the mod, what an older one wrote down may still be drawn once.
   const busy: Busy = { ...IDLE, ...heard, turn: heard.turn && { ...NEW, ...heard.turn } }
   const { turn, waits } = busy
@@ -296,7 +307,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   const steps = turn === null ? 0 : turn.steps + running.length
   /** `4 files changed · 27 commands · 1 failed`, what counts least left out first. What keeps failing is told on the left. */
   const resultsIn = (level: number): Run[][] =>
-    !hasCounts ? [] : [files.length > 0 ? [{ text: count(files.length, 'file') }, dim(' changed')] : [], level > 1 && turn !== null && turn.runs > 0 ? [dim(count(turn.runs, 'command'))] : [], others.length > 0 ? [paint(`${others.length} failed`, theme.high)] : []].filter(runs => runs.length > 0)
+    !hasCounts ? [] : [files.length > 0 ? [...sign('files'), { text: count(files.length, 'file') }, dim(' changed')] : [], level > 1 && turn !== null && turn.runs > 0 ? [dim(count(turn.runs, 'command'))] : [], others.length > 0 ? [...sign('failed'), paint(`${others.length} failed`, theme.high)] : []].filter(runs => runs.length > 0)
   const rightOf = (marks: number, level: number): Run[][] => {
     const results = resultsIn(level).flatMap((runs, i) => (i === 0 ? runs : [dim(' · '), ...runs]))
     return [all.slice(-marks).map(markOf), level === 0 ? [] : results.length > 0 ? results : steps > 0 ? [dim(count(steps, 'step'))] : []].filter(runs => runs.length > 0)
@@ -321,9 +332,10 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   const warm = (): Part[] => {
     if (warmth === null || warmth.tokens < WORTH || !(isOver || waits !== null)) return []
     const left = warmth.until - now
-    if (left <= 0) return [{ rank: 0.5, runs: [paint('❄ Cold', theme.ramp === null ? theme.pace : 'cyan', true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }] }]
-    const text = `${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}`
-    return [{ rank: 0.5, runs: [left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text)] }]
+    const ice = theme.ramp === null ? theme.pace : 'cyan'
+    if (left <= 0) return [{ rank: 0.5, runs: [...sign('cold', paint('❄ ', ice, true)), paint('Cold', ice, true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }] }]
+    const tell = (text: string): Run => (left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text))
+    return [{ rank: 0.5, runs: [...sign('warm', tell(`${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} `)), tell(`Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}`)] }]
   }
 
   /** How long it took, and where most of that went. */
@@ -332,20 +344,20 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     const most = Object.entries(spent).filter(([, one]) => one >= 1000 && one >= ms * PART).sort(([, a], [, b]) => b - a).slice(0, SOME)
     const head = isCut ? 'Stopped' : 'Done'
     return [
-      { rank: 0, runs: [isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: ms < QUICK_MS ? head : `${head} ${isCut ? 'after' : 'in'} ${lasted(ms)}` }] },
+      { rank: 0, runs: [...(isCut ? sign('stopped', paint('■ ', theme.med)) : sign('done', paint('✓ ', theme.ok))), { text: ms < QUICK_MS ? head : `${head} ${isCut ? 'after' : 'in'} ${lasted(ms)}` }] },
       ...(ms < TOLD_MS || most.length < 2 ? [] : [{ rank: 1.5, glue: ': ', runs: most.flatMap(([kind, one], i) => [dim(`${i === 0 ? '' : ', '}${kind} `), { text: lasted(one) }]) }]),
     ]
   }
 
   /** With so many letters for each command and the like. */
   const partsOf = (letters: number): Part[] => {
-    const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [paint(`▲ ${cut(again.says, letters)} failed ${again.fails}${columns < ROOMY ? 'x' : ' times in a row'}`, theme.high)] }]
+    const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [...sign('alarm', paint('▲ ', theme.high)), paint(`${cut(again.says, letters)} failed ${again.fails}${columns < ROOMY ? 'x' : ' times in a row'}`, theme.high)] }]
     const changed: Part[] = files.length === 0 || hasResults ? [] : [{ rank: 20, runs: isOver && files.length > SOME ? [{ text: count(files.length, 'file') }, dim(' changed')] : [dim('Changed '), { text: files.slice(-SOME).reverse().map(file => cut(clean(lastOf(file)), Math.min(letters, NAME_WIDE))).join(', ') }, ...(files.length > SOME ? [dim(` +${files.length - SOME}`)] : [])] }]
     const fails: Part[] = others.length === 0 || hasResults ? [] : [{ rank: 15, runs: [paint(others.length === 1 ? `${cut(others[0]!.says, letters)} failed` : `${others.length} steps failed`, theme.high)] }]
-    const agents: Part[] = loud.length === 0 ? [] : [{ rank: 10, runs: [paint('⚒ ', theme.med), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
+    const agents: Part[] = loud.length === 0 ? [] : [{ rank: 10, runs: [...sign('agents', paint('⚒ ', theme.med)), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
     const tasks: Part[] = todo === '' ? [] : [{ rank: 30, runs: styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run)) }]
     // An agent may ask too, when Claude's own turn is over.
-    const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [paint('? Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
+    const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [...sign('waiting for you', paint('? ', theme.med, true)), paint('Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
     if (isOver) return [...(wait.length > 0 ? wait : done(turn)), ...warm(), ...alarm, ...changed, ...fails, ...agents, ...tasks]
 
     // Those that run, the first ones first, and then those that wait for them. A command that is over may still wait for the others.
@@ -363,6 +375,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
         ...(i > 0 && { glue: ', ' }),
         runs: [
           ...(i === 0 ? [wheel] : []),
+          ...sign(one.kind),
           ...nameAnd(name, about, letters),
           // Only the first one has a bar: two of them are hard to tell apart.
           ...(hasBefore && i === 0 && columns >= NARROW ? [paint(` ${FULL.repeat(filled)}`, isLate ? theme.med : theme.ok), dim(EMPTY.repeat(CELLS - filled))] : []),
@@ -373,7 +386,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     })
     // Between two steps the last one stands there still, so that the row does not come and go.
     const asked = busy.now.filter(isHelper)
-    const rest: Part[] = turn === null || calls.length > 0 || waits !== null || loud.length > 0 ? [] : [{ rank: 2, runs: asked.length > 0 ? [wheel, dim(`Waiting for the agent${asked.length === 1 ? '' : 's'} ${lasted(now - Math.min(...asked.map(({ at }) => at)))}`)] : last !== undefined && isFresh(last) ? [wheel, dim('Thinking, last: '), ...nameAnd(last.name, last.about, letters), ...(last.ms < QUICK_MS ? [] : [dim(` ${lasted(last.ms)}`)])] : [wheel, dim('Thinking')] }]
+    const rest: Part[] = turn === null || calls.length > 0 || waits !== null || loud.length > 0 ? [] : [{ rank: 2, runs: asked.length > 0 ? [wheel, ...sign('agents'), dim(`Waiting for the agent${asked.length === 1 ? '' : 's'} ${lasted(now - Math.min(...asked.map(({ at }) => at)))}`)] : last !== undefined && isFresh(last) ? [wheel, ...sign('thinking'), dim('Thinking, last: '), ...nameAnd(last.name, last.about, letters), ...(last.ms < QUICK_MS ? [] : [dim(` ${lasted(last.ms)}`)])] : [wheel, ...sign('thinking'), dim('Thinking')] }]
     return [...wait, ...(wait.length > 0 ? warm() : []), ...alarm, ...(waits === null ? calls : []), ...rest, ...agents, ...changed, ...fails, ...tasks]
   }
 

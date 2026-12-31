@@ -6,7 +6,7 @@ import type { Run } from './cells'
 import { CARD_MS } from './motion'
 import type { Look } from './theme'
 
-type Props = { busy: Busy; helpers: Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
+type Props = { busy: Busy; helpers: Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; hasEmoji: boolean; isPlain: boolean; isStill: boolean }
 
 /** The times count in seconds, so a look a second is all it takes. Only the little wheel needs more, while Claude works and somebody can see it. */
 const EVERY_MS = 1000

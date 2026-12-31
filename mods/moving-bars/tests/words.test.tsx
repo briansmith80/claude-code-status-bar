@@ -4,7 +4,7 @@ import { cellsIn, cutTo, rowOf, TRACK } from '../hooks/cells'
 import { isSet } from '../hooks/conf'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
 import Activity from '../hooks/activity'
-import { aboutOf, begun, busyRow, ended, essenceOf, halted, hushed, IDLE, isTests, lasted, markCard, paused, ran, resumed, started, stopped } from '../hooks/busy'
+import { aboutOf, begun, busyRow, ended, essenceOf, halted, EMOJIS, hushed, IDLE, isTests, lasted, markCard, paused, ran, resumed, started, stopped } from '../hooks/busy'
 import { advance } from '../hooks/motion'
 import type { Props } from '../hooks/motion'
 import { modelLimitFrom } from '../hooks/scoped'
@@ -845,11 +845,38 @@ test('what fails is told until it goes well, and louder when it does so again an
   expect([news(begun(stopped(busy, T + 10 * S), T + 20 * S), 21), news(did(busy, 'Bash', test, 10, 11), 12)]).toEqual(['', 'Changed card.ts'])
 })
 
+test('emojis stand beside the words for who switches them on', () => {
+  const is = (busy: Busy, at: number, more = {}): string => row(busy, at, 170, { isStill: true, hasEmoji: true, ...more })
+  const [test, fail] = [{ command: 'npm test' }, { command: 'make' }]
+  let busy = did(did(begun(IDLE, T), 'Edit', { file_path: 'a.ts' }, 0, 1), 'Bash', test, 1, 11)
+  expect(is(begun(IDLE, T), 1)).toBe('⠋ 💭 Thinking')
+  expect(is(go(go(busy, 'a', 'Bash', test, 20), 'b', 'Read', { file_path: 'b.ts' }, 20), 26).split('|')[0]).toBe('⠋ 🔬 npm test ▰▰▰▱▱ 6s of about 10s, 📖 Read b.ts 6s')
+  busy = did(busy, 'Bash', fail, 20, 21, true)
+  expect(is(busy, 22).split('|').at(-1)).toBe('📁 1 file changed · 2 commands · ❌ 1 failed')
+  busy = did(did(busy, 'Bash', fail, 22, 23, true), 'Bash', fail, 24, 25, true)
+  const warm = { until: T + HOUR, keeps: HOUR, tokens: 170_000 }
+  expect(is(stopped(busy, T + 26 * S), 60, { warmth: warm }).split('|│|').slice(0, 3)).toEqual(['✅ Done in 26s: thinking 12s, tests 10s, commands 3s', '🔥 Warm 59m', '🚨 make failed 3 times in a row|▂▄✗✗✗|📁 1 file changed · 4 commands'])
+  expect([is(stopped(begun(IDLE, T), T + 9 * S, true), 4000, { warmth: warm }), is(paused(begun(IDLE, T), 'permission prompt', T), 9)]).toEqual(['⛔ Stopped after 9s|│|⛄ Cold: your next message re-reads 170k', '✋ Waiting for you 9s'])
+  // Each is one sign, always two cells wide, and none is so new that an older computer has no picture of it.
+  for (const [of, one] of Object.entries(EMOJIS)) expect([of, [...one].length, cellsIn(one), /^\p{Emoji_Presentation}$/u.test(one)]).toEqual([of, 1, 2, true])
+  for (let columns = 200; columns > 20; columns -= 1) expect([columns, wideOf(busyRow({ busy, helpers: [], todo: '', warmth: null, columns, look: DEFAULT_LOOK, hasCounts: true, hasEmoji: true, isPlain: false, isStill: true }, T + 30 * S)) <= columns]).toEqual([columns, true])
+})
+
+for (const [conf, has] of [['', false], ['bars_emoji=true\n', true]] as const) {
+  test(`emojis are ${has ? 'on when the settings say so' : 'off as it comes'}`, async ($, on) => {
+    const { ui, line } = await below($, on, `${MODEL}  ${FIVE}`, { conf })
+    await append($, 'response', [call('a', 'Read', { file_path: '/a.ts' })])
+    expect(((await ui.findAll({ type: 'Client' })) as unknown as { props: { props: { hasEmoji?: boolean } } }[]).map(({ props }) => props.props.hasEmoji).find(one => one !== undefined)).toBe(has)
+    await line.unmount()
+    await ui.unmount()
+  })
+}
+
 test('the wheel only turns fast while Claude works and somebody can see it', () => {
   const timers = new Map<() => void, number>()
   let draws = 0
   const surface = { elements: { Box: 'Box', Text: 'Text' }, columns: 120, isWindowFocused: true, isMotionReduced: false, setState: () => (draws += 1), post: () => undefined, onPointer: () => undefined, every: (ms: number, fn: () => void) => (timers.set(fn, ms), () => timers.delete(fn)) }
-  const show = (busy: Busy, more = {}): void => void Activity({ busy, helpers: [], todo: '', warmth: null, columns: 120, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false, ...more }, surface as never)
+  const show = (busy: Busy, more = {}): void => void Activity({ busy, helpers: [], todo: '', warmth: null, columns: 120, look: DEFAULT_LOOK, hasCounts: true, hasEmoji: false, isPlain: false, isStill: false, ...more }, surface as never)
   /** One second goes by, and these timers are left. */
   const later = (): number[] => {
     for (const [fn, ms] of [...timers]) if (ms === 1000) fn()

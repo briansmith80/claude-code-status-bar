@@ -40,6 +40,7 @@ export const SETTINGS: readonly Setting[] = [
   one('work', 'show_tool_counts', 'What got done', true),
   // Only known to the moving bars.
   one('work', 'bars_warm', 'Warm or cold', true, { isApart: true }),
+  one('work', 'bars_emoji', 'Emojis', false, { isApart: true }),
   one('work', 'subagent_rows', 'Agent rows', true, { isApart: true }),
   one('chat', 'show_tokens', 'Tokens', false, { token: 'tokens', like: likeOf('tokens') }),
   one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time') }),
