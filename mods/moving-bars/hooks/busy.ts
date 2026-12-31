@@ -242,9 +242,11 @@ const agoOf = (ms: number): string => (ms < 60_000 ? 'just now' : `${lasted(ms).
 const startOf = (one: Doing): number | null => (one.isRun ? one.ranAt : one.at)
 
 /** The left part takes what the right part leaves, whose size hangs on the window alone: so it stands still while the words change. */
-export function rowAt({ busy, helpers, todo, warmth, columns, look: { theme }, hasCounts, isPlain, isStill }: Scene, now: number): Row {
+export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { theme }, hasCounts, isPlain, isStill }: Scene, now: number): Row {
   const paint = (text: string, color: string, isBold = false): Run => ({ text, ...(!isPlain && { color }), ...(isBold && { bold: true }) })
   const dim = (text: string): Run => ({ text, dim: true })
+  // Right after an update of the mod, what an older one wrote down may still be drawn once.
+  const busy: Busy = { ...IDLE, ...heard }
   const { turn, waits } = busy
   const isOver = turn !== null && turn.until !== null
   // Agents have a row of their own, here or in Claude Code's list.

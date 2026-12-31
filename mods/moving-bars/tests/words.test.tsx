@@ -907,6 +907,11 @@ test('a mark is as high as its step took long, coloured by what it was, and grey
   expect([busy.steps.length, busy.turn!.steps, busy.turn!.files.length, JSON.stringify(busy).length < 16_000]).toEqual([30, 509, 200, true])
 })
 
+test('what an older version of the mod wrote down is no error', () => {
+  const { steps: _, counts: __, ...older } = did(begun(IDLE, T), 'Edit', { file_path: 'a.ts' }, 0, 1)
+  const { steps: ___, ...turn } = older.turn!
+  expect(row({ ...older, turn } as never, 5, 120, { isStill: true })).toBe('⠋ Thinking|│|Changed a.ts')
+})
 test('the card of a mark tells which step it was', () => {
   let busy = ended(started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: 'Fix the panel and run all of the tests again please' } }, T), 'a', true, T + 22 * S)
   busy = started(busy, { id: 'b', tool: 'Read', input: { file_path: '/a.ts' } }, T + 30 * S)
