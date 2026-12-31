@@ -47,8 +47,9 @@ export function parseConf(text: string): Look {
   let gradient: Look['gradient'] = 'true'
   let hasShine = true
   const says: Says = { ...USUAL }
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(colour_theme|bar_gradient|bars_shine|usage_label|usage_forecast|context_warn_threshold)=["']?([\w-]*)["']?(?=\s*(?:[;#&|]|$))/.exec(line)
+  // Several can stand on one line, and what follows a `#` is none.
+  for (const word of text.split(/\r?\n/).flatMap(line => line.replace(/(^|\s)#.*$/, '').split(/[;\s]+/))) {
+    const m = /^(colour_theme|bar_gradient|bars_shine|usage_label|usage_forecast|context_warn_threshold)=["']?([\w-]*)["']?(?=[#&|]|$)/.exec(word)
     if (!m) continue
     const value = m[2]!
     if (m[1] === 'colour_theme') themeName = value

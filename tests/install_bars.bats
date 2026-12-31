@@ -82,11 +82,21 @@ INSTALL="plugin install usage-bars --marketplace briansmith80/claude-code-status
 @test "install.sh leaves people alone who have the moving bars or said no to the hint" {
   setup_ask
   printf 'y\n' > "$TTY"
-  printf 'show_mod_hint=false\n' > "${TEST_HOME}/.claude/statusline.conf"
+  local conf="${TEST_HOME}/.claude/statusline.conf" said
+  for said in false '"false"' "'false'  # no"; do
+    printf 'show_mod_hint=true\nshow_mod_hint=%s\n' "$said" > "$conf"
+    install_with || return 1
+    ! asked || { echo "[$said] asked"; return 1; }
+    [[ "$output" != *"moving bars"* ]] || return 1
+  done
+  # A yes given beforehand is a yes, and the last line counts.
+  install_with STATUSLINE_MOVING_BARS=yes
+  [ "$(cat "$CALLS")" = "$INSTALL" ]
+  printf 'show_mod_hint=false\nshow_mod_hint=true\n' > "$conf"
   install_with
-  ! asked || return 1
-  [[ "$output" != *"moving bars"* ]] || return 1
-  rm "${TEST_HOME}/.claude/statusline.conf"
+  asked
+  printf 'y\n' > "$TTY"
+  rm "$conf"
   mkdir -p "${TEST_HOME}/.claude/plugins/store"
   : > "${TEST_HOME}/.claude/plugins/store/usage-bars_x.json"
   install_with

@@ -3918,7 +3918,11 @@ for ln in 1 2 3; do
       # activity line that is whole with it.
       if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "$mod_hint_shown" ] && [ "$act_str" = "$activity_line" ]; then
         activity_visible_width "$act_str"
-        if [ $(( REPLY + 2 + ${seg_widths[$mod_hint_idx]:-0} )) -le "$act_cols" ] 2>/dev/null; then
+        # A letter that may take two cells (a file name in Chinese) is counted
+        # as one, so with any the hint waits: only the line's own signs pass.
+        act_odd="${act_str//[[:ascii:]]/}"
+        act_odd="${act_odd//[│→✓✗⚒░█…·─▶⠋⠙⠸⠴]/}"
+        if [ -z "$act_odd" ] && [ $(( REPLY + 2 + ${seg_widths[$mod_hint_idx]:-0} )) -le "$act_cols" ] 2>/dev/null; then
           act_hint="  ${seg_vals[$mod_hint_idx]}"; mod_hint_shown=1
         fi
       fi

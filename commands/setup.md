@@ -133,7 +133,7 @@ Tell the user:
 
 ## Last step: Offer the moving bars (only where they can run)
 
-Skip this step without a word when Claude Code is older than 2.1.358 (`claude --version`), or when `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/usage-bars_*.json` finds a file (they use it already).
+Skip this step without a word when Claude Code is older than 2.1.358 (`claude --version`), or when `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/usage-bars_*.json` finds a file (they use it already), or when the last `show_mod_hint=` line in `statusline.conf` there says `false` (they asked not to hear of it).
 
 The moving bars are an add-on of the same project: the context and the limits as bars above the message box that fill while Claude works, with a side panel for usage, agents and settings. Ask one AskUserQuestion: "Add the moving bars too?" with the options **Yes, add them (Recommended)** and **Not now**.
 

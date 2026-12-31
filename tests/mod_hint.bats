@@ -287,6 +287,13 @@ width_without_hint() {
   [ "$(plain_line 2)" = "${act}  ${HINT}" ] || { echo "behind: $output"; return 1; }
   [ -f "$(stamp)" ]
   rm -f "$(stamp)"
+  # A letter that may be two cells wide: it waits.
+  cp "${TEST_HOME}/.claude/.statusline-activity-cache.abcd1234" "${TEST_HOME}/act"
+  sed 's/main.ts/中文中文.ts/' "${TEST_HOME}/act" > "${TEST_HOME}/.claude/.statusline-activity-cache.abcd1234"
+  run_statusline_env "$json" "COLUMNS=200"
+  [[ "$(plain_line 2)" == *"中文中文.ts"* ]] || { echo "wide: $output"; return 1; }
+  [[ "$output" != *"moving bars"* ]] || { echo "wide: $output"; return 1; }
+  cp "${TEST_HOME}/act" "${TEST_HOME}/.claude/.statusline-activity-cache.abcd1234"
   # One cell less and it would cost the activity: it waits, and makes no
   # third row.
   write_conf "max_width=69" 'dir_style=full'

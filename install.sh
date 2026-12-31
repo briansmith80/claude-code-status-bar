@@ -366,11 +366,16 @@ if [ "$oldest" = "$bars_min" ]; then
     if [ -e "$f" ]; then bars_state="there"; fi
     break
   done
-  # show_mod_hint=false: they asked not to hear of it.
-  if [ "$bars_state" = "tell" ] && grep -qsE '^[[:space:]]*show_mod_hint="?false' "${target_dir}/statusline.conf"; then
-    bars_state="quiet"
-  fi
   bars_answer="${STATUSLINE_MOVING_BARS:-}"
+  # show_mod_hint=false: they asked not to hear of it. The last one counts, as
+  # the file is sourced, and a yes given beforehand is a yes.
+  if [ "$bars_state" = "tell" ]; then
+    hint_line=$(grep -sE '^[[:space:]]*show_mod_hint=' "${target_dir}/statusline.conf" | tail -n 1) || hint_line=""
+    case "$bars_answer:${hint_line#*=}" in
+      [yY]*) ;;
+      *:false*|*:\"false\"*|*:\'false\'*) bars_state="quiet" ;;
+    esac
+  fi
   bars_tty="${STATUSLINE_TTY:-/dev/tty}"
   if [ "$bars_state" = "tell" ] && [ -z "$bars_answer" ] && [ -z "${CI:-}" ] && [ -z "${CLAUDECODE:-}" ] \
      && { exec 3< "$bars_tty"; } 2>/dev/null; then
@@ -383,6 +388,9 @@ if [ "$oldest" = "$bars_min" ]; then
       echo "  Claude Code. It sends nothing anywhere, and /bars off hides it."
       printf '  Add the moving bars too? [Y/n] '
     } >> "$bars_tty" 2>/dev/null || true
+    # In the background a read from the terminal would stop this script for
+    # good. With the signal ignored it fails, and that is a no.
+    trap '' TTIN TTOU
     if IFS= read -r -t 60 bars_answer <&3; then
       bars_answer="${bars_answer:-yes}"
     else

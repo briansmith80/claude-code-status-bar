@@ -285,9 +285,11 @@ if ($barsCapable) {
   $confFile = Join-Path $TargetDir 'statusline.conf'
   if (Test-Path (Join-Path $TargetDir 'plugins/store/usage-bars_*.json')) {
     $barsState = 'there'
-  } elseif ((Test-Path $confFile) -and (Select-String -Path $confFile -Pattern '^\s*show_mod_hint="?false' -Quiet)) {
-    # They asked not to hear of it.
-    $barsState = 'quiet'
+  } elseif ((Test-Path $confFile) -and "$env:STATUSLINE_MOVING_BARS" -notmatch '^[yY]') {
+    # show_mod_hint=false: they asked not to hear of it. The last one counts,
+    # as the file is sourced.
+    $hintLine = Select-String -Path $confFile -Pattern '^\s*show_mod_hint=(.*)$' | Select-Object -Last 1
+    if ($hintLine -and $hintLine.Matches[0].Groups[1].Value -match '^["'']?false') { $barsState = 'quiet' }
   }
   $ccDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
   $isUsual = $TargetDir.TrimEnd('\', '/') -eq $ccDir.TrimEnd('\', '/')

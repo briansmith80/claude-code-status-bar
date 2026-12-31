@@ -475,6 +475,8 @@ test('a survey and the phone apps are left alone', async ($, on) => {
 
 test('a conf line that names no theme changes nothing', () => {
   expect(parseConf('colour_theme=constructor\nbar_gradient=heat').theme).toBe(THEMES.default)
+  // Two on one line, as bash reads them, and one behind a `#`.
+  expect(parseConf('colour_theme="nord"; bar_gradient=false # bars_shine=false')).toMatchObject({ theme: THEMES.nord, gradient: 'false', hasShine: true })
 })
 
 test('the bars follow the status bar\'s settings for the time, the forecast and the context warning', async ($, on) => {
