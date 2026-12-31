@@ -27,7 +27,7 @@ const { wideOf } = await from('styled')
 const { saidBy, withoutBars } = await from('below')
 const { sorted, sideBySide, wordsRow } = await from('words')
 const { goneIn, hiddenIn, isSet } = await from('conf')
-const { IDLE, countsIn, recounted, started, ended, stopped, rowAt } = await from('busy')
+const { IDLE, started, ended, stopped, ran, halted, busyRow } = await from('busy')
 
 /** The window is so many columns wide. In the capture the rows above the message box had 5 less, and the status bar's row started 2 further in and ended with them. */
 const WINDOW = 110
@@ -85,12 +85,11 @@ const HEARD = [
   [21.5],
 ]
 function busyAt(now) {
-  // What the status bar counted before the mod was there.
-  let busy = recounted(IDLE, countsIn('[Edit 2 · Read 1]'))
+  let busy = IDLE
   for (const [secs, id, tool, input] of HEARD) {
     const at = start + Math.round(secs * 1000)
     if (at > now) break
-    busy = id === undefined ? stopped(busy, at) : tool === undefined ? ended(busy, id, false, at) : started(busy, { id, tool, input }, at)
+    busy = id === undefined ? stopped(busy, at) : tool === undefined ? ended(halted(busy, id, false, at), id, false, at) : tool === 'Bash' ? ran(busy, id, tool, input.command, at) : started(busy, { id, tool, input }, at)
   }
   return busy
 }
@@ -126,7 +125,7 @@ const frames = Array.from({ length: count }, (_, i) => {
     taken,
     beside: sideBySide(beside),
     bars: step(life, columns, false, now).drawn.runs,
-    busy: rowAt({ busy: busyAt(now), helpers: [], todo: '', columns: BODY, look: DEFAULT_LOOK, hasCounts: isSet(CONF, 'show_tool_counts'), isPlain: false, isStill: false }, now).runs,
+    busy: busyRow({ busy: busyAt(now), helpers: [], todo: '', columns: BODY, look: DEFAULT_LOOK, isPlain: false, isStill: false }, now),
     under: wordsRow(beside.length === 0 ? [...lead, ...left] : [...left, ...lead.slice(beside.length)], right, BODY - INSET),
   }
 })

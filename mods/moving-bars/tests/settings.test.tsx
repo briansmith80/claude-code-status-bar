@@ -3,7 +3,7 @@ import { cellsIn, rowOf } from '../hooks/cells'
 import { blockIn, changed, isSet, lookOf, picksOf, SETTINGS, themeOf, valueIn, withBlock } from '../hooks/conf'
 import { DEMO_MS } from '../hooks/demo'
 import { agentRow, familyOf, levelOf, namesWide } from '../hooks/agents'
-import { begun, countsIn, uncounted, IDLE, started, stopped } from '../hooks/busy'
+import { begun, uncounted, IDLE, started, stopped } from '../hooks/busy'
 import { advance } from '../hooks/motion'
 import { size } from '../hooks/reading'
 import { styled } from '../hooks/styled'
@@ -54,7 +54,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● Tool counts|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
+  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
@@ -126,9 +126,9 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● Tool counts|● Agent rows|● Cost", undefined])
-  await press('show_tool_counts')
-  expect([now()!.includes('show_tool_counts=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● Agent rows|● Cost", undefined])
+  await press('show_activity')
+  expect([now()!.includes('show_activity=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()
 })
 
@@ -164,26 +164,11 @@ for (const [why, has, isThere] of [['where the bar is', ['statusline-command.sh'
 }
 
 test('what is switched off goes from the words above before the status bar knows', async ($, on) => {
-  const files = `show_effort=false\nshow_lines_changed=false\nshow_stash=false\nshow_tool_counts=false\nshow_duration=false\nshow_cost=false\n`
+  const files = `show_effort=false\nshow_lines_changed=false\nshow_stash=false\nshow_duration=false\nshow_cost=false\n`
   const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: files })
   await left()
   expect(await wordsAbove(ui)).toEqual(['◆ Opus', 'C:\\my\\project on ↱ main', '⠸ Bash git log 3s'])
   await line.unmount()
-  await ui.unmount()
-})
-
-test('the counts are those of the whole chat, also when the status bar tells them late', async ($, on) => {
-  const { ui, line, left, draw } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}`)
-  await append($, 'response', [call('a', 'Bash', { command: 'ls' })])
-  await append($, 'tool-result', [answer('a')])
-  await left()
-  const counted = async (): Promise<string> => JSON.stringify(((await ui.findAll({ type: 'Client' })) as unknown as { props: { props: { busy?: Busy } } }[]).map(({ props }) => props.props.busy?.counts).find(one => one !== undefined))
-  expect(await counted()).toBe('{"Bash":1}')
-  await line.unmount()
-  const late = await draw(`${MODEL}  ${FIVE}\n${PLACE}\n${E}[2m[Bash 920 · Read 28]${E}[0m`)
-  await left()
-  expect(await counted()).toBe('{"Bash":920,"Read":28}')
-  await late.unmount()
   await ui.unmount()
 })
 
@@ -345,27 +330,27 @@ test('two chats at the same moment both get what they picked, and the copy is th
 })
 
 test('counts are only what stands at the end of a part, under the names that are used here', () => {
-  const lines: [string, Record<string, number>, string | null][] = [
-    ['[mcp__playwright__browser_click 2 · Bash 1 · mcp__other__browser_click 3]', { browser_click: 5, Bash: 1 }, ''],
-    ['→ Read main.ts  [Bash 22 · Edit 9]  │  ⚒ research 12s', { Bash: 22, Edit: 9 }, '→ Read main.ts  │  ⚒ research 12s'],
-    ['⠸ Bash test[case 1]  │  [Bash 2]', { Bash: 2 }, '⠸ Bash test[case 1]'],
-    ['⚒ [PR 82] review the diff 12s', {}, '⚒ [PR 82] review the diff 12s'],
-    ['⚒ look at [PR 82]', {}, '⚒ look at [PR 82]'],
-    [`${E}[36m→${E}[2m Read main.ts  [Bash 22]${E}[0m`, { Bash: 22 }, `${E}[36m→${E}[2m Read main.ts${E}[0m`],
+  const lines: [string, string | null][] = [
+    ['[mcp__playwright__browser_click 2 · Bash 1 · mcp__other__browser_click 3]', ''],
+    ['→ Read main.ts  [Bash 22 · Edit 9]  │  ⚒ research 12s', '→ Read main.ts  │  ⚒ research 12s'],
+    ['⠸ Bash test[case 1]  │  [Bash 2]', '⠸ Bash test[case 1]'],
+    ['⚒ [PR 82] review the diff 12s', '⚒ [PR 82] review the diff 12s'],
+    ['⚒ look at [PR 82]', '⚒ look at [PR 82]'],
+    [`${E}[36m→${E}[2m Read main.ts  [Bash 22]${E}[0m`, `${E}[36m→${E}[2m Read main.ts${E}[0m`],
     // Where room was short.
-    ['[Bash 22 · Edit 9] …', { Bash: 22, Edit: 9 }, ''],
-    ['→ Read main.ts  [Bash 22] …', { Bash: 22 }, '→ Read main.ts …'],
-    [`${E}[2m→ Read main.ts  [Bash 22]${E}[0m${E}[2m …${E}[0m`, { Bash: 22 }, null],
+    ['[Bash 22 · Edit 9] …', ''],
+    ['→ Read main.ts  [Bash 22] …', '→ Read main.ts …'],
+    [`${E}[2m→ Read main.ts  [Bash 22]${E}[0m${E}[2m …${E}[0m`, null],
   ]
-  for (const [line, counts, rest] of lines) {
+  for (const [line, rest] of lines) {
     const left = uncounted(line)
-    expect([line, countsIn(line), rest === null ? /\[Bash/.test(left) : left]).toEqual([line, counts, rest ?? false])
+    expect([line, rest === null ? /\[Bash/.test(left) : left]).toEqual([line, rest ?? false])
   }
 })
 
 for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Bash 22 · Edit 9]', ['→ Read main.ts']]] as const) {
-  test(`counts that are switched off show nowhere, also before Claude does something: ${last}`, async ($, on) => {
-    const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}\n${E}[2m${last}${E}[0m`, { conf: 'show_tool_counts=false\n' })
+  test(`the status bar's counts show nowhere above, also before Claude does something: ${last}`, async ($, on) => {
+    const { ui, line, left } = await below($, on, `${MODEL}  ${FIVE}\n${PLACE}\n${E}[2m${last}${E}[0m`)
     await left()
     expect([await left(), (await wordsAbove(ui)).slice(2)]).toEqual(['', [...rest]])
     await line.unmount()
@@ -685,11 +670,11 @@ test('the settings tab says where the bars are, and a look leaves them there', a
   const { ui, clock, words, now } = await tabbed($, on, '')
   const row = (await $.ui.mount(band('terminal'))) as never as Ui & Mounted
   const where = async (): Promise<unknown> => ((await ui.find({ key: 'where' })) as unknown as { props: { value: string } } | null)?.props.value
-  expect([await where(), /Tool counts.*Also next to the folder/.test(await words()), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['split', true, true])
+  expect([await where(), /Also next to the folder/.test(await words()), (await row.findAll({ type: 'Client' })).length > 0]).toEqual(['split', true, true])
   await ui.select({ key: 'where', value: 'under' })
   await clock.settle()
   // The switch for the words above has nothing to switch then, and the chat's numbers are in the status bar there.
-  expect([await where(), blockIn(now()!), /Tool counts|Also next to the folder/.test(await words()), /Also in the status bar/.test(await words()), /No cards or clicks.*The words around them/.test(await wordsIn(ui)), (await row.findAll({ type: 'Client' })).length]).toEqual(['under', 'bars_under=true\n', false, true, true, 0])
+  expect([await where(), blockIn(now()!), /Also next to the folder/.test(await words()), /Also in the status bar/.test(await words()), /No cards or clicks.*The words around them/.test(await wordsIn(ui)), (await row.findAll({ type: 'Client' })).length]).toEqual(['under', 'bars_under=true\n', false, true, true, 0])
   for (const look of ['simple', 'full'] as const) {
     await ui.select({ key: 'look', value: look })
     await clock.settle()
@@ -791,18 +776,11 @@ test('a full context of an agent is told in the colour of a full bar, and a plai
 test('an agent with a row in the list under the message box is not told above it as well', () => {
   const helper = (about: string, at: number, isListed: boolean): Helper => ({ about, at: T + at * S, isListed })
   const call = started(begun(IDLE, T), { id: 'a', tool: 'Agent', input: { description: 'Look for bugs' } }, T)
-  // Claude waits for its call: that is what it does, and the list tells the rest.
-  expect(row(call, 5, 120, { helpers: [helper('Look for bugs', 0, true)], isStill: true })).toBe('⠋ Waiting for the agent 5s')
-  expect(row(call, 5, 120, { helpers: [helper('Look for bugs', 0, false)], isStill: true })).toBe('⚒ Look for bugs 5s')
-  const two = started(call, { id: 'b', tool: 'Agent', input: { description: 'Read the docs' } }, T + S)
-  expect(row(two, 5, 120, { helpers: [helper('x', 0, true), helper('y', 1, true)], isStill: true })).toBe('⠋ Waiting for the agents 5s')
-  // In the background: its call was answered, and Claude goes on.
-  const on = begun(IDLE, T)
-  expect(row(on, 5, 120, { helpers: [helper('x', 0, true)], isStill: true })).toBe('⠋ Thinking 5s')
-  const read = started(on, { id: 'r', tool: 'Read', input: { file_path: 'a.ts' } }, T + S)
-  expect(row(read, 5, 120, { helpers: [helper('x', 0, true), helper('y', 0, false)], isStill: true }).slice(2)).toBe('Reading a.ts 4s|⚒ y 5s|▃')
+  expect([true, false].map(isListed => row(call, 9, 120, { helpers: [helper('Look for bugs', 0, isListed)] }))).toEqual(['', '⚒ Look for bugs 9s'])
+  const read = started(begun(IDLE, T), { id: 'r', tool: 'WebFetch', input: { url: 'https://x.y' } }, T + S)
+  expect(row(read, 9, 120, { helpers: [helper('x', 0, true), helper('y', 0, false)] }).slice(2)).toBe('WebFetch x.y 8s|│|⚒ y 9s')
   // The turn is over: nothing of them here, though they run on.
-  expect(row(stopped(on, T + 2 * S), 5, 120, { helpers: [helper('x', 0, true)] })).toBe('✓ Answered in 2s')
+  expect(row(stopped(read, T + 2 * S), 90, 120, { helpers: [helper('x', 0, true)] })).toBe('✓ Done 1m ago')
 })
 
 test('the rows of the agent list are drawn in the look of the bars, lined up, over another mod\'s words for them', async ($, on) => {

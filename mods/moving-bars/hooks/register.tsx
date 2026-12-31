@@ -4,7 +4,7 @@ import type { ContextCategory, ElementTable, EngineInterface, Register, RenderEl
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved } from '../types'
 import { agentRow, isOver, levelOf, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { begun, clean, countsIn, ended, IDLE, paused, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
+import { begun, clean, ended, halted, IDLE, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
 import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
@@ -62,7 +62,7 @@ const lower = atom({ plugin: 'usage-bars', key: 'lower' } as const, null, { shap
 /** What the status bar wrote beside its bars, to stand beside these. */
 const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
-const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-2' })
+const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-3' })
 const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
 /** Goes up while the bars under the message box move: each step is one drawing of them. */
 const frame = atom({ plugin: 'usage-bars', key: 'frame' } as const, 0)
@@ -444,22 +444,12 @@ let changes: Promise<void> = Promise.resolve()
 function change($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart = true): void {
   changes = changes.then(() => changeNow($, by, isStart)).catch(() => undefined)
 }
-/** From a drawing, which may not write: right after it, and again while the drawing is still at it. `by` has to give the same when it is done twice. */
-function changeSoon($: EngineInterface, by: (is: Busy, now: number) => Busy): void {
-  soon($, () => {
-    const done = changes.then(() => changeNow($, by, false))
-    changes = done.catch(() => undefined)
-    return done
-  }, () => undefined)
-}
 async function changeNow($: EngineInterface, by: (is: Busy, now: number) => Busy, isStart: boolean): Promise<void> {
   const known = await read($, busy)
   if (known === null && !isStart) return
   const now = await $.clock.now()
-  // The status bar has counted since the chat began, which may be long before this mod was there.
-  const fresh: Busy = known ?? { ...IDLE, counts: countsIn((await read($, raised))?.busy ?? '') }
   // Changed as it is written: what was read can be from before the last change.
-  const to = (was: Busy | null): Busy => by(was ?? fresh, now)
+  const to = (was: Busy | null): Busy => by(was ?? IDLE, now)
   if (to(known) !== known) await update($, busy, to)
   hasHeard = true
 }
@@ -690,6 +680,21 @@ export const register: Register = on => {
     if (e.agentId === undefined) hearRow($, e.message.content)
     return next(e)
   })
+  // Several calls are made at once, may wait for a yes, and mostly run one after the other. So a command's time is only known from here.
+  on('tool.run', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
+    const [id, { tool, command, run_in_background: isBehind }] = [String(e.tool_use_id), e as unknown as { tool: string; command: string; run_in_background?: boolean }]
+    change($, (is, now) => ran(is, id, tool, command, now))
+    let done: unknown
+    try {
+      const is = await next(e)
+      done = is
+      return is
+    } finally {
+      const { backgroundTaskId } = ((done as { result?: unknown } | undefined)?.result ?? {}) as { backgroundTaskId?: string }
+      change($, (is, now) => halted(is, id, isBehind === true || backgroundTaskId !== undefined, now), false)
+    }
+  })
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) change($, begun)
     return next(e)
@@ -858,8 +863,7 @@ export const register: Register = on => {
     const hasWords = words !== null && (isLowered || rows >= 2)
     const hasActivity = isSet(conf, 'show_activity')
     const isLive = doing !== null && hasActivity
-    const hasCounts = isSet(conf, 'show_tool_counts')
-    const written = words === null || !hasActivity ? '' : isLive || hasCounts ? words.busy : uncounted(words.busy)
+    const written = words === null || !hasActivity ? '' : uncounted(words.busy)
     const hasBusy = (isLive || written !== '') && rows >= (hasWords && !isLowered ? 3 : 2)
     if (e.surface === 'terminal') {
       barsAbove = isThere ? known : []
@@ -941,7 +945,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: wide, look, hasCounts, isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), columns: wide, look, isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
@@ -961,10 +965,6 @@ export const register: Register = on => {
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
     const all = e.props.text ?? ''
     const said = saidBy(all)
-    if (said !== null && hasHeard) {
-      const counts = countsIn(said.busy)
-      if (Object.keys(counts).length > 0) changeSoon($, is => recounted(is, counts))
-    }
     // Where the tools are heard here, its own line about them would only be written down for nothing.
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
     if (JSON.stringify(up) !== raisedAs) {
@@ -1030,11 +1030,6 @@ export const register: Register = on => {
       await update($, pointed, () => (card === null || became === 'open' ? null : { ...card, left: card.left + (e.surface === 'terminal' ? leadWide : 0), surface: e.surface }))
       // Claude Code opens nothing by itself in a narrow window, and a click on a drawing doesn't count as asking.
       if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
-    }
-    if (e.element === 'activity') {
-      const { card } = e.data as { card: Card | null }
-      const isOpen = await isPanelOpen($)
-      await update($, pointed, () => (card === null || isOpen ? null : { ...card, surface: e.surface }))
     }
     return next(e)
   })

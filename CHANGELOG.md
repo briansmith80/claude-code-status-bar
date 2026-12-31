@@ -30,7 +30,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
   At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
 
-  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice. Its other words (model, effort, folder, branch, time, cost) stand beside and under the bars, and a row under them tells what Claude is doing right now. The `2x usage` badge moves to the card of the two limits where there is room for it.
+  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice. Its other words (model, effort, folder, branch, time, cost) stand beside and under the bars, and a row under them tells what the chat doesn't show by itself: a slow command and how long it took last time, one that keeps failing, the files that were changed, and how long ago Claude was done. The `2x usage` badge moves to the card of the two limits where there is room for it.
 
   You pick where it all goes, with `/bars above`, `/bars split` or `/bars under`, or with **Where** in the settings tab:
 
@@ -84,7 +84,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 - The suite now has 241 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
 - `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
-- The moving bars have 221 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- The moving bars have 224 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27

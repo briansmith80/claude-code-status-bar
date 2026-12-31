@@ -1,15 +1,14 @@
-// What Claude is doing: what it is at now and for how long, a mark for each of
-// its latest steps, and how often it used what. Heard as it happens, so nothing
-// has to be read back.
+// What the chat doesn't show by itself while Claude works: a command that takes
+// long, one that fails again and again, the files that were changed, and how long
+// ago it was done. Heard as it happens, so nothing has to be read back.
 
-import type { Busy, Card, Doing, Helper, Step, StepKind } from '../types'
-import { WORDS_WIDE } from './card'
-import { cellsIn, cutTo as cut, joined } from './cells'
+import type { Busy, Doing, Helper } from '../types'
+import { cutTo as cut, joined } from './cells'
 import type { Run } from './cells'
 import { styled, wideOf } from './styled'
 import type { Look } from './theme'
 
-export const IDLE: Busy = { now: [], steps: [], counts: {}, turn: null, waits: null, since: 0 }
+export const IDLE: Busy = { now: [], known: {}, turn: null, waits: null, since: 0 }
 
 // ---- What a call is about ----
 
@@ -27,7 +26,8 @@ const FILE = ['file_path', 'notebook_path'] as const
 /** As much of a command as the status bar shows of one. */
 const COMMAND_WIDE = 30
 const SECRET = 'pass(?:word|wd)?|pwd|secret|token|key|auth|credential'
-const VALUE = `"[^"]*"|'[^']*'|[^\\s"']+`
+// Also where its quotes are never closed.
+const VALUE = `"[^"]*"?|'[^']*'?|[^\\s"']+`
 /**
  * A command without what looks like a password in it: it is shown above the message box, where somebody else may read along.
  * This knows the usual ways to write one, not every way, so a command is cut short as well.
@@ -37,22 +37,46 @@ export const hushed = (command: string): string =>
     // `Authorization: Bearer abc`, to the end of its quotes.
     .replace(/(\bauthorization:\s*)[^"'\n]*/gi, '$1***')
     .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]+/g, '$1 ***')
-    // `PGPASSWORD=abc`, `--token=abc` and `?api_key=abc`, then `--password abc`.
-    .replace(new RegExp(`([\\w-]*(?:${SECRET})[\\w-]*=)(?:${VALUE})`, 'gi'), '$1***')
+    // `PGPASSWORD=abc`, `$env:TOKEN = 'abc'`, `X-Api-Key: abc`, `--token=abc` and `?api_key=abc`, then `--password abc`.
+    .replace(new RegExp(`([\\w-]*(?:${SECRET})[\\w-]*\\s*[:=]\\s*)(?:${VALUE})`, 'gi'), '$1***')
     .replace(new RegExp(`(--?[\\w-]*(?:${SECRET})[\\w-]*\\s+)(?!-)(?:${VALUE})`, 'gi'), '$1***')
-    // `-u name:abc` and `https://name:abc@host`.
-    .replace(/(\s-u\s+[^\s:]+:)\S+/g, '$1***')
+    // `sshpass -p abc` and `mysql -pabc`.
+    .replace(new RegExp(`(\\bsshpass\\s+-p\\s*)(?:${VALUE})`, 'g'), '$1***')
+    .replace(new RegExp(`(\\bmysql\\w*\\s(?:[^|;&]*\\s)?-p)(?:${VALUE})`, 'g'), '$1***')
+    // `-u name:abc`, `https://name:abc@host` and `https://abc@host`.
+    .replace(/(\s(?:-u|--user)[\s=]+[^\s:]+:)\S+/g, '$1***')
     .replace(/(\/\/[^\s/:@]+:)[^\s/@]+@/g, '$1***@')
-/** In a few words: Claude's own, where it gave some. */
+    .replace(/(\/\/)[^\s/:@]+@/g, '$1***@')
+    // The keys that are known by how they begin.
+    .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[abeprs]-|AKIA)[\w-]{6,}/g, '***')
+const GOES_THERE = /^\s*(?:cd|pushd|Set-Location)\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;|\n)\s*/i
+const SHORTENS = /\s*(?:2>&1|\|\s*(?:tail|head|Select-Object)\b[^|;&]*)\s*$/i
+/** Nothing further on is ever shown, and a long command takes long to look through. */
+const LOOKED_AT = 2000
+const unshortened = (command: string): string => {
+  let is = command
+  while (SHORTENS.test(is)) is = is.replace(SHORTENS, '')
+  return is
+}
+/** The command itself, to be shown: without its secrets, the way to its folder and what only shortens its output. So `cd app && npm test | tail -5` is `npm test`. */
+export function essenceOf(command: string): string {
+  // Its secrets first: a cut inside of quotes would leave one that can't be told any more.
+  const safe = hushed(command.slice(0, LOOKED_AT))
+  let is = safe
+  while (GOES_THERE.test(is)) is = is.replace(GOES_THERE, '')
+  is = unshortened(is)
+  return is.trim() === '' ? safe : is.trim()
+}
+/** In a few words. */
 export function aboutOf(input: unknown): string {
   const [file, url, command] = [fieldOf(input, ...FILE), fieldOf(input, 'url'), fieldOf(input, 'command')]
   return clean(
-    fieldOf(input, 'description') ??
+    (command && cut(clean(essenceOf(command)), COMMAND_WIDE)) ??
+      fieldOf(input, 'description') ??
       (file && lastOf(file)) ??
       fieldOf(input, 'pattern', 'query') ??
-      (url && url.replace(/^\w+:\/\//, '').split(/[/?#]/)[0]) ??
+      (url && url.replace(/^\w+:\/\//, '').split(/[/?#]/)[0]!.split('@').at(-1)) ??
       fieldOf(input, 'skill', 'subject') ??
-      (command && cut(clean(hushed(command)), COMMAND_WIDE)) ??
       fieldOf(input, 'path') ??
       '',
   )
@@ -60,34 +84,32 @@ export function aboutOf(input: unknown): string {
 /** `mcp__server__tool` is long, and its end says enough. */
 const nameOf = (tool: string): string => clean(tool.split('__').at(-1) || tool)
 
-const DOES: Record<string, readonly [StepKind, string]> = {
-  Read: ['look', 'Reading'],
-  Grep: ['look', 'Searching for'],
-  Glob: ['look', 'Searching for'],
-  WebFetch: ['look', 'Reading'],
-  WebSearch: ['look', 'Searching the web for'],
-  ToolSearch: ['look', 'Looking for a tool'],
-  Edit: ['change', 'Editing'],
-  MultiEdit: ['change', 'Editing'],
-  NotebookEdit: ['change', 'Editing'],
-  Write: ['change', 'Writing'],
-  Bash: ['run', 'Running'],
-  PowerShell: ['run', 'Running'],
-  Skill: ['other', 'Using the skill'],
+const CHANGES = /^(Edit|MultiEdit|NotebookEdit|Write)$/
+const RUNS = /^(Bash|PowerShell)$/
+/** The same call again has the same key, in the same folder where the command says one. A number, as a command may hold a password. */
+function keyOf(tool: string, input: unknown): string {
+  const command = RUNS.test(tool) ? fieldOf(input, 'command') : undefined
+  const text = `${tool} ${command === undefined ? (fieldOf(input, ...FILE) ?? JSON.stringify(input) ?? '') : command.length > LOOKED_AT ? command : unshortened(command).replace(/\s+/g, ' ')}`
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0
+  return `${hash.toString(36)}-${text.length}`
 }
 
 // ---- What happened ----
 
 /** No more than anybody can read, in case an end is never heard. */
 const MOST = 20
-/** So many marks at most. */
-const MARKS = 30
 const FILES = 200
+/** So many calls are remembered, for how long they took and whether they failed. */
+const KNOWN = 60
 
-/** It goes on after a question. */
-export const resumed = (busy: Busy, at: number): Busy => (busy.waits === null ? busy : { ...busy, waits: null, since: at })
-/** A turn starts, or runs already. */
-export const begun = (busy: Busy, at: number): Busy => (busy.turn !== null && busy.turn.until === null ? resumed(busy, at) : { ...busy, now: [], waits: null, since: at, turn: { from: at, until: null, steps: 0, fails: 0, files: [], isCut: false } })
+/** It goes on after a question. The wait was no work: a call that is alone starts now. A command tells its start itself. */
+export const resumed = (busy: Busy, at: number): Busy => (busy.waits === null ? busy : { ...busy, now: busy.now.length === 1 && !busy.now[0]!.isRun ? [{ ...busy.now[0]!, at }] : busy.now, waits: null, since: at })
+/** A turn starts, or runs already. What failed before it is no news any more. */
+export const begun = (busy: Busy, at: number): Busy =>
+  busy.turn !== null && busy.turn.until === null
+    ? resumed(busy, at)
+    : { ...busy, now: [], known: Object.fromEntries(Object.entries(busy.known).map(([key, one]) => [key, { ...one, fails: 0 }])), waits: null, since: at, turn: { from: at, until: null, files: [], isCut: false } }
 /** Claude waits for the person, `why` is Claude Code's word for it. */
 export const paused = (busy: Busy, why: string, at: number): Busy => (busy.waits === why ? busy : { ...busy, waits: why, since: at })
 /** The end of a turn, also by Esc, which may be heard after the end itself. A tool whose end was not heard until then has none. A question stays, as an agent may ask it. */
@@ -99,28 +121,41 @@ export function stopped(busy: Busy, at: number, isCut = false): Busy {
 
 export function started(was: Busy, { id, tool, input }: { id: string; tool: string; input: unknown }, at: number): Busy {
   // A question that is still open is not answered by the next call.
+  if (was.now.some(each => each.id === id)) return was
   const busy = was.turn?.until === null ? wentOn(was) : { ...begun(was, at), waits: was.waits }
-  const [kind, verb] = DOES[tool] ?? (['other', 'Using'] as const)
   const name = nameOf(tool)
   const about = aboutOf(input)
-  // Claude's own words for it are a sentence already.
-  const says = fieldOf(input, 'description') !== undefined && about !== '' ? about : DOES[tool] ? `${verb} ${about}`.trim() : `${verb} ${name.replace(/[_-]+/g, ' ')} ${about}`.trim()
-  const one: Doing = { id, name, kind, about, says, at, file: kind === 'change' ? (fieldOf(input, ...FILE) ?? null) : null }
-  return { ...busy, now: [...busy.now.filter(each => each.id !== id), one].slice(-MOST) }
+  const key = keyOf(tool, input)
+  const isRun = RUNS.test(tool)
+  const one: Doing = { id, name, about, key, at, before: isRun ? (busy.known[key]?.ms ?? null) : null, isRun, ranAt: null, tookMs: null, file: CHANGES.test(tool) ? (fieldOf(input, ...FILE) ?? null) : null }
+  return { ...busy, now: [...busy.now, one].slice(-MOST) }
+}
+/** A command really starts: it was allowed, and those before it are done. That can be heard before the call itself. */
+export function ran(was: Busy, id: string, tool: string, command: string, at: number): Busy {
+  const busy = started(was, { id, tool, input: { command } }, at)
+  return { ...busy, now: busy.now.map(one => (one.id === id ? { ...one, ranAt: at } : one)) }
+}
+/** And it is over, which is told to Claude only with those beside it. One that runs on in the background says nothing of how long it takes. */
+export function halted(busy: Busy, id: string, isBehind: boolean, at: number): Busy {
+  const one = busy.now.find(each => each.id === id)
+  if (one === undefined || one.ranAt === null) return busy
+  return { ...busy, now: busy.now.map(each => (each === one ? { ...one, ranAt: null, tookMs: isBehind ? null : Math.max(0, at - one.ranAt!) } : each)) }
 }
 export function ended(busy: Busy, id: string, isError: boolean, at: number): Busy {
   const one = busy.now.find(each => each.id === id)
   if (one === undefined) return busy
-  const { name, kind, about, file } = one
+  const { key, name, about, file, isRun } = one
+  const { [key]: was, ...others } = busy.known
   const { turn } = busy
-  const step: Step = { name, kind, about, at: one.at, ms: Math.max(0, at - one.at), isError }
+  const ms = isRun ? (one.tookMs ?? was?.ms ?? null) : null
+  const is = { says: (isRun && about !== '' ? about : `${name} ${about}`).trim(), ms, fails: isError ? (was?.fails ?? 0) + 1 : 0 }
   return {
     ...busy,
     now: busy.now.filter(each => each !== one),
     since: at,
-    steps: [...busy.steps, step].slice(-MARKS),
-    counts: { ...busy.counts, [name]: (busy.counts[name] ?? 0) + 1 },
-    turn: turn && { ...turn, steps: turn.steps + 1, fails: turn.fails + (isError ? 1 : 0), files: file === null || isError || turn.files.includes(file) ? turn.files : [...turn.files, file].slice(-FILES) },
+    // The latest last. What neither ran nor failed is not worth keeping.
+    known: ms === null && is.fails === 0 ? others : Object.fromEntries([...Object.entries(others), [key, is] as const].slice(-KNOWN)),
+    turn: turn && { ...turn, files: file === null || isError || turn.files.includes(file) ? turn.files : [...turn.files, file].slice(-FILES) },
   }
 }
 /** The person said no, so the call never ran. Mostly that is the end of the turn, which Claude Code then calls an answer like any other. */
@@ -132,22 +167,9 @@ export function refused(busy: Busy, id: string, at: number): Busy {
 export const wentOn = (busy: Busy): Busy => (busy.turn?.until === null && busy.turn.isCut ? { ...busy, turn: { ...busy.turn, isCut: false } } : busy)
 /** The parts of the status bar's own line about it. Its counts are the end of one: `[Bash 22 · Edit 9]`, or `→ Read main.ts  [Bash 22 · Edit 9]`. Where room was short ` …` comes after it. */
 const COUNTS = /(^|^→ .*  )\[([^[\]]+ \d+)\](?: …)?$/
-const partsOf = (line: string): { part: string; plain: string }[] => line.split('  │  ').map(part => ({ part, plain: part.replace(/\x1b\[[0-9;]*m/g, '') }))
-/** What the status bar counted, also before anything was heard here. */
-export function countsIn(line: string): Record<string, number> {
-  const list = partsOf(line).flatMap(({ plain }) => COUNTS.exec(plain)?.[2] ?? [])[0] ?? ''
-  const counts: Record<string, number> = {}
-  for (const [, tool, times] of list.matchAll(/([^·\s][^·]*?) (\d+)(?= ·|$)/g)) counts[nameOf(tool!)] = (counts[nameOf(tool!)] ?? 0) + Number(times)
-  return counts
-}
-
-/** It counts since the chat began, so where it knows of more, it is right. */
-export function recounted(busy: Busy, counts: Record<string, number>): Busy {
-  const more = Object.entries(counts).filter(([name, times]) => times > (busy.counts[name] ?? 0))
-  return more.length === 0 ? busy : { ...busy, counts: { ...busy.counts, ...Object.fromEntries(more) } }
-}
+const splitUp = (line: string): { part: string; plain: string }[] => line.split('  │  ').map(part => ({ part, plain: part.replace(/\x1b\[[0-9;]*m/g, '') }))
 /** That line without its counts. */
-export const uncounted = (line: string): string => partsOf(line).flatMap(({ part, plain }) => (!COUNTS.test(plain) ? [part] : COUNTS.exec(plain)![1] === '' ? [] : [part.replace(/  (?:\x1b\[[0-9;]*m)*\[[^[\]]+ \d+\](?=(?:\x1b\[[0-9;]*m| …)*$)/, '')])).join('  │  ')
+export const uncounted = (line: string): string => splitUp(line).flatMap(({ part, plain }) => (!COUNTS.test(plain) ? [part] : COUNTS.exec(plain)![1] === '' ? [] : [part.replace(/  (?:\x1b\[[0-9;]*m)*\[[^[\]]+ \d+\](?=(?:\x1b\[[0-9;]*m| …)*$)/, '')])).join('  │  ')
 
 /** `4s`, `2m5s`, `1h3m`. */
 export function lasted(ms: number): string {
@@ -157,121 +179,94 @@ export function lasted(ms: number): string {
 
 // ---- The row ----
 
-/** Less than this is not worth a number. */
-const QUICK_MS = 2000
-/** From here on it takes long. */
-const LONG_MS = 30_000
+/** From here on a call is worth a word: a quick one was in the chat and over before anybody read it here. */
+const SLOW_MS = 5000
+/** From here on a command takes long, when nobody knows how long it took before. */
+const LONG_MS = 60_000
+/** So many times in a row are no accident. */
+const AGAIN = 3
+/** So many calls and names of files at most. */
+const SOME = 3
+const NAME_WIDE = 24
 const TURNS = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
-const GAP = 3
-/** A mark is as high as its step took long: under so many seconds each. */
-const HIGHER = [1, 3, 8, 20, 60, 180, 600]
-const HEIGHTS = '▁▂▃▄▅▆▇█'
-const heightOf = (ms: number): string => HEIGHTS[HIGHER.filter(s => ms >= s * 1000).length]!
-const FAILED = '✗'
-const WAITS: Record<string, string> = { 'permission prompt': 'Waiting for your OK', 'sandbox request': 'Waiting for your OK', 'worker request': 'Waiting for your OK' }
+const BETWEEN = '  │  '
+const LEAST = 12
+/** Under so many columns a failure is told in fewer words. */
+const NARROW = 70
 const isHelper = ({ name }: { name: string }): boolean => name === 'Agent' || name === 'Task'
 
-type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; columns: number; look: Look; hasCounts: boolean; isPlain: boolean; isStill: boolean }
-/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. */
-type Row = { runs: Run[]; left: number; marks: (Step | Doing)[] }
+type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; columns: number; look: Look; isPlain: boolean; isStill: boolean }
+/** Where room is short the part with the highest rank goes first. */
+type Part = { rank: number; runs: Run[] }
 
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
+/** `just now`, `6m ago`, `1h3m ago`. */
+const agoOf = (ms: number): string => (ms < 60_000 ? 'just now' : `${lasted(ms).replace(/(\d+m)\d+s$/, '$1')} ago`)
 
-/** The left part takes what the right part leaves, whose size hangs on the window alone: so it stands still while the words change. */
-export function rowAt({ busy, helpers, todo, columns, look: { theme }, hasCounts, isPlain, isStill }: Scene, now: number): Row {
+/** Only what the chat doesn't show, so there may be nothing to say. */
+export function busyRow({ busy, helpers, todo, columns, look: { theme }, isPlain, isStill }: Scene, now: number): Run[] {
   const paint = (text: string, color: string, isBold = false): Run => ({ text, ...(!isPlain && { color }), ...(isBold && { bold: true }) })
   const dim = (text: string): Run => ({ text, dim: true })
-  const hue: Record<StepKind, string> = theme.ramp === null ? { look: theme.ok, change: theme.ok, run: theme.ok, other: theme.ok } : { look: 'cyan', change: theme.ok, run: theme.med, other: theme.pace }
   const { turn, waits } = busy
-  const running = busy.now.filter(one => helpers.length === 0 || !isHelper(one))
-  // One that has a row in Claude Code's own list is told there, and not here as well.
+  const isOver = turn !== null && turn.until !== null
+  // Agents have a row of their own, here or in Claude Code's list.
+  const slow = waits !== null ? [] : busy.now.map(one => ({ ...one, at: one.isRun ? (one.ranAt ?? now) : one.at })).filter(one => !isHelper(one) && now - one.at >= SLOW_MS).sort((a, b) => a.at - b.at)
   const loud = helpers.filter(({ isListed }) => !isListed)
-  const calls = busy.now.filter(isHelper)
-  const isOn = turn !== null && turn.until === null
-
-  // ---- On the right: the marks and the counts ----
-
-  const all = [...busy.steps, ...running]
-  const often = Object.entries(hasCounts ? busy.counts : {}).sort(([, a], [, b]) => b - a)
-  const countsOf = (n: number): Run[] => (n === 0 || often.length === 0 ? [] : [dim(often.slice(0, n).map(([name, times]) => `${name} ${times}`).join(' · '))])
-  const markOf = (one: Step | Doing): Run => {
-    if (!('ms' in one)) return { text: heightOf(now - one.at), bold: true }
-    if (one.isError) return turn !== null && one.at >= turn.from ? paint(FAILED, theme.high, true) : dim(FAILED)
-    // Those of an earlier turn are grey.
-    return turn !== null && one.at >= turn.from ? paint(heightOf(one.ms), hue[one.kind]) : dim(heightOf(one.ms))
-  }
-  const most = Math.floor(columns * 0.5)
-  const [marks, counts] = ([[MARKS, 4], [MARKS, 3], [MARKS, 2], [20, 2], [20, 1], [12, 1], [12, 0], [8, 0]] as const).map(([m, n]) => [all.slice(-m), countsOf(n), m] as const).find(([some, words, m]) => (some.length === 0 ? 0 : m) + (some.length > 0 && words.length > 0 ? GAP : 0) + wideOf(words) <= most) ?? [[], []]
-  const right: Run[] = [...marks.map(markOf), ...(marks.length > 0 && counts.length > 0 ? [{ text: ' '.repeat(GAP) }] : []), ...counts]
-
-  // ---- On the left: what goes on ----
-
-  // Red is for what failed, and nothing green ticks.
-  const timed = (ms: number, isCalm = false): Run[] => (ms < QUICK_MS ? [] : [isCalm || ms < LONG_MS ? dim(` ${lasted(ms)}`) : paint(` ${lasted(ms)}`, theme.med)])
+  // Failed when it was last tried. One that went well since is not among them.
+  const failed = Object.values(busy.known).filter(({ fails }) => fails > 0)
+  const again = failed.findLast(({ fails }) => fails >= AGAIN)
+  const others = failed.filter(one => one !== again)
+  const files = turn?.files ?? []
   const wheel = paint(`${[...TURNS][isStill ? 0 : Math.floor(now / 1000) % TURNS.length]!} `, theme.ok)
-  /** With so many letters for the words. */
-  const doing = (letters: number): Run[] => {
-    const last = running.at(-1)
-    // Which one of several it asks about, nobody says.
-    if (waits !== null) return [paint('? ', theme.med, true), paint(WAITS[waits] ?? 'Waiting for you', theme.med, true), ...(running.length !== 1 || waits === 'worker request' ? [] : [dim(`: ${cut(running[0]!.says, letters)}`)]), ...timed(now - busy.since, true)]
-    if (last !== undefined) return [wheel, { text: cut(last.says, letters) }, ...timed(now - last.at), ...(running.length > 1 ? [dim(` and ${running.length - 1} more`)] : [])]
-    if (isOn && loud.length > 0) return []
-    // Its call is not answered yet: Claude does nothing but wait for it.
-    if (isOn && helpers.length > 0 && calls.length > 0) return [wheel, dim(calls.length === 1 ? 'Waiting for the agent' : 'Waiting for the agents'), ...timed(now - Math.min(...calls.map(({ at }) => at)), true)]
-    if (isOn) return [wheel, dim('Thinking'), ...timed(now - busy.since, true)]
-    if (turn === null || turn.until === null) return []
-    if (turn.steps === 0) return [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: turn.isCut ? 'Stopped' : 'Answered' }, dim(` ${turn.isCut ? 'after' : 'in'} ${lasted(turn.until - turn.from)}`)]
-    return [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: `${turn.isCut ? 'Stopped after ' : ''}${count(turn.steps, 'step')}` }, dim(` in ${lasted(turn.until - turn.from)}`), ...(turn.files.length > 0 ? [dim(' · '), { text: count(turn.files.length, 'file') }, dim(' changed')] : []), ...(turn.fails > 0 ? [dim(' · '), paint(`${turn.fails} failed`, theme.high)] : [])]
+
+  /** With so many letters for each command and the like. */
+  const partsOf = (letters: number): Part[] => {
+    const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [paint(`▲ ${cut(again.says, letters)} failed ${again.fails}${columns < NARROW ? 'x' : ' times in a row'}`, theme.high)] }]
+    const changed: Part[] = files.length === 0 ? [] : [{ rank: 20, runs: isOver && files.length > SOME ? [{ text: count(files.length, 'file') }, dim(' changed')] : [dim('Changed '), { text: files.slice(-SOME).reverse().map(file => cut(clean(lastOf(file)), Math.min(letters, NAME_WIDE))).join(', ') }, ...(files.length > SOME ? [dim(` +${files.length - SOME}`)] : [])] }]
+    const fails: Part[] = others.length === 0 ? [] : [{ rank: 15, runs: [paint(others.length === 1 ? `${cut(others[0]!.says, letters)} failed` : `${others.length} steps failed`, theme.high)] }]
+    const agents: Part[] = loud.length === 0 ? [] : [{ rank: 10, runs: [paint('⚒ ', theme.med), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
+    const tasks: Part[] = todo === '' ? [] : [{ rank: 30, runs: styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run)) }]
+    // An agent may ask too, when Claude's own turn is over.
+    const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [paint('? Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
+    if (isOver) {
+      const ago = now - turn.until!
+      // Fresh from the press, the answer itself says that it is done.
+      const isNews = waits === null && (turn.isCut || ago >= 60_000 || files.length > 0 || failed.length > 0)
+      const end: Part[] = isNews ? [{ rank: 0, runs: [turn.isCut ? paint('■ ', theme.med) : paint('✓ ', theme.ok), { text: turn.isCut ? 'Stopped' : 'Done' }, dim(` ${agoOf(ago)}`)] }] : []
+      return [...wait, ...end, ...alarm, ...changed, ...fails, ...agents, ...tasks]
+    }
+    const calls = slow.slice(0, SOME).map(({ name, about, at, before }, i): Part => {
+      const ms = now - at
+      const isLate = before === null ? ms >= LONG_MS : ms >= Math.max(2 * before, 2 * SLOW_MS)
+      return {
+        rank: 2 + i,
+        runs: [
+          ...(i === 0 ? [wheel] : []),
+          dim(name),
+          ...(about === '' ? [] : [{ text: ` ${cut(about, letters)}` }]),
+          isLate ? paint(` ${lasted(ms)}`, theme.med) : dim(` ${lasted(ms)}`),
+          ...(before === null || before < 1000 ? [] : [dim(` (last time ${lasted(before)})`)]),
+          ...(i === SOME - 1 && slow.length > SOME ? [dim(` +${slow.length - SOME}`)] : []),
+        ],
+      }
+    })
+    return [...wait, ...alarm, ...calls, ...agents, ...changed, ...fails, ...tasks]
   }
-  const first = loud[0]
-  const others = (letters: number): Run[][] => [
-    ...(first === undefined ? [] : [[paint('⚒ ', theme.med), { text: loud.length === 1 ? cut(first.about, Math.min(letters, 40)) : count(loud.length, 'agent') }, ...timed(now - Math.min(...loud.map(({ at }) => at)), true)]]),
-    ...(todo === '' ? [] : [styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run))]),
-  ]
-  const room = columns - (right.length === 0 ? 0 : wideOf(right) + GAP)
-  const leftOf = (letters: number, n: number): Run[] => [doing(letters), ...others(letters).slice(0, n)].filter(runs => runs.length > 0).flatMap((runs, i) => (i === 0 ? runs : [{ text: ' '.repeat(GAP) }, ...runs]))
-  // Everything with its words cut short, then without the tasks, then without the agents, unless they are all there is.
-  for (const [n, least] of [[2, 16], [1, doing(1).length > 0 ? 14 : 1], [0, 1]] as const) {
-    for (let letters = LONGEST; letters >= least; letters -= letters > 40 ? 8 : 1) {
-      const left = leftOf(letters, n)
-      if (wideOf(left) > room || (n === 0 && left.length === 0 && loud.length > 0)) continue
-      const from = columns - wideOf(right)
-      return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks }
+
+  const whole = partsOf(LONGEST)
+  const ranks = whole.map(({ rank }) => rank).sort((a, b) => a - b)
+  // Everything with its words cut short, then without what is needed least, one part after the other.
+  const rowOf = (n: number, letters: number): Run[] =>
+    partsOf(letters)
+      .filter(({ rank }) => rank <= ranks[n - 1]!)
+      .flatMap((part, i) => (i === 0 ? part.runs : [dim(BETWEEN), ...part.runs]))
+  for (let n = ranks.length; n > 0; n -= 1) {
+    const least = n === 1 ? 1 : LEAST
+    if (wideOf(rowOf(n, least)) > columns) continue
+    for (let letters = LONGEST; ; letters -= letters > 40 ? 8 : 1) {
+      const runs = rowOf(n, letters)
+      if (letters <= least || wideOf(runs) <= columns) return joined(runs)
     }
   }
-  return { runs: joined(right), left: 0, marks }
-}
-export const busyRow = (scene: Scene, now: number): Run[] => rowAt(scene, now).runs
-
-// ---- The card of a mark ----
-
-/** Two lines of it at most. */
-function wrapped(text: string): string[] {
-  const lines = ['']
-  for (const word of text.split(' ')) {
-    const line = lines.at(-1)!
-    if (line !== '' && cellsIn(line) + 1 + cellsIn(word) > WORDS_WIDE) lines.push(word)
-    else lines[lines.length - 1] = line === '' ? word : `${line} ${word}`
-  }
-  const [first = '', ...rest] = lines
-  return [cut(first, WORDS_WIDE), ...(rest.length === 0 ? [] : [cut(rest.join(' '), WORDS_WIDE)])]
-}
-/** What the mark in that column stands for, if there is one. */
-export function markCard(scene: Scene, x: number, now: number): Card | null {
-  const { left, marks } = rowAt(scene, now)
-  const one = marks[x - left]
-  if (one === undefined) return null
-  const isDone = 'ms' in one
-  const ago = isDone ? now - one.at - one.ms : 0
-  const when = ago < 5000 ? 'just now' : `${lasted(ago).replace(/(\d+m)\d+s$/, '$1')} ago`
-  return {
-    title: one.name,
-    percent: isDone ? (one.ms < 1000 ? '<1s' : lasted(one.ms)) : lasted(now - one.at),
-    isHigh: isDone && one.isError,
-    lines: [...(one.about === '' ? [] : wrapped(one.about).map(text => ({ text, isAlarm: false }))), !isDone ? { text: 'Still running', isAlarm: false } : one.isError ? { text: `▲ Failed ${when}`, isAlarm: true } : { text: `Done ${when}`, isAlarm: false }],
-    note: null,
-    bonus: null,
-    left: x,
-    columns: scene.columns,
-  }
+  return []
 }

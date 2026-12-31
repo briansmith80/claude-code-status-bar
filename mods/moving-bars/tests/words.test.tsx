@@ -3,7 +3,7 @@ import { wordsOf } from '../hooks/card'
 import { cellsIn, cutTo, rowOf, TRACK } from '../hooks/cells'
 import { isSet } from '../hooks/conf'
 import { leftBelow, saidBy, todoOf, withoutBars } from '../hooks/below'
-import { aboutOf, begun, busyRow, hushed, countsIn, ended, IDLE, lasted, markCard, paused, started, stopped } from '../hooks/busy'
+import { aboutOf, begun, busyRow, ended, essenceOf, halted, hushed, IDLE, lasted, paused, ran, resumed, started, stopped } from '../hooks/busy'
 import { advance } from '../hooks/motion'
 import type { Props } from '../hooks/motion'
 import { modelLimitFrom } from '../hooks/scoped'
@@ -526,10 +526,10 @@ test('letters that take two cells count as two', () => {
   expect(['日本語', '日本', 'abc', 'abcd', ''].map(one => cutTo(one, 4))).toEqual(['日…', '日本', 'abc', 'abcd', ''])
   expect([cutTo('⚠️⚠️', 3), cutTo('abc', 1), cutTo('日本', 2), wideOf([{ text: '日本' }, { text: 'a' }])]).toEqual(['⚠️…', '…', '…', 5])
   // Nothing gets too wide by them.
-  const busy = started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: '全部のテストを実行する 😀 そして結果を見る' } }, T)
+  const busy = ran(begun(IDLE, T), 'a', 'Bash', '全部のテストを実行する 😀 そして結果を見る', T)
   const { left, right } = sorted(`~/仕事/プロジェクト名前 on ↱ main  2x usage (6d3h)`)
   for (let columns = 80; columns > 26; columns -= 1) {
-    const all = [busyRow({ busy, helpers: [{ about: 'バグを探す', at: T, isListed: false }], todo: '██░ 2/3 テスト', columns, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }, T), wordsRow(left, right, columns)]
+    const all = [busyRow({ busy, helpers: [{ about: 'バグを探す', at: T, isListed: false }], todo: '██░ 2/3 テスト', columns, look: DEFAULT_LOOK, isPlain: false, isStill: true }, T + 9 * S), wordsRow(left, right, columns)]
     expect([columns, ...all.map(runs => cellsIn(plain(runs)) <= columns)]).toEqual([columns, true, true])
   }
 })
@@ -549,7 +549,7 @@ test('all the words stand above where there is room, and are in one place only',
   const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'show_chat_above=false\n' })
   // The badge too: here it is told by the words above, or by nothing.
   expect([await left(), word.now]).toEqual(['', 'me-1 usage_5h usage_7d usage_promo'])
-  const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s|│|[Bash 2]']
+  const [lead, under, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s']
   expect(await wordsAbove(ui)).toEqual([lead, under, doing])
   await ui.unmount()
   const later = `${MODEL}  ${EFFORT}  ${TOKENS}  ${TIME}  ${COST}  ${RATE}\n${PLACE}  ${LINES}  ${STASH}`
@@ -576,7 +576,7 @@ test('all the words stand above where there is room, and are in one place only',
 test('split, the folder and the numbers stand under the message box, in one place only, and the bars need a row less', async ($, on) => {
   const { ui, line, left, word } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\n' })
   await left()
-  const [lead, place, used, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '82h25m|$98.74', '⠸ Bash git log 3s|│|[Bash 2]']
+  const [lead, place, used, doing] = ['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '82h25m|$98.74', '⠸ Bash git log 3s']
   // The status bar's own text is not drawn, as all of it stands somewhere: the words it would have are, in its row.
   expect([word.now, await wordsAbove(ui), await wordsAbove(line)]).toEqual(['me-1 usage_5h usage_7d usage_promo', [lead, doing], [`${place}|${used}`]])
   // That row ends where the bars end.
@@ -587,7 +587,7 @@ test('split, the folder and the numbers stand under the message box, in one plac
     [{ bodyColumns: 68 }, ['◆ Opus', doing], ['project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|82h25m|$98.74']],
     [{ maxRows: 2 }, [lead, doing], [`${place}|${used}`]],
     // No row above for what Claude is doing: the status bar's own line of it follows here.
-    [{ maxRows: 1 }, [lead], [`${place}|${used}`, doing]],
+    [{ maxRows: 1 }, [lead], [`${place}|${used}`, `${doing}|│|[Bash 2]`]],
     // Put away with the [-], the bars are out of sight and this row stays.
     [{ isCollapsed: true }, [lead, doing], [`${place}|${used}`]],
   ] as const) {
@@ -602,7 +602,7 @@ test('split, the folder and the numbers stand under the message box, in one plac
 test('split, the words stay above where the status bar has no row under the message box', async ($, on) => {
   const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\nshow_chat_above=false\n', maxRows: 0 })
   await left()
-  expect([await wordsAbove(ui), await wordsAbove(line)]).toEqual([['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s|│|[Bash 2]'], []])
+  expect([await wordsAbove(ui), await wordsAbove(line)]).toEqual([['◆ Opus|eff:xhigh', 'C:\\my\\project on ↱ main|+99 -2|≡ stash:1', '⠸ Bash git log 3s'], []])
   await ui.unmount()
   await line.unmount()
 })
@@ -649,7 +649,7 @@ test('split, the latest place of the words counts, also when an older one had to
   await clock.advance(200)
   await clock.settle()
   expect(hasNew).toBe(true)
-  expect([await wordsAbove(narrow), await wordsAbove(line)]).toEqual([['◆ Opus', '⠸ Bash git log 3s|│|[Bash 2]'], ['project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|82h25m|$98.74']])
+  expect([await wordsAbove(narrow), await wordsAbove(line)]).toEqual([['◆ Opus', '⠸ Bash git log 3s'], ['project on ↱ main|+99 -2|≡ stash:1|eff:xhigh|82h25m|$98.74']])
   await narrow.unmount()
   await line.unmount()
 })
@@ -678,11 +678,13 @@ test('the promotion is told in the words row, unless a card tells it', async ($,
 
 test('what a call is about is said in few words, and nothing in them can steer the terminal', () => {
   for (const [input, says] of [
-    [{ description: 'Run the tests', command: 'npm test' }, 'Run the tests'],
+    [{ description: 'Run the tests', command: 'npm test' }, 'npm test'],
+    [{ description: 'Look for bugs' }, 'Look for bugs'],
     [{ file_path: 'C:\\my\\project\\a.ts', old_string: 'x' }, 'a.ts'],
     [{ notebook_path: '/a/b.ipynb' }, 'b.ipynb'],
     [{ pattern: 'foo.*bar', path: '/src' }, 'foo.*bar'],
     [{ url: 'https://docs.x.y/a/b?token=1' }, 'docs.x.y'],
+    [{ url: 'https://me:hunter2@docs.x.y/a' }, 'docs.x.y'],
     [{ query: 'cats' }, 'cats'],
     [{ skill: 'dataviz' }, 'dataviz'],
     [{ command: 'git log\n  --oneline' }, 'git log --oneline'],
@@ -709,6 +711,14 @@ test('a command is shown short, and without what looks like a password', () => {
     ['curl -H "Authorization: Bearer abc.def" x', 'curl -H "Authorization: ***" x'],
     ['echo Bearer abc.def-1', 'echo Bearer ***'],
     ['curl "https://x.y/?api_key=abc&n=1"', 'curl "https://x.y/?api_key=**…'],
+    ["$env:GH_TOKEN = 'ghp_hunter2'; gh pr list", '$env:GH_TOKEN = ***; gh pr li…'],
+    ['curl -H "X-Api-Key: hunter2" x', 'curl -H "X-Api-Key: ***" x'],
+    ['curl --user me:hunter2 https://x', 'curl --user me:*** https://x'],
+    ['sshpass -p hunter2 ssh a@b', 'sshpass -p *** ssh a@b'],
+    ['mysql -u me -phunter2 db', 'mysql -u me -p*** db'],
+    ['echo ghp_hunter2hunter2', 'echo ***'],
+    ['curl https://hunter2@x.y', 'curl https://***@x.y'],
+    ['PASSWORD="hunter2 and more', 'PASSWORD=***'],
     // Nothing secret in it: as it is, to the status bar's own length.
     ['git log --oneline -5', 'git log --oneline -5'],
     ['cat key file.txt', 'cat key file.txt'],
@@ -719,138 +729,163 @@ test('a command is shown short, and without what looks like a password', () => {
   }
   // Also when it stands far to the right, where the cut alone would have hidden it by luck.
   expect(hushed(`${'x'.repeat(60)} --token abc123`).endsWith('--token ***')).toBe(true)
-  // Claude's own words for it are shown as they are.
-  expect(aboutOf({ description: 'Connect to the database', command: 'PGPASSWORD=hunter2 psql' })).toBe('Connect to the database')
 })
 
-test('it says what runs in plain words, and what came of it when Claude is done', () => {
-  const says = (tool: string, input: object): string => row(started(IDLE, { id: 'a', tool, input }, T), 0).slice(2).split('|')[0]!
-  expect([
-    says('Bash', { description: 'Run the tests', command: 'npm test' }),
-    says('Bash', { command: 'npm test' }),
-    says('Read', { file_path: '/a/b.ts' }),
-    says('Edit', { file_path: 'C:\\a\\b.ts' }),
-    says('Grep', { pattern: 'cat' }),
-    says('WebFetch', { url: 'https://a.b/c' }),
-    says('mcp__docs__find_page', { query: 'cats' }),
-    says('Oddity', {}),
-  ]).toEqual(['Run the tests', 'Running npm test', 'Reading b.ts', 'Editing b.ts', 'Searching for cat', 'Reading a.b', 'Using find page cats', 'Using Oddity'])
+test('a command is known without the way to its folder and what shortens its output', () => {
+  for (const [command, is] of [
+    ['cd /c/my/app && cargo test 2>&1 | tail -20', 'cargo test'],
+    ['cd "/c/my app" && cd src; npm test | head -5', 'npm test'],
+    ['Set-Location C:\\app; npm test | Select-Object -Last 5', 'npm test'],
+    ['npm test', 'npm test'],
+    ['cat a | grep b', 'cat a | grep b'],
+    ['PGPASSWORD="hunter2 | tail" psql', 'PGPASSWORD=*** psql'],
+    ['cd /c/my/app', 'cd /c/my/app'],
+    ['cd /c/my/app && ', 'cd /c/my/app && '],
+  ] as const) expect([command, essenceOf(command)]).toEqual([command, is])
+})
 
+/** A call, and for a command that it runs from then on. */
+const go = (busy: Busy, id: string, tool: string, input: object, at: number): Busy => {
+  const made = started(busy, { id, tool, input }, T + at * S)
+  return 'command' in input ? ran(made, id, tool, String(input.command), T + at * S) : made
+}
+const over = (busy: Busy, id: string, at: number, isError = false): Busy => ended(halted(busy, id, false, T + at * S), id, isError, T + at * S)
+const did = (busy: Busy, tool: string, input: object, from: number, to: number, isError = false): Busy => over(go(busy, 'did', tool, input, from), 'did', to, isError)
+
+test('a call shows once it takes long, each with its own time and how long it took before', () => {
   let busy = begun(IDLE, T)
-  expect([0, 1, 2, 61].map(at => row(busy, at).slice(2))).toEqual(['Thinking', 'Thinking', 'Thinking 2s', 'Thinking 1m1s'])
-  busy = started(busy, { id: 'a', tool: 'Bash', input: { description: 'Run the tests' } }, T + 60 * S)
-  expect([61, 62, 121].map(at => row(busy, at).slice(2))).toEqual(['Run the tests|▂', 'Run the tests 2s|▂', 'Run the tests 1m1s|▆'])
+  // Thinking and quick steps are in the chat already.
+  expect([row(busy, 1), row(busy, 300), row(IDLE, 0)]).toEqual(['', '', ''])
+  busy = go(busy, 'a', 'Bash', { command: 'cd /x && cargo test 2>&1 | tail -3', description: 'Run the tests' }, 0)
+  expect([4, 5, 65].map(at => row(busy, at).slice(2))).toEqual(['', 'Bash cargo test 5s', 'Bash cargo test 1m5s'])
+  busy = go(busy, 'b', 'PowerShell', { command: 'npm run build' }, 3)
+  expect(row(busy, 7).slice(2)).toBe('Bash cargo test 7s')
+  expect(row(busy, 10).slice(2)).toBe('Bash cargo test 10s|│|PowerShell npm run build 7s')
   // The wheel turns once a second, or not at all.
-  expect([row(busy, 0)[0] !== row(busy, 1)[0], row(busy, 0, 120, { isStill: true })[0] === row(busy, 1, 120, { isStill: true })[0]]).toEqual([true, true])
-  busy = started(busy, { id: 'b', tool: 'Read', input: { file_path: '/a.ts' } }, T + 62 * S)
-  expect(row(busy, 65).slice(2)).toBe('Reading a.ts 3s and 1 more|▃▃')
-  busy = ended(busy, 'b', false, T + 65 * S)
-  busy = ended(busy, 'a', true, T + 70 * S)
-  expect(row(busy, 74).slice(2)).toBe('Thinking 4s|▃✗|Read 1 · Bash 1')
+  expect([row(busy, 10)[0] !== row(busy, 11)[0], row(busy, 10, 120, { isStill: true })[0] === row(busy, 11, 120, { isStill: true })[0]]).toEqual([true, true])
+  for (const [id, at] of [['c', 4], ['d', 5]] as const) busy = go(busy, id, 'WebFetch', { url: `https://${id}.x/y` }, at)
+  expect(row(busy, 20, 200).slice(2)).toBe('Bash cargo test 20s|│|PowerShell npm run build 17s|│|WebFetch c.x 16s +1')
 
-  // Claude Code asks for the permission after the call was heard.
-  busy = started(busy, { id: 'c', tool: 'Edit', input: { file_path: '/a.ts' } }, T + 80 * S)
-  expect(row(paused(busy, 'permission prompt', T + 80 * S), 90)).toBe('? Waiting for your OK: Editing a.ts 10s|▃✗▄|Read 1 · Bash 1')
-  expect(row(paused(busy, 'input needed', T + 80 * S), 90).split('|')[0]).toBe('? Waiting for you: Editing a.ts 10s')
-  // The next call is no answer to it, nor is the end of a turn, as an agent may ask. Which of several calls it is about is not known.
-  const asked = paused(busy, 'permission prompt', T + 80 * S)
-  const two = started(asked, { id: 'q', tool: 'Read', input: { file_path: '/q.ts' } }, T + 81 * S)
-  expect([row(two, 90).split('|')[0], row(stopped(two, T + 82 * S), 90).split('|')[0]]).toEqual(['? Waiting for your OK 10s', '? Waiting for your OK 10s'])
-  expect(row(paused(busy, 'worker request', T + 80 * S), 90).split('|')[0]).toBe('? Waiting for your OK 10s')
-  // It is the same turn after that, and the same file counts once.
-  busy = begun(paused(busy, 'permission prompt', T + 80 * S), T + 90 * S)
-  busy = ended(busy, 'c', false, T + 91 * S)
-  busy = ended(started(busy, { id: 'd', tool: 'Write', input: { file_path: '/a.ts' } }, T + 91 * S), 'd', false, T + 92 * S)
-  busy = ended(started(busy, { id: 'e', tool: 'Write', input: { file_path: '/b.ts' } }, T + 92 * S), 'e', true, T + 92 * S)
-  busy = stopped(busy, T + 100 * S)
-  expect(row(busy, 9999)).toBe('✓ 5 steps in 1m40s · 1 file changed · 2 failed|▃✗▄▂✗|Write 2 · Read 1 · Bash 1')
-  expect(stopped(busy, T + 200 * S)).toEqual(busy)
-  // A question that needs no tool leaves the marks of the work before it.
-  expect([false, true].map(isCut => row(stopped(begun(busy, T + 300 * S), T + 310 * S, isCut), 320))).toEqual(['✓ Answered in 10s|▃✗▄▂✗|Write 2 · Read 1 · Bash 1', '■ Stopped after 10s|▃✗▄▂✗|Write 2 · Read 1 · Bash 1'])
+  // The same command again, also with another end.
+  busy = did(begun(IDLE, T), 'Bash', { command: 'cd /x && cargo test | tail -3' }, 0, 20)
+  busy = go(busy, 'a', 'Bash', { command: 'cd /x && cargo test | tail -50' }, 100)
+  const late = (at: number): boolean => busyRow({ busy, helpers: [], todo: '', columns: 120, look: DEFAULT_LOOK, isPlain: false, isStill: true }, T + at * S).some(({ text, color }) => /^ \d+m?\d*s$/.test(text) && color === DEFAULT_LOOK.theme.med)
+  expect([row(busy, 110).slice(2), late(110), late(139), late(140)]).toEqual(['Bash cargo test 10s (last time 20s)', false, false, true])
+  // Where nobody knows, a minute is long.
+  busy = go(begun(IDLE, T), 'a', 'Bash', { command: 'other' }, 0)
+  expect([late(59), late(60)]).toEqual([false, true])
+})
+
+test('a command\'s time is what it ran for, not what it waited for', () => {
+  const [build, test] = [{ command: 'npm run build' }, { command: 'npm test' }]
+  // Made at once, they run one after the other.
+  let busy = started(started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: build }, T), { id: 'b', tool: 'Bash', input: test }, T)
+  expect(row(busy, 60)).toBe('')
+  busy = ran(busy, 'a', 'Bash', build.command, T)
+  expect(row(busy, 60).slice(2)).toBe('Bash npm run build 1m0s')
+  busy = ran(halted(busy, 'a', false, T + 60 * S), 'b', 'Bash', test.command, T + 60 * S)
+  expect([row(busy, 61), row(busy, 66).slice(2)]).toEqual(['', 'Bash npm test 6s'])
+  // Claude is told of both at the end.
+  busy = ended(ended(halted(busy, 'b', false, T + 70 * S), 'a', false, T + 70 * S), 'b', false, T + 70 * S)
+  expect([build, test].map(input => row(go(busy, 'c', 'Bash', input, 100), 106).slice(2))).toEqual(['Bash npm run build 6s (last time 1m0s)', 'Bash npm test 6s (last time 10s)'])
+
+  // Nor the time somebody took to say yes. An agent's question stops no command of Claude's own.
+  const asked = paused(started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: test }, T), 'permission prompt', T)
+  expect([row(asked, 4), row(asked, 90)]).toEqual(['', '? Waiting for you 1m30s'])
+  expect(row(ran(resumed(asked, T + 90 * S), 'a', 'Bash', test.command, T + 90 * S), 97).slice(2)).toBe('Bash npm test 7s')
+  const runs = resumed(paused(go(begun(IDLE, T), 'a', 'Bash', test, 0), 'permission prompt', T + 100 * S), T + 110 * S)
+  expect(row(runs, 116).slice(2)).toBe('Bash npm test 1m56s')
+  // Claude's own turn may be over by then.
+  const waits = paused(stopped(begun(IDLE, T), T + 10 * S), 'permission prompt', T + 20 * S)
+  expect(row(waits, 100)).toBe('? Waiting for you 1m20s')
+
+  // It can be heard to run before the call itself is, and in the background it says nothing of its time.
+  const early = ran(begun(IDLE, T), 'a', 'Bash', test.command, T)
+  expect(started(early, { id: 'a', tool: 'Bash', input: test }, T + S)).toBe(early)
+  const behind = ended(halted(early, 'a', true, T + 2 * S), 'a', false, T + 2 * S)
+  expect([row(behind, 60), row(go(behind, 'b', 'Bash', test, 100), 106).slice(2)]).toEqual(['', 'Bash npm test 6s'])
+  // Another tool has no such start, but its wait doesn't count either.
+  const web = resumed(paused(started(begun(IDLE, T), { id: 'a', tool: 'WebFetch', input: { url: 'https://x.y' } }, T), 'permission prompt', T), T + 90 * S)
+  expect(row(web, 96).slice(2)).toBe('WebFetch x.y 6s')
+})
+
+test('the same command in another folder is another one, and so is another page of a site', () => {
+  const inFolder = (name: string): object => ({ command: `cd ${name} && npm test | tail -5` })
+  let busy = begun(IDLE, T)
+  for (const name of ['a', 'b', 'c']) busy = did(busy, 'Bash', inFolder(name), 0, 1, true)
+  expect(row(busy, 2)).toBe('3 steps failed')
+  expect(row(did(did(busy, 'Bash', inFolder('a'), 2, 3), 'Bash', inFolder('b'), 2, 3), 4)).toBe('npm test failed')
+  busy = begun(IDLE, T)
+  for (const page of ['a', 'b', 'c']) busy = did(busy, 'WebFetch', { url: `https://x.y/${page}` }, 0, 1, true)
+  expect(row(busy, 2)).toBe('3 steps failed')
+})
+
+test('what fails is told until it goes well, and louder when it does so again and again', () => {
+  const test = { command: 'cargo test' }
+  let busy = did(begun(IDLE, T), 'Bash', test, 0, 1, true)
+  expect(row(busy, 2)).toBe('cargo test failed')
+  busy = did(busy, 'Edit', { file_path: '/a/card.ts' }, 2, 3, true)
+  expect(row(busy, 4)).toBe('2 steps failed')
+  busy = did(did(busy, 'Edit', { file_path: '/a/card.ts' }, 4, 5), 'Bash', test, 5, 6, true)
+  expect(row(busy, 7)).toBe('Changed card.ts|│|cargo test failed')
+  busy = did(busy, 'Bash', { command: 'cargo test 2>&1 | tail -9' }, 7, 8, true)
+  expect(row(busy, 9)).toBe('▲ cargo test failed 3 times in a row|│|Changed card.ts')
+  // Also when the turn is over. The next one starts anew, and so does one that went well.
+  expect(row(stopped(busy, T + 10 * S), 20)).toBe('✓ Done just now|│|▲ cargo test failed 3 times in a row|│|Changed card.ts')
+  expect([row(begun(stopped(busy, T + 10 * S), T + 20 * S), 21), row(did(busy, 'Bash', test, 10, 11), 12)]).toEqual(['', 'Changed card.ts'])
+})
+
+test('the files that were changed are told, the latest first, and how long ago it was done', () => {
+  let busy = begun(IDLE, T)
+  for (const name of ['a.ts', 'b.ts', 'a.ts', 'c.ts', 'd.ts', 'e.ts']) busy = did(busy, 'Edit', { file_path: `C:\\x\\${name}` }, 1, 2)
+  expect(row(busy, 3)).toBe('Changed e.ts, d.ts, c.ts +2')
+  const end = stopped(busy, T + 100 * S)
+  expect([110, 160, 100 + 6 * 60 + 5, 100 + 3780].map(at => row(end, at))).toEqual(['✓ Done just now|│|5 files changed', '✓ Done 1m ago|│|5 files changed', '✓ Done 6m ago|│|5 files changed', '✓ Done 1h3m ago|│|5 files changed'])
+  expect(stopped(end, T + 200 * S)).toEqual(end)
+  // An answer says itself that it is done, until some time has gone by.
+  const answered = stopped(begun(end, T + 300 * S), T + 310 * S)
+  expect([row(answered, 320), row(answered, 370)]).toEqual(['', '✓ Done 1m ago'])
+  // Stopped by Esc, which can be heard after the end.
+  expect([row(stopped(answered, T + 311 * S, true), 320), stopped(stopped(answered, T, true), T) === stopped(answered, T, true)]).toEqual(['■ Stopped just now', false])
 
   // An end without a beginning says nothing, the same call twice is one, and a call that Esc ended is none any more.
   expect(ended(busy, 'z', false, T)).toBe(busy)
-  const twice = started(started(IDLE, { id: 'a', tool: 'Bash', input: {} }, T), { id: 'a', tool: 'Bash', input: {} }, T)
+  const twice = go(go(IDLE, 'a', 'Bash', {}, 0), 'a', 'Bash', {}, 0)
   expect([twice.now.length, stopped(twice, T).now.length]).toEqual([1, 0])
-  // Esc counts also when the end was heard before it, and an end that says nothing new changes nothing.
-  const over = stopped(twice, T + 5 * S)
-  expect([stopped(over, T + 9 * S) === over, row(stopped(over, T + 9 * S, true), 20), row(stopped(stopped(over, T, true), T), 20)]).toEqual([true, '■ Stopped after 5s', '■ Stopped after 5s'])
   expect([0, 59_999, 60_000, 3_599_000, 3_600_000].map(lasted)).toEqual(['0s', '59s', '1m0s', '59m59s', '1h0m'])
-})
-
-test('a mark is as high as its step took long, coloured by what it was, and grey once the next turn runs', () => {
-  let busy = begun(IDLE, T)
-  const did = (tool: string, secs: number, isError = false): void => {
-    busy = ended(started(busy, { id: 'x', tool, input: {} }, T), 'x', isError, T + secs * S)
-  }
-  for (const [i, tool] of ['Read', 'Edit', 'Bash', 'Skill', 'Read', 'Read', 'Read', 'Read'].entries()) did(tool, [0, 1, 3, 8, 20, 60, 180, 600][i]!)
-  did('Bash', 1, true)
-  const marks = (is: Busy, isPlain = false) => busyRow({ busy: is, helpers: [], todo: '', columns: 120, look: DEFAULT_LOOK, hasCounts: true, isPlain, isStill: true }, T).filter(({ text }) => /[▁-█✗]/.test(text))
-  const { ok, med, high, pace } = DEFAULT_LOOK.theme
-  expect(marks(busy)).toEqual([{ text: '▁', color: 'cyan' }, { text: '▂', color: ok }, { text: '▃', color: med }, { text: '▄', color: pace }, { text: '▅▆▇█', color: 'cyan' }, { text: '✗', color: high, bold: true }])
-  expect(marks(begun(stopped(busy, T), T + S))).toEqual([{ text: '▁▂▃▄▅▆▇█✗', dim: true }])
-  expect(plain(marks(busy, true)).trim()).toBe('▁▂▃▄▅▆▇█✗')
-  // What is kept of a long chat has an end.
-  for (let i = 0; i < 500; i += 1) busy = ended(started(busy, { id: `${i}`, tool: 'Edit', input: { file_path: `/${i}` } }, T), `${i}`, false, T)
-  expect([busy.steps.length, busy.turn!.steps, busy.turn!.files.length, JSON.stringify(busy).length < 12_000]).toEqual([30, 509, 200, true])
-})
-
-test('the status bar\'s own counts go on from where they were', () => {
-  expect(countsIn(DOING)).toEqual({ Bash: 2 })
-  expect(countsIn('✗ Bash  │  [Bash 22 · PowerShell 3 · Some Tool 1]  │  ██░ 2/3 x')).toEqual({ Bash: 22, PowerShell: 3, 'Some Tool': 1 })
-  expect([countsIn(''), countsIn('⠸ Read [1]')]).toEqual([{}, {}])
+  // What is kept of a long chat has an end, and no command as it was written.
+  for (let i = 0; i < 500; i += 1) busy = did(did(busy, 'Edit', { file_path: `/${i}` }, 1, 2), 'Bash', { command: `run ${i} --token hunter2` }, 1, 2)
+  expect([Object.keys(busy.known).length, busy.turn!.files.length, JSON.stringify(busy).length < 12_000, JSON.stringify(busy).includes('hunter2')]).toEqual([60, 200, true, false])
 })
 
 test('agents and the list of tasks stand beside it', () => {
   const helper = (about: string, at: number, isListed = false): Helper => ({ about, at: T + at * S, isListed })
-  const agent = started(IDLE, { id: 'a', tool: 'Agent', input: { description: 'Look for bugs' } }, T)
+  const agent = go(IDLE, 'a', 'Agent', { description: 'Look for bugs' }, 0)
   // An agent is told once, though its call runs as well.
-  expect(row(agent, 5, 120, { helpers: [helper('Look for bugs', 0)] })).toBe('⚒ Look for bugs 5s')
-  const both = started(agent, { id: 'b', tool: 'Read', input: { file_path: 'a.ts' } }, T + 4 * S)
-  expect(row(both, 5, 120, { helpers: [helper('x', 0), helper('y', 3)], todo: `${E}[32m██${E}[2m░ 2/3 Tests` }).slice(2)).toBe('Reading a.ts|⚒ 2 agents 5s|██░ 2/3 Tests|▂')
-  expect(row(IDLE, 0)).toBe('')
+  expect(row(agent, 9, 120, { helpers: [helper('Look for bugs', 0)] })).toBe('⚒ Look for bugs 9s')
+  const both = go(agent, 'b', 'Bash', { command: 'make' }, 3)
+  expect(row(both, 9, 120, { helpers: [helper('x', 0), helper('y', 3)], todo: `${E}[32m██${E}[2m░ 2/3 Tests` }).slice(2)).toBe('Bash make 6s|│|⚒ 2 agents 9s|│|██░ 2/3 Tests')
 })
 
-// 200 widths in one go: on a busy machine that takes longer than the usual 5 seconds.
-test('the row is never too wide, and its right part stands still while the words change', { timeoutMs: 30_000 }, () => {
+test('the row is never too wide, and what is needed least goes first', { timeoutMs: 30_000 }, () => {
   const helpers: Helper[] = [{ about: 'Look for bugs in the parser', at: T, isListed: false }]
   const todo = '██░ 2/3 Write the tests'
-  let busy: Busy = { ...begun(IDLE, T), counts: { Bash: 22, Edit: 9, Read: 4, Grep: 2, Glob: 1 } }
-  for (let i = 0; i < 40; i += 1) busy = ended(started(busy, { id: 'x', tool: 'Bash', input: {} }, T), 'x', false, T + i * S)
-  const long = started(busy, { id: 'a', tool: 'Bash', input: { description: 'Run all the tests of the project and then some more' } }, T)
-  const brief = started(busy, { id: 'a', tool: 'Read', input: { file_path: 'a' } }, T)
-  const right = (runs: readonly { text: string }[]): string => /[▁-█]{2,}(?! 2\/3)[^▁-█]*$/.exec(plain(runs))?.[0] ?? ''
-  for (let columns = 200; columns > 0; columns -= 1) {
-    for (const isPlain of [false, true]) {
-      const [one, other] = [long, brief].map(is => busyRow({ busy: is, helpers, todo, columns, look: DEFAULT_LOOK, hasCounts: true, isPlain, isStill: true }, T + 40 * S))
-      expect([columns, wideOf(one!) <= columns, wideOf(other!) <= columns]).toEqual([columns, true, true])
-      if (columns >= 30) expect([columns, right(one!)]).toEqual([columns, right(other!)])
-      if (isPlain) expect(one!.some(({ color }) => color !== undefined)).toBe(false)
+  let busy = did(begun(IDLE, T), 'Edit', { file_path: 'a/register.tsx' }, 0, 1)
+  for (let i = 0; i < 3; i += 1) busy = did(busy, 'Bash', { command: 'cargo test' }, 1, 2, true)
+  busy = go(did(busy, 'Bash', { command: 'npm run lint' }, 2, 3, true), 'a', 'Bash', { command: 'npm run build -- --all --verbose' }, 0)
+  for (const is of [busy, stopped(busy, T + 9 * S), paused(busy, 'permission prompt', T)]) {
+    for (let columns = 200; columns > 0; columns -= 1) {
+      const runs = busyRow({ busy: is, helpers, todo, columns, look: DEFAULT_LOOK, isPlain: true, isStill: true }, T + 40 * S)
+      expect([columns, wideOf(runs) <= columns, runs.some(({ color }) => color !== undefined), columns < 22 || runs.length > 0]).toEqual([columns, true, false, true])
     }
   }
-  const marks = (n: number): string => '▄'.repeat(Math.max(0, n - 21)) + '▅'.repeat(Math.min(n, 21))
-  expect([200, 110, 80, 60, 40].map(columns => row(long, 40, columns, { helpers, todo, isStill: true }))).toEqual([
-    `⠋ Run all the tests of the project and then some more 40s|⚒ Look for bugs in the parser 40s|██░ 2/3 Write the tests|${marks(30)}|Bash 62 · Edit 9 · Read 4 · Grep 2`,
-    `⠋ Run all the tests of… 40s|⚒ Look for bugs in the… 40s|${marks(30)}|Bash 62 · Edit 9`,
-    `⠋ Run all the tests of the projec… 40s|${marks(20)}|Bash 62 · Edit 9`,
-    `⠋ Run all the tests of… 40s|${marks(20)}|Bash 62`,
-    `⠋ Run all the tests … 40s|${marks(12)}`,
+  expect([200, 110, 80, 50, 20].map(columns => row(busy, 40, columns, { helpers, todo, isStill: true }))).toEqual([
+    '▲ cargo test failed 3 times in a row|│|⠋ Bash npm run build -- --all --verb… 40s|│|⚒ Look for bugs in the parser 40s|│|Changed register.tsx|│|npm run lint failed|│|██░ 2/3 Write the tests',
+    '▲ cargo test failed 3 times in a row|│|⠋ Bash npm run build -- --all… 40s|│|⚒ Look for bugs in the p… 40s',
+    '▲ cargo test failed 3 times in a row|│|⠋ Bash npm run build -- --all --ve… 40s',
+    '▲ cargo test failed 3x|│|⠋ Bash npm run bui… 40s',
+    '▲ cargo t… failed 3x',
   ])
-})
-
-test('the card of a mark tells which step it was', () => {
-  let busy = ended(started(begun(IDLE, T), { id: 'a', tool: 'Bash', input: { description: 'Fix the panel and run all of the tests again please' } }, T), 'a', true, T + 22 * S)
-  busy = started(busy, { id: 'b', tool: 'Read', input: { file_path: '/a.ts' } }, T + 30 * S)
-  const at = (x: number, now = 40): unknown => markCard({ busy, helpers: [], todo: '', columns: 100, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false }, x, T + now * S)
-  const whole = plain(busyRow({ busy, helpers: [], todo: '', columns: 100, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false }, T + 40 * S))
-  let x = whole.indexOf('✗')
-  expect(at(x)).toEqual({ title: 'Bash', percent: '22s', isHigh: true, lines: [{ text: 'Fix the panel and run all of the', isAlarm: false }, { text: 'tests again please', isAlarm: false }, { text: '▲ Failed 18s ago', isAlarm: true }], note: null, bonus: null, left: x, columns: 100 })
-  expect(at(x + 1)).toEqual({ title: 'Read', percent: '10s', isHigh: false, lines: [{ text: 'a.ts', isAlarm: false }, { text: 'Still running', isAlarm: false }], note: null, bonus: null, left: x + 1, columns: 100 })
-  expect([at(x - 1), at(x + 2), at(0)]).toEqual([null, null, null])
-  busy = ended(busy, 'b', false, T + 30 * S)
-  // The counts got longer.
-  x -= ' · Read 1'.length
-  expect([(at(x + 1, 31) as { lines: unknown[] }).lines.at(-1), (at(x + 1, 400) as { lines: unknown[] }).lines.at(-1), (at(x + 1) as { percent: string }).percent]).toEqual([{ text: 'Done just now', isAlarm: false }, { text: 'Done 6m ago', isAlarm: false }, '<1s'])
 })
 
 test('the tools are heard as they run, and until then the status bar\'s own line stands there', async ($, on) => {
@@ -868,112 +903,149 @@ test('the tools are heard as they run, and until then the status bar\'s own line
   const doing = async (): Promise<string> => {
     await clock.advance(5)
     await clock.settle()
-    const live = await ui.findAll({ type: 'Text', in: 'activity' }).catch(() => [])
-    return live.length > 0 ? live.map(one => one.text).join('').replace(/ {2,}/g, '|').replace(/[▂▃▄▅▆▇█]/g, '▁') : ((await wordsAbove(ui)).at(-1) ?? '')
+    const live = await ui.findAll({ type: 'Text', in: 'activity' }).catch(() => null)
+    return live !== null ? live.map(one => one.text).join('').replace(/ {2,}/g, '|') : ((await wordsAbove(ui)).at(-1) ?? '')
   }
-  expect([await left(), await doing()]).toEqual(['', '⠸ Bash git log 3s|│|[Bash 2]'])
+  /** What it holds of Claude's work. The row reckons with the computer's own time, so no call gets old here. */
+  const holds = async (): Promise<{ calls: string; waits: string | null; isOver: boolean }> => {
+    await doing()
+    const busy = ((await ui.findAll({ type: 'Client' })) as unknown as { props: { props: { busy?: Busy } } }[]).map(({ props }) => props.props.busy).find(one => one !== undefined)!
+    return { calls: busy.now.map(({ name, about }) => `${name} ${about}`).join(), waits: busy.waits, isOver: busy.turn?.until !== null }
+  }
+  expect([await left(), await doing()]).toEqual(['', '⠸ Bash git log 3s'])
   // Words alone, what an agent does by itself, and the end of a call that nobody heard of, change nothing.
   await append($, 'tool-result', [answer('before')])
   await append($, 'response', [{ type: 'text', text: 'hi' }])
   await append($, 'response', [call('x', 'Grep', { pattern: 'y' })], 'agent-1')
-  expect(await doing()).toBe('⠸ Bash git log 3s|│|[Bash 2]')
+  expect(await doing()).toBe('⠸ Bash git log 3s')
 
-  await append($, 'response', [{ type: 'text', text: 'hi' }, call('a', 'Bash', { description: 'Run the tests' }), call('b', 'Read', { file_path: '/a.ts' })])
-  expect((await doing()).slice(2)).toBe('Reading a.ts and 1 more|▁▁|Bash 2')
-  expect(await left()).toBe('')
+  await append($, 'response', [{ type: 'text', text: 'hi' }, call('a', 'Bash', { command: 'npm test' }), call('b', 'Read', { file_path: '/a.ts' })])
+  expect([await doing(), await left()]).toEqual(['', ''])
+  expect(await holds()).toEqual({ calls: 'Bash npm test,Read a.ts', waits: null, isOver: false })
   await append($, 'tool-result', [answer('b')])
-  expect((await doing()).slice(2)).toBe('Run the tests|▁▁|Bash 2 · Read 1')
+  expect((await holds()).calls).toBe('Bash npm test')
   await append($, 'tool-result', [answer('a', true)])
-  expect((await doing()).slice(2)).toBe('Thinking|▁✗|Bash 3 · Read 1')
+  expect(await doing()).toBe('npm test failed')
   // It waits for the person, and goes on.
   await append($, 'response', [call('w', 'Bash', { command: 'rm x' })])
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
-  expect(await doing()).toBe('? Waiting for your OK: Running rm x|▁✗▁|Bash 3 · Read 1')
+  expect(await holds()).toEqual({ calls: 'Bash rm x', waits: 'permission prompt', isOver: false })
   // A dialog that the person opened meanwhile is none.
   await $.session.state({ status: 'waiting', waitingFor: 'dialog open' } as never)
-  expect((await doing()).slice(2)).toBe('Running rm x|▁✗▁|Bash 3 · Read 1')
+  expect(await holds()).toEqual({ calls: 'Bash rm x', waits: null, isOver: false })
   await state($, 'busy')
   await append($, 'tool-result', [answer('w')])
-  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁|Bash 4 · Read 1')
+  expect(await doing()).toBe('npm test failed')
 
   // An agent shows from its call to its end.
   agents = [{ status: 'running', kind: 'local_agent', description: `Look\n  for${E}[2J bugs`.replace(`${E}[2J`, '\u202e'), type: 'reviewer', startTime: Date.now() }, { status: 'running', kind: 'local_bash', description: 'a server', type: '', startTime: 1 }, { status: 'completed', kind: 'local_agent', description: 'old', type: '', startTime: 1 }, { status: 'running', kind: 'local_agent', parentId: 'z', description: 'one of its own', type: '', startTime: 1 }]
   await append($, 'response', [call('c', 'Agent', { description: 'Look for bugs' })])
   await $.agent.spawn({ description: 'Look for bugs', prompt: 'x', subagentType: 'reviewer' } as never)
-  expect(await doing()).toBe('⚒ Look for bugs|▁✗▁|Bash 4 · Read 1')
+  expect(await doing()).toMatch(/^⚒ Look for bugs \ds\|│\|npm test failed$/)
   // In the background it works on after its call was answered.
   await append($, 'tool-result', [answer('c')])
-  expect(await doing()).toBe('⚒ Look for bugs|▁✗▁▁|Bash 4 · Read 1')
+  expect(await doing()).toMatch(/^⚒ Look for bugs \ds\|│\|npm test failed$/)
   const [gone, one] = [[] as object[], agents]
   await $.agent.report({ agentId: 'q', text: 'none' } as never)
   agents = gone
   await clock.advance(400)
-  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁▁|Bash 4 · Read 1')
+  expect(await doing()).toBe('npm test failed')
 
   // One whose end nobody tells goes too, a little later.
   agents = one
   await $.agent.spawn({ description: 'Look for bugs', prompt: 'x', subagentType: 'reviewer' } as never)
-  expect((await doing()).startsWith('⚒ Look for bugs|')).toBe(true)
+  expect((await doing()).startsWith('⚒ Look for bugs ')).toBe(true)
   agents = gone
   await clock.advance(5000)
   expect((await doing()).includes('Look for bugs')).toBe(false)
 
-  // Each mark has a card, which goes with the pointer.
-  const whole = (await ui.findAll({ type: 'Text', in: 'activity' })).map(one => one.text).join('')
-  const point = (type: string, x: number): Promise<unknown> => ui.pointer({ type, x, y: 0, in: 'activity' } as never)
-  await point('enter', whole.indexOf('✗'))
-  await point('move', whole.indexOf('✗'))
-  await clock.settle()
-  const card = await cardIn($, beside('terminal'))
-  expect([card!.text.includes('Run the tests'), card!.text.includes('▲ Failed')]).toEqual([true, true])
-  await point('leave', 0)
-  await clock.settle()
-  expect(await cardIn($, beside('terminal'))).toBe(null)
-
   // Stopped by Esc, there is no end to hear, and an agent may work on. So the turn says it.
   await append($, 'response', [call('d', 'Bash', { command: 'sleep 99' })])
-  expect((await doing()).slice(2).startsWith('Running sleep 99|')).toBe(true)
+  expect((await holds()).calls).toBe('Bash sleep 99')
   await $.turn.complete({ turnId: 't', reason: 'answer', text: '', agentId: 'agent-1' } as never)
-  expect((await doing()).slice(2).startsWith('Running sleep 99|')).toBe(true)
+  expect((await holds()).calls).toBe('Bash sleep 99')
   await $.turn.complete({ turnId: 't', reason: 'aborted', text: '' } as never)
-  expect(/^■ Stopped after 4 steps in \d+s · 1 failed\|▁✗▁▁\|Bash 4 · Read 1$/.test(await doing())).toBe(true)
-  // The next one starts before it uses anything. Without a word about its end, being idle is one.
+  expect(await doing()).toBe('■ Stopped just now|│|npm test failed')
+  // The next one starts anew. Without a word about its end, being idle is one.
   await $.turn.start({ turnId: 'u', text: 'hi' } as never)
-  expect((await doing()).slice(2).startsWith('Thinking')).toBe(true)
+  expect([await doing(), (await holds()).isOver]).toEqual(['', false])
   await state($, 'idle')
-  expect((await doing()).startsWith('✓ Answered in ')).toBe(true)
+  expect([await doing(), (await holds()).isOver]).toEqual(['', true])
 
   // To say no is no failure, and ends the turn, unless Claude goes on.
   const no = (id: string, content: unknown): object => ({ type: 'tool_result', tool_use_id: id, is_error: true, content })
   for (const [content, more, says] of [
-    ["The user doesn't want to proceed with this tool use. STOP", null, '■ Stopped after'],
-    [[{ type: 'text', text: "The user doesn't want to take this action right now." }], null, '■ Stopped after'],
-    ["The user doesn't want to proceed with this tool use. STOP", { type: 'text', text: 'All right.' }, '✓ Answered in'],
-    ['exit code 1', null, '✓ 1 step in'],
+    ["The user doesn't want to proceed with this tool use. STOP", null, '■ Stopped just now'],
+    [[{ type: 'text', text: "The user doesn't want to take this action right now." }], null, '■ Stopped just now'],
+    ["The user doesn't want to proceed with this tool use. STOP", { type: 'text', text: 'All right.' }, ''],
+    ['exit code 1', null, '✓ Done just now|│|Edit n.ts failed'],
   ] as const) {
     await $.turn.start({ turnId: 'n', text: 'hi' } as never)
     await append($, 'response', [call('n', 'Edit', { file_path: '/n.ts' })])
     await append($, 'tool-result', [no('n', content)])
     if (more !== null) await append($, 'response', [more])
     await $.turn.complete({ turnId: 'n', reason: 'answer', text: '' } as never)
-    const is = await doing()
-    expect([says, is.startsWith(says), is.includes('failed')]).toEqual([says, true, content === 'exit code 1'])
+    expect([content, await doing()]).toEqual([content, says])
   }
 
   // A reload in the middle of a turn does not hear its end.
   await append($, 'response', [call('h', 'Bash', { command: 'sleep 1' })])
-  expect((await doing()).slice(2).startsWith('Running sleep 1')).toBe(true)
+  expect((await holds()).calls).toBe('Bash sleep 1')
   for (const [status, isOver] of [['busy', false], ['idle', true]] as const) {
     now = status
     await $.session.start(start)
-    expect([status, (await doing()).startsWith('✓ ')]).toEqual([status, isOver])
+    expect([status, (await holds()).isOver]).toEqual([status, isOver])
   }
 
   // All at once, and still one after the other.
-  await Promise.all(['e', 'f', 'g'].flatMap(id => [append($, 'response', [call(id, 'Read', { file_path: '/a.ts' })]), append($, 'tool-result', [answer(id)])]))
-  expect((await doing()).slice(2)).toBe('Thinking|▁✗▁▁✗▁▁▁|Bash 4 · Read 4')
+  await Promise.all(['e', 'f', 'g'].flatMap(id => [append($, 'response', [call(id, 'Edit', { file_path: `/${id}.ts` })]), append($, 'tool-result', [answer(id)])]))
+  expect(await doing()).toBe('Changed g.ts, f.ts, e.ts')
   await ui.unmount()
   await line.unmount()
+})
+
+test('a command tells its start and its end, and an agent\'s own is none of it', async ($, on) => {
+  let finish = (_: object): void => undefined
+  on('tool.run', () => new Promise(resolve => (finish = resolve)) as never)
+  const { ui, clock, line } = await below($, on, `${MODEL}  ${FIVE}\n${DOING}`)
+  const now = async (): Promise<unknown[]> => {
+    await clock.settle()
+    const busy = ((await ui.findAll({ type: 'Client' })) as unknown as { props: { props: { busy?: Busy } } }[]).map(({ props }) => props.props.busy).find(one => one !== undefined)
+    return (busy?.now ?? []).map(({ ranAt, tookMs, before }) => [ranAt !== null, tookMs, before])
+  }
+  const run = (id: string, more = {}): Promise<unknown> => $.tool.run({ tool: 'Bash', tool_use_id: id, command: 'npm test', ...more } as never)
+  await append($, 'response', [call('a', 'Bash', { command: 'npm test' })])
+  expect(await now()).toEqual([[false, null, null]])
+  for (const [id, more, result, is, next] of [
+    ['a', {}, {}, 4000, 4000],
+    // In the background, asked for or not, it says nothing of its time.
+    ['b', { run_in_background: true }, {}, null, 4000],
+    ['c', {}, { backgroundTaskId: 'x' }, null, 4000],
+  ] as const) {
+    const done = run(id, more)
+    expect((await now()).map(one => (one as unknown[])[0])).toEqual([true])
+    await clock.advance(4000)
+    finish({ result })
+    expect(await done).toEqual({ result })
+    expect((await now()).map(one => (one as unknown[])[1])).toEqual([is])
+    await append($, 'tool-result', [answer(id)])
+    await append($, 'response', [call(`${id}2`, 'Bash', { command: 'npm test' })])
+    expect(await now()).toEqual([[false, null, next]])
+    await append($, 'tool-result', [answer(`${id}2`)])
+  }
+  const other = run('z', { agentId: 'agent-1' })
+  expect(await now()).toEqual([])
+  finish({ result: {} })
+  await other
+  await ui.unmount()
+  await line.unmount()
+})
+
+test('a very long command is looked through at once', () => {
+  const from = performance.now()
+  for (const letter of ['a', '-', ' ', '"', 'token']) expect(aboutOf({ command: `x ${letter.repeat(40_000)}` }).length <= 30).toBe(true)
+  for (const letter of ['a', '-', ' ']) started(IDLE, { id: 'a', tool: 'Bash', input: { command: `x ${letter.repeat(40_000)}` } }, T)
+  expect(performance.now() - from < 1000).toBe(true)
 })
 
 test('the activity shows where the status bar would have it, and nowhere else', () => {
