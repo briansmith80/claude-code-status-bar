@@ -10,8 +10,8 @@ export type ModelLimit = { kind: 'model_week'; model: string; used: number; rese
 export type Gauge = Context | Limit | ModelLimit
 /** A usage promotion: what the status bar calls it (`2x`), and from when to when it runs, in milliseconds. */
 export type Promo = { label: string; from: number; to: number }
-/** What can stand above the message box in place of the status bar. The promotion does so in the card of a limit, all the other `words` beside and under the bars, and what Claude is doing (`busy`) under those. */
-export type Above = Gauge['kind'] | 'promo' | 'words' | 'busy'
+/** What can stand above the message box in place of the status bar. The promotion does so in the card of a limit, all the other `words` beside and under the bars, what Claude is doing (`busy`) under those, and a new version (`news`) on top of them. */
+export type Above = Gauge['kind'] | 'promo' | 'words' | 'busy' | 'news'
 /** The status bar's other words stand under the message box, in its own row: so many of them (`lead`) are beside the bars, which are `wide` columns with them. */
 export type Lower = { lead: number; wide: number }
 /** The status bar's own text, styles and all. `busy` is its line of what Claude is doing. */
@@ -45,6 +45,12 @@ export type Part = { name: string; tokens: number; color: string }
 export type Filling = { parts: Part[]; usd: number | null }
 /** Where the panel's button stands: at rest, asking if you are sure, at work, or with something to say about the last time. */
 export type Compacting = null | 'sure' | 'runs' | { text: string; isAlarm: boolean }
+/**
+ * Where the update stands (`is`): nobody asked for it, at work, or what became of it. `mod` is the version of this mod that is
+ * there for when Claude Code starts again. `to` is the version that an update did not reach: the status bar forgets it once it
+ * has it itself.
+ */
+export type Updating = { is: null | 'runs' | { text: string; isAlarm: boolean }; mod: string | null; to: string | null }
 /** What the settings tab says of the last change, and what stood in the file's block before it, or null where there is nothing to undo. */
 export type Saved = { text: string; isAlarm: boolean; undo: string | null; made: string } | null
 /** `still` keeps the bars and stops the shine and the pulse. */
@@ -52,6 +58,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; demoFrom: number; mode: Mode | null; minute: number; looked: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: Side; more: boolean; saved: Shaped<Saved> }
+    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; demoFrom: number; mode: Mode | null; minute: number; looked: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; updating: Shaped<Updating>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: Side; more: boolean; saved: Shaped<Saved> }
   }
 }

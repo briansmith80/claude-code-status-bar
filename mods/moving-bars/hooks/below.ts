@@ -51,11 +51,14 @@ export function leftBelow(text: string, kinds: readonly Above[], label?: string)
   return withoutBars(said.words, kinds, label)
 }
 
+/** `↑ 2.33.0`, or without icons `update 2.33.0`. */
+const NEWS = /^(↑|update) \d+(\.\d+)+$/
+
 /** `label` is that of the promotion, if there is one. */
 export function withoutBars(text: string, kinds: readonly Above[], label?: string): string {
   const isDouble = (part: string): boolean => {
     const plain = part.replace(STYLES, '')
-    return kinds.some(kind => (kind === 'promo' ? label !== undefined && isPromo(plain, label) : kind !== 'words' && kind !== 'busy' && WRITTEN[kind].test(plain)))
+    return kinds.some(kind => (kind === 'promo' ? label !== undefined && isPromo(plain, label) : kind === 'news' ? NEWS.test(plain) : kind !== 'words' && kind !== 'busy' && WRITTEN[kind].test(plain)))
   }
   const lines = text.split('\n').flatMap(line => {
     // Two blanks stand between its parts: a part, the blanks after it, the next part, and so on.

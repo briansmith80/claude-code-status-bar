@@ -41,7 +41,9 @@ From a shell: `claude plugin install usage-bars --marketplace briansmith80/claud
 
 In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
-To update it later, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars`, and start Claude Code again. The status bar's own `--update` does not update the add-on.
+When there is a new version, `↑ 2.33.0 update` stands at the right, on top of the bars. Click it for the panel, where **Update now** updates the status bar and the moving bars. Then start Claude Code again. The status bar is what looks for new versions, so without it there is no such notice, and in a low window the status bar tells of its own as before.
+
+To update by hand, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars`, and start Claude Code again. The status bar's own `--update` does not update the add-on.
 
 It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Type `/bars off` and the others come back. Claude Code's own `[-]` only puts the moving bars out of sight, see [Commands](#commands). Nothing changes in your `statusline.conf` unless you pick something in the [Settings](#settings) tab or pick a place with `/bars under`, `/bars above` or `/bars split`. Three things to know:
 

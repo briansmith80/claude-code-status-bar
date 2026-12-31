@@ -221,7 +221,7 @@ bash ~/.claude/statusline-command.sh --update
 
 It swaps the new files in only once every download has succeeded, and never overwrites `statusline.conf` or your `settings.json` entries. `--check-update` shows current against latest, and re-running the [installer](#install) updates too. Set `auto_update=true` in `statusline.conf` to have new versions installed in the background (off by default). More in [docs/install.md](docs/install.md#updating).
 
-The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars` (or `status-bar-agent-rows`), and start Claude Code again.
+With the [moving bars](#moving-bars) the notice stands at the right, on top of the bars. Click it, then **Update now**: that updates the status bar and the moving bars, and tells you to start Claude Code again. By hand the add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars` (or `status-bar-agent-rows`), and start Claude Code again.
 
 ## Uninstall
 
