@@ -14,7 +14,7 @@ import { toldFrom, warningOf } from '../hooks/warning'
 import { chatIn, sideBySide, sorted, wordsRow } from '../hooks/words'
 import type { Busy, Gauge, Helper } from '../types'
 import { ALL_SAID, ALL_THREE, COST, CTX, DOING, E, EFFORT, FIVE, HOUR, LINES, LOW, MODEL, OPUS, PLACE, PROMO, RATE, S, STASH, T, TIME, TOKENS, WEEK, answer, append, band, bar, below, beside, call, cardIn, engine, fable, five, measure, pane, plain, promoLine, props, room, roomy, row, rowsUnder, run, said, scene, start, state, text, three, under, usageFile, warned, weekly, wordsAbove } from './lab'
-import type { Mounted, Ui } from './lab'
+import type { Mounted, Point, Ui } from './lab'
 
 // ---- The status bar below ----
 
@@ -209,7 +209,7 @@ test('with no row at all below, what stands above is not told there again', asyn
 test('the latest words stand above, also when older ones had to wait to be written', async ($, on) => {
   // The older ones are refused until the newer ones are there.
   let hasNew = false
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'raised' }, (_, e, next) => {
+  on('state.set', { plugin: 'usage-bars', key: 'raised' }, (_, e, next) => {
     const isOld = JSON.stringify(e).includes('stash')
     if (isOld && !hasNew) return { deny: 'not now' } as never
     hasNew = true
@@ -284,9 +284,36 @@ test('its bar costs the others nothing but length, and says no more than it must
   }
   const row = (gauge: Gauge): string => text({ ...scene(0, 0, 40), bars: [bar(gauge)] }).trimEnd()
   expect([/^fable .* 11%$/.test(row(fable())), /^fable .* 80% ▲ \S+$/.test(row(fable(80)))]).toEqual([true, true])
-  expect(wordsOf(fable(), T, PROMO)).toEqual({ title: 'Weekly Fable limit', percent: '11%', isHigh: false, lines: wordsOf({ ...fable(), kind: 'seven_day' }, T, null).lines, bonus: null })
+  expect(wordsOf(fable(), T, PROMO)).toEqual({ title: 'Weekly Fable limit', percent: '11%', isHigh: false, lines: wordsOf({ ...fable(), kind: 'seven_day' }, T, null).lines, note: 'Also counts in your weekly limit', bonus: null })
+  expect(three.map(gauge => wordsOf(gauge, T, null).note)).toEqual([null, null, null])
   expect(/^Weekly Fable limit at 92%\./.test(warningOf(fable(92), T))).toBe(true)
   expect(toldFrom({ model_week: 5, five_hour: 'x' })).toEqual({ model_week: 5 })
+})
+
+test('its card says that it is part of the week, where there is a row for that', async ($, on) => {
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on, { usage: () => usageFile(Date.now(), [weekly(11, 'Fable', Date.now() + 90 * HOUR)]) })
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('desktop'))
+  await (ui as never as Ui).advance(120)
+  const at = async (x: number, floatRows: number): Promise<string> => {
+    await (ui as never as Point).pointer({ type: 'move', x, y: 0 })
+    return (await cardIn($, beside('desktop', { floatRows })))?.text ?? ''
+  }
+  // Along the row, from one bar to the next.
+  let there = -1
+  for (let x = 0; x < 100 && there < 0; x += 6) {
+    const text = await at(x, 7)
+    if (/Fable/.test(text)) there = x
+    else expect(/Also counts/.test(text)).toBe(false)
+  }
+  const said = [await at(there, 7), await at(there, 6), await at(there, 5)]
+  expect(said.map(text => [/^Weekly Fable limit\|11%\|/.test(text), /\|Also counts in your weekly limit$/.test(text)])).toEqual([[true, true], [true, false], [false, false]])
+  await ui.unmount()
+  const panel = await $.ui.mount(pane('terminal'))
+  expect(((await panel.findAll({ type: 'Text' })) as unknown as { text: string }[]).filter(({ text }) => text === 'Also counts in your weekly limit').length).toBe(1)
+  await panel.unmount()
 })
 
 test('it is told everywhere the other limits are, and never without them', async ($, on) => {
@@ -584,11 +611,11 @@ test('split, after a clear the folder and the numbers are back under the message
   // Only the engine can answer with a new conversation, and it forgets what the mod wrote down then. Here the place of the words reads as nothing from then on, until it is written again.
   let isForgotten = false
   on('session.load', () => ({ skip: 'no engine here' }))
-  on('state.get', { plugin: 'status-bar-moving-bars', key: 'lower' }, (async (_: unknown, e: unknown, next: (e: unknown) => Promise<{ value: object }>) => {
+  on('state.get', { plugin: 'usage-bars', key: 'lower' }, (async (_: unknown, e: unknown, next: (e: unknown) => Promise<{ value: object }>) => {
     const is = await next(e)
     return isForgotten ? { ...is, value: { ...is.value, value: undefined } } : is
   }) as never)
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'lower' }, (_, e, next) => ((isForgotten = false), next(e)))
+  on('state.set', { plugin: 'usage-bars', key: 'lower' }, (_, e, next) => ((isForgotten = false), next(e)))
   const { ui, line, left } = await below($, on, ALL_SAID.replace(`${CTX}  `, ''), { conf: 'words_under=true\n' })
   await left()
   const under = ['C:\\my\\project on ↱ main|+99 -2|≡ stash:1|82h25m|$98.74']
@@ -608,7 +635,7 @@ test('split, after a clear the folder and the numbers are back under the message
 test('split, the latest place of the words counts, also when an older one had to wait to be written', async ($, on) => {
   // The older one is refused until the newer one is there.
   let hasNew = false
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'lower' }, (_, e, next) => {
+  on('state.set', { plugin: 'usage-bars', key: 'lower' }, (_, e, next) => {
     const place = JSON.stringify((e as { value?: unknown }).value)
     if (place.includes('"wide":100') && !hasNew) return { deny: 'not now' } as never
     if (place.includes('"wide":68')) hasNew = true
@@ -817,8 +844,8 @@ test('the card of a mark tells which step it was', () => {
   const at = (x: number, now = 40): unknown => markCard({ busy, helpers: [], todo: '', columns: 100, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false }, x, T + now * S)
   const whole = plain(busyRow({ busy, helpers: [], todo: '', columns: 100, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false }, T + 40 * S))
   let x = whole.indexOf('✗')
-  expect(at(x)).toEqual({ title: 'Bash', percent: '22s', isHigh: true, lines: [{ text: 'Fix the panel and run all of the', isAlarm: false }, { text: 'tests again please', isAlarm: false }, { text: '▲ Failed 18s ago', isAlarm: true }], bonus: null, left: x, columns: 100 })
-  expect(at(x + 1)).toEqual({ title: 'Read', percent: '10s', isHigh: false, lines: [{ text: 'a.ts', isAlarm: false }, { text: 'Still running', isAlarm: false }], bonus: null, left: x + 1, columns: 100 })
+  expect(at(x)).toEqual({ title: 'Bash', percent: '22s', isHigh: true, lines: [{ text: 'Fix the panel and run all of the', isAlarm: false }, { text: 'tests again please', isAlarm: false }, { text: '▲ Failed 18s ago', isAlarm: true }], note: null, bonus: null, left: x, columns: 100 })
+  expect(at(x + 1)).toEqual({ title: 'Read', percent: '10s', isHigh: false, lines: [{ text: 'a.ts', isAlarm: false }, { text: 'Still running', isAlarm: false }], note: null, bonus: null, left: x + 1, columns: 100 })
   expect([at(x - 1), at(x + 2), at(0)]).toEqual([null, null, null])
   busy = ended(busy, 'b', false, T + 30 * S)
   // The counts got longer.

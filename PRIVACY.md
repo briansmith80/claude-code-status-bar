@@ -56,7 +56,7 @@ endpoints.
 
 ## The add-ons
 
-The two optional add-ons (`status-bar-moving-bars` and `status-bar-agent-rows`)
+The two optional add-ons (`usage-bars` and `status-bar-agent-rows`)
 run inside Claude Code and make no network requests at all. They read what
 Claude Code tells an add-on about the chat (limits, context, cost, the agent
 list) and the status bar's own settings file. The moving bars also read three

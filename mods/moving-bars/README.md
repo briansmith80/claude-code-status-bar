@@ -1,4 +1,4 @@
-# status-bar-moving-bars
+# usage-bars
 
 Moving bars just above Claude Code's message box: how full the conversation is (`ctx`), your 5-hour limit (`5h`) and your weekly limit (`wk`). If your plan has a weekly limit for one model, that one gets a bar too (`fable`, `opus`), where there is room for four. They move when there is something to see.
 
@@ -10,7 +10,7 @@ Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Eve
 - **The line on `ctx` is where Claude Code compacts the conversation.** From 20k tokens before it you see `▲` and how much is left. After a compact or a `/clear` the bar drains, and shows `–` until Claude's next answer.
 - **The status bar's words sit around them**, if you have the status bar: the model and its effort beside the bars, the folder, the branch and the changes under the message box, and what the chat used at the right end of that row. What the chat used stands there in grey, without the status bar's cost colours.
 - **A row for what Claude is doing:** the tool it is using now and for how long, a mark for each of its last steps, and how often it used each tool. Point at a mark to see which step it was and how long it took.
-- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone, and it goes by itself once the pointer has rested for 15 seconds.
+- **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). The card of one model's weekly limit adds that what it uses also counts in your weekly limit. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone, and it goes by itself once the pointer has rested for 15 seconds.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
 - **Choose what you see in the panel's `Settings` tab.** Pick a look (`Simple` or `Full`) and a theme, or switch each part on and off yourself. The bars follow at once. See [Settings](#settings).
 - **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each limit until that limit resets, not in every window you have open. If your terminal says which window is in front, it waits until you look.
@@ -21,18 +21,18 @@ Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Eve
 In Claude Code:
 
 ```
-/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
 ```
 
 If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again.
 
 Then type `/bars demo`. If nothing shows, start Claude Code again.
 
-From a shell: `claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar`
+From a shell: `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`
 
 In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
-To update it later, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars`, and start Claude Code again. The status bar's own `--update` does not update the add-on.
+To update it later, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars`, and start Claude Code again. The status bar's own `--update` does not update the add-on.
 
 It works with or without the status bar. If you have both, you don't see the same bars twice: a bar that shows above the message box is left out of the status bar below it. Type `/bars off` and the others come back. Claude Code's own `[-]` only puts the moving bars out of sight, see [Commands](#commands). Nothing changes in your `statusline.conf` unless you pick something in the [Settings](#settings) tab or pick a place with `/bars under`, `/bars above` or `/bars split`. Three things to know:
 
@@ -146,7 +146,7 @@ To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked
 | To do this | Do that |
 |---|---|
 | Hide the bars for now | `/bars off`. The status bar gets back the parts that stood above the message box. `/bars on` shows them again |
-| Switch the mod off | `/plugin`, pick `status-bar-moving-bars`, then disable or uninstall. The status bar gets those parts back too |
+| Switch the mod off | `/plugin`, pick `usage-bars`, then disable or uninstall. The status bar gets those parts back too |
 
 `/bars off` counts in every chat: here at once, in your other open chats within a minute, and in the ones you open later. `/bars on` and `/bars still` travel the same way.
 
@@ -154,7 +154,7 @@ What can stay behind after an uninstall:
 
 - **The lines you picked in the settings tab.** They are the status bar's own settings, in a marked block at the end of `statusline.conf`, so they keep counting: a part you switched off there stays off. Press **Put my old settings back** before you uninstall, or delete the lines from `# >>> Picked in the settings tab` to `# <<< Without these lines` yourself.
 - **`statusline.conf.before-settings`**, the copy of your settings from before the first change. Delete it when you don't need it.
-- **The mod's own small file** with your last limits and your `/bars` choice. Claude Code keeps it for the mod, and may leave it where it is. On Claude Code 2.1.358 it is `plugins/store/status-bar-moving-bars*.json` in Claude Code's folder (`~/.claude`), and it is safe to delete.
+- **The mod's own small file** with your last limits and your `/bars` choice. Claude Code keeps it for the mod, and may leave it where it is. On Claude Code 2.1.358 it is `plugins/store/usage-bars*.json` in Claude Code's folder (`~/.claude`), and it is safe to delete.
 - **The marketplace entry.** Once you use no add-on from this repository, `claude plugin marketplace remove claude-code-status-bar` from a shell takes it out.
 
 ## What it reads and changes

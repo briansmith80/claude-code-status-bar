@@ -11,7 +11,7 @@ constraints, so a quick read here will help your contribution land smoothly.
 | `statusline-helper.js` | Optional Node.js transcript parser for the live activity line. |
 | `statusline-subagent.js` | Subagent-panel renderer for Claude Code before 2.1.326 (deprecated `subagentStatusLine`). |
 | `mods/agent-rows/` | The subagent panel rows as a Claude Code mod (`status-bar-agent-rows`); test with `claude plugin test mods/agent-rows`. |
-| `mods/moving-bars/` | The moving context and usage bars as a Claude Code mod (`status-bar-moving-bars`); test with `claude plugin test mods/moving-bars`. |
+| `mods/moving-bars/` | The moving context and usage bars as a Claude Code mod (`usage-bars`); test with `claude plugin test mods/moving-bars`. |
 | `install.sh`, `install.ps1` | One-line installers and updaters (macOS, Linux and Git Bash; Windows PowerShell). |
 | `statusline.conf.example` | Every option, commented, with its default. The installers copy it to `statusline.conf` on first install. |
 | `commands/` | The plugin's slash commands: `setup.md` (`/claude-code-status-bar:setup`) and `configure.md` (`/claude-code-status-bar:configure`). |

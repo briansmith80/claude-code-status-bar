@@ -102,10 +102,10 @@ An optional add-on: your context, 5-hour and weekly limits as bars that move, ri
 Install it in Claude Code 2.1.358 or newer:
 
 ```
-/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
 ```
 
-From a shell: `claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
+From a shell: `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
 Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars still` stops the motion, `/bars off` hides the bars and `/bars on` shows them again.
 
@@ -122,7 +122,7 @@ Updating the status bar adds one thing: `✦ new: moving bars` at the end of the
 3. In Claude Code, type:
 
    ```
-   /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+   /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
    ```
 
    If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again.
@@ -221,7 +221,7 @@ bash ~/.claude/statusline-command.sh --update
 
 It swaps the new files in only once every download has succeeded, and never overwrites `statusline.conf` or your `settings.json` entries. `--check-update` shows current against latest, and re-running the [installer](#install) updates too. Set `auto_update=true` in `statusline.conf` to have new versions installed in the background (off by default). More in [docs/install.md](docs/install.md#updating).
 
-The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars` (or `status-bar-agent-rows`), and start Claude Code again.
+The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars` (or `status-bar-agent-rows`), and start Claude Code again.
 
 ## Uninstall
 
@@ -231,7 +231,7 @@ bash ~/.claude/statusline-command.sh --uninstall
 
 It lists what will be deleted and asks for confirmation, prompts **separately** before removing `statusline.conf` (so you can keep your config for a reinstall), and reminds you to remove the `statusLine` block from `~/.claude/settings.json` yourself.
 
-The add-ons are plugins of their own: remove `status-bar-moving-bars` and `status-bar-agent-rows` in Claude Code with `/plugin`. If you used the moving bars' Settings tab, press **Put my old settings back** there first. Removing the files by hand: [docs/install.md](docs/install.md#manual-removal).
+The add-ons are plugins of their own: remove `usage-bars` and `status-bar-agent-rows` in Claude Code with `/plugin`. If you used the moving bars' Settings tab, press **Put my old settings back** there first. Removing the files by hand: [docs/install.md](docs/install.md#manual-removal).
 
 ## How it compares
 

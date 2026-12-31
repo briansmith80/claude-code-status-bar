@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Regenerates docs/assets/moving-bars-demo.svg: the status-bar-moving-bars mod
+// Regenerates docs/assets/moving-bars-demo.svg: the usage-bars mod
 // playing its own `/bars demo` in its usual place (split), as an animated SVG.
 //   node docs/assets/generate-moving-bars.mjs
 //

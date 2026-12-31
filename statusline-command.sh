@@ -3466,13 +3466,13 @@ if [ "$show_mod_hint" = "true" ] && [ -z "$_env_above" ]; then
   # where that is another one (a second profile that runs this install has its
   # add-ons there).
   if [ -n "$mod_hint_on" ]; then
-    for mod_hint_f in "${SCRIPT_DIR}"/plugins/store/status-bar-moving-bars*.json; do
+    for mod_hint_f in "${SCRIPT_DIR}"/plugins/store/usage-bars_*.json; do
       [ -e "$mod_hint_f" ] && mod_hint_on=""
       break
     done
   fi
   if [ -n "$mod_hint_on" ] && [ -n "$CC_PROFILE_DIR" ] && [ "$CC_PROFILE_DIR" != "$SCRIPT_DIR" ]; then
-    for mod_hint_f in "${CC_PROFILE_DIR}"/plugins/store/status-bar-moving-bars*.json; do
+    for mod_hint_f in "${CC_PROFILE_DIR}"/plugins/store/usage-bars_*.json; do
       [ -e "$mod_hint_f" ] && mod_hint_on=""
       break
     done

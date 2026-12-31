@@ -269,6 +269,7 @@ export function markCard(scene: Scene, x: number, now: number): Card | null {
     percent: isDone ? (one.ms < 1000 ? '<1s' : lasted(one.ms)) : lasted(now - one.at),
     isHigh: isDone && one.isError,
     lines: [...(one.about === '' ? [] : wrapped(one.about).map(text => ({ text, isAlarm: false }))), !isDone ? { text: 'Still running', isAlarm: false } : one.isError ? { text: `▲ Failed ${when}`, isAlarm: true } : { text: `Done ${when}`, isAlarm: false }],
+    note: null,
     bonus: null,
     left: x,
     columns: scene.columns,

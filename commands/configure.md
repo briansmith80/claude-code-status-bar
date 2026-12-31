@@ -149,13 +149,13 @@ the `statusLine` block.) Tell the user changes take effect on the next response.
 
 ## Step 6: Offer the moving bars (only where they can run)
 
-The moving bars are an optional add-on (`status-bar-moving-bars`): the context
+The moving bars are an optional add-on (`usage-bars`): the context
 and the limits as bars above the message box that fill while Claude works. Skip
 this step without a word when any of these three checks says so:
 
 ```bash
 claude --version   # older than 2.1.358: skip
-ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/status-bar-moving-bars*.json 2>/dev/null   # a file here: already used, skip
+ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/usage-bars_*.json 2>/dev/null   # a file here: already used, skip
 grep -s '^show_mod_hint=' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf" | tail -n 1   # show_mod_hint=false: they asked not to hear of it again, skip
 ```
 
@@ -166,7 +166,7 @@ options **Show me how**, **Not now**, and **Don't mention it again**.
   one line for them to type in Claude Code:
 
   ```
-  /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+  /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
   ```
 
   Right under it, say: "If Claude Code says it can't find the add-on, type

@@ -35,37 +35,37 @@ import type { Part as Word } from './words'
 // module knows the numbers and where they go; `bars.tsx` runs where they are
 // drawn and moves them.
 
-const limits = atom({ plugin: 'status-bar-moving-bars', key: 'limits' } as const, [], { shape: 'limits-1' })
+const limits = atom({ plugin: 'usage-bars', key: 'limits' } as const, [], { shape: 'limits-1' })
 /** The limits this account has, by what Claude Code said last. Null until it said something. */
-const limitKinds = atom({ plugin: 'status-bar-moving-bars', key: 'kinds' } as const, null, { shape: 'kinds-1' })
-const modelLimit = atom({ plugin: 'status-bar-moving-bars', key: 'modelLimit' } as const, null, { shape: 'model-limit-1' })
-const context = atom({ plugin: 'status-bar-moving-bars', key: 'context' } as const, null, { shape: 'context-1' })
-const demoFrom = atom({ plugin: 'status-bar-moving-bars', key: 'demoFrom' } as const, 0)
-const mode = atom({ plugin: 'status-bar-moving-bars', key: 'mode' } as const, null)
+const limitKinds = atom({ plugin: 'usage-bars', key: 'kinds' } as const, null, { shape: 'kinds-1' })
+const modelLimit = atom({ plugin: 'usage-bars', key: 'modelLimit' } as const, null, { shape: 'model-limit-1' })
+const context = atom({ plugin: 'usage-bars', key: 'context' } as const, null, { shape: 'context-1' })
+const demoFrom = atom({ plugin: 'usage-bars', key: 'demoFrom' } as const, 0)
+const mode = atom({ plugin: 'usage-bars', key: 'mode' } as const, null)
 /** Goes up once a minute while a panel shows a still bar, so that its countdown is right, and when a promotion started or ended. */
-const minute = atom({ plugin: 'status-bar-moving-bars', key: 'minute' } as const, 0)
+const minute = atom({ plugin: 'usage-bars', key: 'minute' } as const, 0)
 
 /** The bar under the pointer, as `bars.tsx` tells it. */
-const pointed = atom({ plugin: 'status-bar-moving-bars', key: 'pointed' } as const, null, { shape: 'card-2' })
+const pointed = atom({ plugin: 'usage-bars', key: 'pointed' } as const, null, { shape: 'card-3' })
 /** For the panel, and kept up only while it is open. */
-const filling = atom({ plugin: 'status-bar-moving-bars', key: 'filling' } as const, null, { shape: 'filling-1' })
-const compacting = atom({ plugin: 'status-bar-moving-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
+const filling = atom({ plugin: 'usage-bars', key: 'filling' } as const, null, { shape: 'filling-1' })
+const compacting = atom({ plugin: 'usage-bars', key: 'compacting' } as const, null, { shape: 'compacting-1' })
 
 /** Which side of the panel shows, and what became of the last change in its settings. */
-const tab = atom({ plugin: 'status-bar-moving-bars', key: 'tab' } as const, 'usage')
-const saved = atom({ plugin: 'status-bar-moving-bars', key: 'saved' } as const, null, { shape: 'saved-2' })
+const tab = atom({ plugin: 'usage-bars', key: 'tab' } as const, 'usage')
+const saved = atom({ plugin: 'usage-bars', key: 'saved' } as const, null, { shape: 'saved-2' })
 
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
-const above = atom({ plugin: 'status-bar-moving-bars', key: 'above' } as const, [], { shape: 'above-3' })
+const above = atom({ plugin: 'usage-bars', key: 'above' } as const, [], { shape: 'above-3' })
 /** How many of the status bar's words stand beside the bars while the others are drawn under the message box, in the status bar's own row. Null where they all stand above. */
-const lower = atom({ plugin: 'status-bar-moving-bars', key: 'lower' } as const, null, { shape: 'lower-1' })
+const lower = atom({ plugin: 'usage-bars', key: 'lower' } as const, null, { shape: 'lower-1' })
 /** What the status bar wrote beside its bars, to stand beside these. */
-const raised = atom({ plugin: 'status-bar-moving-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
+const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
-const busy = atom({ plugin: 'status-bar-moving-bars', key: 'busy' } as const, null, { shape: 'busy-2' })
-const helpers = atom({ plugin: 'status-bar-moving-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
+const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-2' })
+const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
 /** Goes up while the bars under the message box move: each step is one drawing of them. */
-const frame = atom({ plugin: 'status-bar-moving-bars', key: 'frame' } as const, 0)
+const frame = atom({ plugin: 'usage-bars', key: 'frame' } as const, 0)
 
 /** What `/bars` takes, and what it says then. */
 const SAYS: Record<string, readonly [Mode, string]> = {
@@ -612,7 +612,7 @@ async function compactNow($: EngineInterface): Promise<void> {
 const CARD_WIDE = WORDS_WIDE + 4
 /** The border and the title. */
 const FRAME_ROWS = 3
-/** A limit's three lines, and the promotion's. In less the promotion stays in the status bar. */
+/** A limit's three lines, and the promotion's or the note of one model's: no limit has both. In less the promotion stays in the status bar. */
 const CARD_ROWS = FRAME_ROWS + 4
 
 /** So many rows for the band leave one for a gap. */
@@ -1067,6 +1067,7 @@ export const register: Register = on => {
           {card.lines.map(({ text, isAlarm }) => (
             <Text {...(isAlarm && { color: 'error' })}>{text}</Text>
           ))}
+          {card.note !== null && floatRows > card.lines.length + FRAME_ROWS && <Text>{card.note}</Text>}
           {card.bonus !== null && floatRows > card.lines.length + FRAME_ROWS && <Text color="success">{card.bonus}</Text>}
         </Box>
       </Box>

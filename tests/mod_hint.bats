@@ -137,7 +137,7 @@ width_without_hint() {
 
   # The add-on was used.
   mkdir -p "${TEST_HOME}/.claude/plugins/store"
-  : > "${TEST_HOME}/.claude/plugins/store/status-bar-moving-bars_claude-code-status-bar-0123456789ab.json"
+  : > "${TEST_HOME}/.claude/plugins/store/usage-bars_claude-code-status-bar-0123456789ab.json"
   run_statusline "$NEW_JSON"
   [ "$status" -eq 0 ]
   [[ "$(strip_ansi "$output")" != *"moving bars"* ]] || { echo "add-on used: $output"; return 1; }
@@ -166,7 +166,7 @@ width_without_hint() {
   [ -f "$(stamp)" ]
   rm -f "$(stamp)"
   mkdir -p "${profile}/plugins/store"
-  : > "${profile}/plugins/store/status-bar-moving-bars_claude-code-status-bar-0123456789ab.json"
+  : > "${profile}/plugins/store/usage-bars_claude-code-status-bar-0123456789ab.json"
   run_statusline_env "$NEW_JSON" "CLAUDE_CONFIG_DIR=${profile}"
   [ "$status" -eq 0 ]
   [[ "$(strip_ansi "$output")" == *"Opus"* ]] || { echo "used profile: $output"; return 1; }
@@ -422,11 +422,11 @@ width_without_hint() {
 
   # Both installers and the wizard name the install line. The one line that
   # also adds the marketplace, so it stands by itself.
-  local line="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar"
+  local line="/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar"
   grep -qF -- "$line" "${REPO_ROOT}/install.sh"
   grep -qF -- "$line" "${REPO_ROOT}/install.ps1"
   grep -qF -- "$line" "${REPO_ROOT}/commands/configure.md"
   # And the marketplace has it under that name.
-  grep -q '"name": "status-bar-moving-bars"' "${REPO_ROOT}/.claude-plugin/marketplace.json"
+  grep -q '"name": "usage-bars"' "${REPO_ROOT}/.claude-plugin/marketplace.json"
   grep -q '"name": "claude-code-status-bar"' "${REPO_ROOT}/.claude-plugin/marketplace.json"
 }

@@ -25,7 +25,7 @@ demand, not in list order.
 - **Stdin-native rate limits** — reads usage data directly from Claude Code stdin (zero network requests).
 - **Pacing markers** on usage progress bars (unique to us).
 - **Model-scoped weekly limits** — the weekly bar swaps to a per-model cap (`wk:Fable`) when it's the binding one, read from the OAuth usage API's `limits[]` (v2.24.0; no surveyed statusline surfaces these).
-- **Moving bars** (optional add-on, the plugin `status-bar-moving-bars`): context and limits as smoothly moving bars above the message box, in the terminal and the desktop app's Code tab, and as still bars in the VS Code panel.
+- **Moving bars** (optional add-on, the plugin `usage-bars`): context and limits as smoothly moving bars above the message box, in the terminal and the desktop app's Code tab, and as still bars in the VS Code panel.
 - **Colourful live activity line** — running tools/agents with a spinner, heat-coloured elapsed times, completion flash, gradient todo bar, stale fade; theme-aware and NO_COLOR-safe (v2.7.0).
 - **Compaction-aware context warnings** — mirrors Claude Code's real auto-compact maths, not a guessed percentage (v2.6.0).
 - **Subagent panel renderer** — Task-tool agent rows with elapsed, tokens, tok/s (v2.5.0).

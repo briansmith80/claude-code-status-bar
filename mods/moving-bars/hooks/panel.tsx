@@ -85,7 +85,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
   // Once for both limits.
   const bonus = gauges.some(({ kind }) => kind !== 'context') ? bonusOf(promo, now) : null
   const sections = gauges.map(gauge => {
-    const { title, percent, isHigh, lines } = wordsOf(gauge, now, null, look.says)
+    const { title, percent, isHigh, lines, note } = wordsOf(gauge, now, null, look.says)
     return (
       <Box flexDirection="column">
         <Box width={width} justifyContent="space-between">
@@ -98,6 +98,7 @@ export function panelOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text'
         {lines.map(({ text, isAlarm }) => (
           <Text {...(isAlarm && { color: 'error' })}>{text}</Text>
         ))}
+        {note !== null && <Text>{note}</Text>}
         {gauge.kind === 'context' && gauge.tokens !== null && parts.length > 0 && filled}
       </Box>
     )

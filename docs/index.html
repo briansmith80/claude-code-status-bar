@@ -430,7 +430,7 @@
         <div class="card">
           <h3>Try it</h3>
           <p>You need Claude Code 2.1.358 or newer. Type this at the Claude Code prompt:</p>
-          <div class="codeblock" style="margin-top:12px"><button type="button" class="copy" data-clip="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <div class="codeblock" style="margin-top:12px"><button type="button" class="copy" data-clip="/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install usage-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
           <p style="margin-top:12px">If it asks <code>Add marketplace?</code>, answer <code>y</code>. It then asks where to install it: the first choice, for all your projects, is the usual one. Claude Code warns there that an add-on with code of its own may approve or rewrite what Claude's tools do. This one approves and rewrites nothing, and sends nothing.</p>
           <p style="margin-top:12px">Then type <code>/bars demo</code>. If nothing shows, start Claude Code again.</p>
           <p style="margin-top:12px">From a shell it is the same line with <code>claude plugin install</code> in place of <code>/plugin install</code>.</p>
@@ -631,10 +631,10 @@
         </div>
         <div class="tabpanel" id="panel-bars" role="tabpanel" aria-labelledby="tab-bars" tabindex="0" data-panel="bars">
           <h3>Moving bars, the optional add-on (Claude Code 2.1.358 or newer)</h3>
-          <div class="codeblock"><button type="button" class="copy" data-clip="/plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <div class="codeblock"><button type="button" class="copy" data-clip="/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install usage-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
           <p class="note" style="margin-top:12px;text-align:left">Type it at the Claude Code prompt. Then type <code>/bars demo</code>. If nothing shows, start Claude Code again. It works with or without the status bar. <a href="#moving-bars">What it does</a>.</p>
           <h3 style="margin-top:18px">From a shell</h3>
-          <div class="codeblock"><button type="button" class="copy" data-clip="claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">claude plugin install status-bar-moving-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <div class="codeblock"><button type="button" class="copy" data-clip="claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">claude plugin install usage-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
           <p class="note" style="margin-top:12px;text-align:left">In the desktop app <code>/plugin</code> does not run: click <b>+</b> next to the message box, then <b>Plugins</b>, <b>Add marketplace</b> with <code>briansmith80/claude-code-status-bar</code>, then <b>Add plugin</b>. An install from a terminal or a shell shows in the desktop app too.</p>
         </div>
       </div>
@@ -657,7 +657,7 @@
           <p style="color:var(--muted);font-size:14px;margin:12px 0 0">It swaps files in only once every download succeeds, and leaves your <code>settings.json</code> and <code>statusline.conf</code> alone. Prefer hands-off? Set <code>auto_update=true</code>. Off by default, so the tool never replaces itself unasked.</p>
         </div>
       </div>
-      <p class="note" style="text-align:left;margin-left:0">Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> at the end of the bar for a week, where the bar has room for it. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install. The add-ons update in Claude Code itself. For the moving bars, run <code>claude plugin marketplace update claude-code-status-bar</code>, then <code>claude plugin update status-bar-moving-bars</code>, and start Claude Code again.</p>
+      <p class="note" style="text-align:left;margin-left:0">Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> at the end of the bar for a week, where the bar has room for it. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install. The add-ons update in Claude Code itself. For the moving bars, run <code>claude plugin marketplace update claude-code-status-bar</code>, then <code>claude plugin update usage-bars</code>, and start Claude Code again.</p>
     </div>
   </section>
 

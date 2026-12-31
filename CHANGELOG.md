@@ -8,13 +8,13 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 ### Added
 
-- **Moving bars** (`status-bar-moving-bars`), an optional add-on for Claude Code. Context, 5-hour limit and weekly limit as bars above the message box, which fill smoothly while Claude works and pulse when you go too fast or a compact is close. In the terminal and in the desktop app's Code tab, and as still bars in VS Code. It is a separate install:
+- **Moving bars** (`usage-bars`), an optional add-on for Claude Code. Context, 5-hour limit and weekly limit as bars above the message box, which fill smoothly while Claude works and pulse when you go too fast or a compact is close. In the terminal and in the desktop app's Code tab, and as still bars in VS Code. It is a separate install:
 
   ```
-  /plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar
+  /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
   ```
 
-  From a shell: `claude plugin install status-bar-moving-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**.
+  From a shell: `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**.
 
   Then type `/bars demo`. If nothing shows, start Claude Code again.
 
@@ -74,7 +74,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 - The moving bars hold still in the terminal's classic layout (the usual one inside tmux, or after `/tui classic`). `/tui fullscreen` switches to the layout where they move. Nothing shows in the desktop app's Chat and Cowork tabs or on claude.ai, and phone apps show no bars.
 - They need Claude Code 2.1.358 or newer. That is the version they were tried on by hand, in the terminal, the desktop app's Code tab and VS Code, on Windows.
 - If you added this repository as a marketplace before, Claude Code may still hold an older list without the moving bars. `/plugin marketplace update claude-code-status-bar` fetches the new one.
-- The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update status-bar-moving-bars` (or `status-bar-agent-rows`), and start Claude Code again.
+- The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars` (or `status-bar-agent-rows`), and start Claude Code again.
 - With the moving bars on, the status bar asks Anthropic for the weekly limit of one model even when both usage bars are switched off, as the add-on has a bar of its own for it. `usage_scoped=false` stops that.
 - A `padding` of your own in the `statusLine` setting makes Claude Code's row two cells narrower for each step. The bar can't see that setting: set `max_width` (the window's width, less 4, less twice the padding).
 - `--uninstall` now takes the copy of your settings that the moving bars made (`statusline.conf.before-settings`) along with `statusline.conf`, or keeps both.
@@ -84,7 +84,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 - The suite now has 241 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
 - `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
-- The moving bars have 220 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- The moving bars have 221 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27

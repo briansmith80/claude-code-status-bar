@@ -40,7 +40,7 @@ export const text = (s: Scene, isPlain = false): string => rowOf(s, isPlain).map
 
 export const band = (surface: string, more: Record<string, unknown> = {}): never =>
   ({
-    plugin: 'status-bar-moving-bars',
+    plugin: 'usage-bars',
     component: 'AbovePrompt',
     requestId: 'band',
     surface,
@@ -190,7 +190,7 @@ export async function twoChats($: Engine, on: On) {
     if (key === 'mode') shared.mode = value
     return { value: { isSet: true, version: 1 } } as never
   })
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'mode' }, (_, e, next) => (shared.isRefused ? ({ deny: 'not now' } as never) : next(e)))
+  on('state.set', { plugin: 'usage-bars', key: 'mode' }, (_, e, next) => (shared.isRefused ? ({ deny: 'not now' } as never) : next(e)))
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
@@ -266,7 +266,7 @@ export const promoLine = (hours: number, label = '2x', from = -24): string => {
 
 export const beside = (surface: string, more: Record<string, unknown> = {}): never =>
   ({
-    plugin: 'status-bar-moving-bars',
+    plugin: 'usage-bars',
     component: 'BesidePrompt',
     requestId: 'cell',
     surface,
@@ -294,7 +294,7 @@ export const PARTS = [
   { id: 'free_space', name: 'Free space', tokens: 290_000, color: 'promptBorder', kind: 'free' },
 ]
 export const pane = (surface: string, more: Record<string, unknown> = {}): never =>
-  ({ plugin: 'status-bar-moving-bars', component: 'Pane', requestId: 'usage', surface, viewport: { columns: 180, rows: 46, isFullscreen: true }, props: { title: 'Usage', isFocused: false, bodyColumns: 46, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {}, ...more } }) as never
+  ({ plugin: 'usage-bars', component: 'Pane', requestId: 'usage', surface, viewport: { columns: 180, rows: 46, isFullscreen: true }, props: { title: 'Usage', isFocused: false, bodyColumns: 46, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {}, ...more } }) as never
 /** An engine that seats panes, unless the window is too narrow, and counts how often it is asked for the parts. */
 export function paned(on: On, { isWide = () => true, compact = async () => ({ messages: [{ role: 'user', text: 'summary' }] }), promo = () => '' }: { isWide?: () => boolean; compact?: () => Promise<object>; promo?: () => string } = {}) {
   const was = { open: false, asked: 0, toasts: [] as string[], tokens: 108_000 }
@@ -358,7 +358,7 @@ export async function below($: Engine, on: On, text: string, more: { surface?: '
   const word: { now?: string } = {}
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (drawn.push(e.props.text), next(e)))
   on('session.id', () => ({ value: 'me-1' }) as never)
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'above' }, (_, e, next) => (more.isBroken?.() ? ({ deny: 'not now' } as never) : next(e)))
+  on('state.set', { plugin: 'usage-bars', key: 'above' }, (_, e, next) => (more.isBroken?.() ? ({ deny: 'not now' } as never) : next(e)))
   on('env.set', (_, e) => {
     const { name, value } = e as unknown as { name: string; value?: string }
     if (name === 'STATUSLINE_ABOVE') word.now = value
@@ -366,7 +366,7 @@ export async function below($: Engine, on: On, text: string, more: { surface?: '
   })
   const session = await warned($, on, { five: 42, surface: more.surface ?? 'terminal', ...(more.promo && { promo: more.promo }), ...(more.usage && { usage: more.usage }), ...(more.env && { env: more.env }), ...(more.conf && { conf: more.conf }), ...(more.files && { files: more.files }), ...(more.view && { view: more.view }) })
   const props = { isManaged: false, isWorking: false, maxRows: more.maxRows ?? 5, columns: 110 }
-  const draw = async (said = text): Promise<Mounted> => (await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...props, text: said } } as never)) as never as Mounted
+  const draw = async (said = text): Promise<Mounted> => (await $.ui.mount({ plugin: 'usage-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...props, text: said } } as never)) as never as Mounted
   const line = await draw()
   const left = async (): Promise<string | null | undefined> => {
     await session.clock.advance(1)
@@ -470,7 +470,7 @@ export function atRest(text: string, isPlain = false, isGone?: (part: string) =>
 
 export type Line = Ui & Mounted & { drawn: () => Promise<unknown> }
 export const lineWith = ($: Engine, text: string | null, props: Record<string, unknown> = {}, isFullscreen = true): Promise<Line> =>
-  $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen }, props: { isManaged: false, isWorking: false, maxRows: 5, columns: 110, text, ...props } } as never) as never as Promise<Line>
+  $.ui.mount({ plugin: 'usage-bars', component: 'StatusLine', requestId: 'line', surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen }, props: { isManaged: false, isWorking: false, maxRows: 5, columns: 110, text, ...props } } as never) as never as Promise<Line>
 /** The rows that are drawn there. None where the status bar's own text stands. */
 export const rowsUnder = async (ui: unknown): Promise<string[]> => ((await (ui as Ui).findAll({ type: 'Text' })) as unknown as { text: string; props: { wrap?: string } }[]).filter(({ props }) => props.wrap === 'truncate-end').map(one => one.text)
 export const SAID_UNDER = `${MODEL}  ${CTX}  ${FIVE}  ${WEEK}\n${PLACE}`
@@ -482,7 +482,7 @@ export async function under($: Engine, on: On, text: string | null, more: { conf
   const passed: (string | null)[] = []
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (passed.push(e.props.text), next(e)))
   on('session.id', () => ({ value: 'me-1' }) as never)
-  on('state.set', { plugin: 'status-bar-moving-bars', key: 'frame' }, (_, e, next) => ((steps.n += 1), next(e)))
+  on('state.set', { plugin: 'usage-bars', key: 'frame' }, (_, e, next) => ((steps.n += 1), next(e)))
   on('env.set', (_, e) => {
     const { name, value } = e as unknown as { name: string; value?: string }
     if (name === 'STATUSLINE_ABOVE') word.now = value
@@ -524,7 +524,7 @@ export async function agentList($: Engine, on: On, given: Parameters<typeof engi
   await $.session.start(start)
   await clock.settle()
   const rowOf = async (at: number, more: Record<string, unknown> = {}): Promise<string> => {
-    const ui = await $.ui.mount({ plugin: 'status-bar-moving-bars', component: 'AgentRow', requestId: String(all[at]!.id), surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...all[at], rowIds: all.map(({ id }) => id), columns: 100, isHidden: false, ...more } } as never)
+    const ui = await $.ui.mount({ plugin: 'usage-bars', component: 'AgentRow', requestId: String(all[at]!.id), surface: 'terminal', viewport: { columns: 110, rows: 40, isFullscreen: true }, props: { ...all[at], rowIds: all.map(({ id }) => id), columns: 100, isHidden: false, ...more } } as never)
     const drawn = JSON.stringify(await ui.drawn())
     const words = ((await ui.findAll({ type: 'Text' })) as { text: string }[]).map(one => one.text)
     await ui.unmount()

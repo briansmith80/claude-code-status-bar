@@ -28,8 +28,8 @@ export type Turn = { from: number; until: number | null; steps: number; fails: n
 export type Busy = { now: Doing[]; steps: Step[]; counts: Record<string, number>; turn: Turn | null; waits: string | null; since: number }
 /** An agent at work for this chat. `isListed` says that Claude Code's own list has a row for it. */
 export type Helper = { about: string; at: number; isListed: boolean }
-/** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `bonus` is the promotion's line. */
-export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; bonus: string | null; left: number; columns: number }
+/** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `note` is one plain line more, `bonus` the promotion's. */
+export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; note: string | null; bonus: string | null; left: number; columns: number }
 /** What the panel tells beside the bars: what the context is filled with, by Claude Code's own estimate, and what the chat cost. */
 export type Part = { name: string; tokens: number; color: string }
 export type Filling = { parts: Part[]; usd: number | null }
@@ -42,6 +42,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'status-bar-moving-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
+    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
   }
 }

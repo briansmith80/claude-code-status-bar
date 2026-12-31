@@ -8,13 +8,17 @@ import { readingOf, size } from './reading'
 import type { Says } from './theme'
 
 export type Line = { text: string; isAlarm: boolean }
-export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[]; bonus: string | null }
+/** `note` and `bonus` are left out where there is no row for them. */
+export type Words = { title: string; percent: string; isHigh: boolean; lines: Line[]; note: string | null; bonus: string | null }
 
 const TITLES = { context: 'Context', five_hour: '5-hour limit', seven_day: 'Weekly limit' }
 export const titleOf = (gauge: Gauge): string => (gauge.kind === 'model_week' ? `Weekly ${gauge.model} limit` : TITLES[gauge.kind])
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** So many columns hold every line there is. */
 export const WORDS_WIDE = 36
+
+/** One model's limit is no extra room: what it uses comes out of the week of all models too. */
+const IN_THE_WEEK = 'Also counts in your weekly limit'
 
 const line = (text: string): Line => ({ text, isAlarm: false })
 const alarm = (text: string): Line => ({ text: `▲ ${text}`, isAlarm: true })
@@ -55,5 +59,5 @@ function linesOf(gauge: Gauge, now: number, isHigh: boolean): Line[] {
 /** A promotion counts for both limits, and says nothing of the context. Nobody says if it does for one model's. */
 export function wordsOf(gauge: Gauge, now: number, promo: Promo | null, says?: Says): Words {
   const { percent, isHigh } = readingOf(gauge, now, says)
-  return { title: titleOf(gauge), percent, isHigh, lines: linesOf(gauge, now, isHigh), bonus: gauge.kind === 'context' || gauge.kind === 'model_week' ? null : bonusOf(promo, now) }
+  return { title: titleOf(gauge), percent, isHigh, lines: linesOf(gauge, now, isHigh), note: gauge.kind === 'model_week' ? IN_THE_WEEK : null, bonus: gauge.kind === 'context' || gauge.kind === 'model_week' ? null : bonusOf(promo, now) }
 }
