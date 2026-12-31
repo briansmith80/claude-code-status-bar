@@ -4,7 +4,7 @@
 
 import type { ElementTable, RenderElement } from 'claude-code'
 
-import type { Compacting, Filling, Gauge, Promo } from '../types'
+import type { Compacting, Filling, Gauge, Promo, Side } from '../types'
 import { wordsOf } from './card'
 import { barOf } from './cells'
 import { bonusOf } from './promo'
@@ -22,11 +22,11 @@ const MOST = 60
 const STROKE = 10
 const NAME = 24
 
-/** The two sides of the panel. */
-export function tabsOf({ Box, Button }: Pick<ElementTable, 'Box' | 'Button'>, now: 'usage' | 'settings', go: (to: 'usage' | 'settings') => void): RenderElement {
+/** The sides of the panel. */
+export function tabsOf({ Box, Button }: Pick<ElementTable, 'Box' | 'Button'>, now: Side, go: (to: Side) => void): RenderElement {
   return (
     <Box gap={3}>
-      {([['usage', 'Usage'], ['settings', 'Settings']] as const).map(([side, name]) => (
+      {([['usage', 'Usage'], ['agents', 'Agents'], ['settings', 'Settings']] as const).map(([side, name]) => (
         <Button key={`tab-${side}`} plain {...(side !== now && { dimColor: true })} onPress={() => go(side)}>
           {name}
         </Button>

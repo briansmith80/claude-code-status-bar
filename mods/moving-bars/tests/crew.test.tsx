@@ -1,0 +1,116 @@
+// The agents: their place in the row, the card over it, and the panel's tab.
+
+import { expect, test } from 'claude-code/testing'
+
+import { begun, IDLE, rowAt, started } from '../hooks/busy'
+import { cellsIn } from '../hooks/cells'
+import { crewCard } from '../hooks/crew'
+import { DEFAULT_LOOK } from '../hooks/theme'
+import type { Helper } from '../types'
+import { answered, band, beside, cardIn, listed, pane, paned, S, start, T, wordsIn } from './lab'
+import type { Panel, Point, Ui } from './lab'
+
+const helper = (about: string, more: Partial<Helper> = {}): Helper => ({ id: about, about, at: T, isListed: true, status: 'running', doing: 'Reads the parser', type: 'Explore', model: 'Haiku', tokens: 75_300, window: 200_000, usd: 0.034, ...more })
+const textsOf = (list: Helper[]) => crewCard(list, 0, 110, T + 9 * S)
+
+test('the card of one agent says all about it, and leaves out what nobody knows', () => {
+  const card = textsOf([helper('Look for bugs')])!
+  expect([card.title, card.percent, ...card.lines.map(({ text }) => text)]).toEqual(['Look for bugs', '9s', 'Reads the parser', 'Explore · Haiku', '75k of 200k tokens · $0.03', 'Click for more'])
+  const bare = textsOf([{ about: 'x', at: T, isListed: false }])!
+  expect([bare.title, ...bare.lines.map(({ text }) => text)]).toEqual(['x', 'Click for more'])
+  // Its first words are what it was started for, and are not told twice.
+  expect(textsOf([helper('x', { doing: 'x', usd: null, window: 0 })])!.lines.map(({ text }) => text)).toEqual(['Explore · Haiku', '75k tokens', 'Click for more'])
+})
+
+test('the card of several has a line each, counts the rest, and leaves out the ones that are over', () => {
+  const lines = (n: number) => textsOf(Array.from({ length: n }, (_, i) => helper(`Agent ${i + 1} ${'long '.repeat(12)}`)))!
+  expect([2, 4, 5, 9].map(n => [lines(n).title, lines(n).lines.length, lines(n).lines.at(-2)!.text.startsWith('and ')])).toEqual([['2 agents', 3, false], ['4 agents', 5, false], ['5 agents', 5, true], ['9 agents', 5, true]])
+  expect(lines(9).lines.at(-2)!.text).toBe('and 6 more')
+  expect(lines(9).lines.every(({ text }) => cellsIn(text) <= 36)).toBe(true)
+  expect([textsOf([helper('a'), helper('b', { status: 'completed' })])!.title, textsOf([helper('b', { status: 'failed' })])]).toEqual(['a', null])
+})
+
+test('the place to point at is where the agents stand, at every width', () => {
+  const read = started(begun(IDLE, T), { id: 'r', tool: 'WebFetch', input: { url: 'https://x.y' } }, T)
+  const asked = started(begun(IDLE, T), { id: 'a', tool: 'Agent', input: { description: 'Look' } }, T)
+  const at = (busy: typeof read, columns: number, helpers: Helper[], hasEmoji = false): string | null => {
+    const { runs, agents } = rowAt({ busy, helpers, todo: '', warmth: null, columns, look: DEFAULT_LOOK, hasCounts: true, hasEmoji, isPlain: false, isStill: true }, T + 9 * S)
+    const cells = [...runs.map(({ text }) => text).join('')].flatMap(one => [one, ...Array<string>(cellsIn(one) - 1).fill('')])
+    return agents === null ? null : cells.slice(agents.from, agents.to).join('')
+  }
+  const two = [helper('a'), helper('b')]
+  expect([at(read, 120, two), at(read, 120, two, true), at(read, 120, two.map(one => ({ ...one, isListed: false }))), at(read, 120, [])]).toEqual(['⚒ 2 agents', '🤖 2 agents', '⚒ 2 agents 9s', null])
+  // While Claude only waits for it, those words are the place.
+  expect(at(asked, 120, [helper('Look')])!.includes('Waiting for the agent 9s')).toBe(true)
+  for (let columns = 120; columns > 10; columns -= 1) expect([null, '⚒ 2 agents'].includes(at(read, columns, two))).toBe(true)
+})
+
+test('a click on the agents opens their tab, where one can open the chat of each', async ($, on) => {
+  const { was, clock } = paned(on)
+  const all = [listed('a1', { startTime: Date.now() - 25 * S, label: 'Reads the parser' }), listed('a2', { description: 'Old one', label: 'Old one', status: 'completed' }), listed('a3', { parentId: 'a1', description: 'One of its own' })]
+  const views: unknown[] = []
+  let deny: string | undefined
+  on('agent.list', () => ({ value: all }) as never)
+  on('agent.spawn', () => ({ model: 'x' }) as never)
+  on('ui.view', (_, e) => (views.push((e as { agentId?: string }).agentId ?? 'main'), { value: deny === undefined ? {} : { deny } }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  await $.turn.start({ turnId: 't' } as never)
+  await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'x' } as never)
+  await clock.settle()
+  const ui = (await $.ui.mount(band('terminal'))) as never as Ui & Point & { unmount: () => Promise<void> }
+  const whole = ((await ui.findAll({ type: 'Text', in: 'activity' } as never)) as { text: string }[]).map(one => one.text).join('')
+  expect(whole.includes('⚒ 1 agent')).toBe(true)
+  const x = whole.indexOf('⚒') + 2
+  const act = async (type: string, at = x, button = 'left'): Promise<void> => {
+    await ui.pointer({ type, x: at, y: 0, button, in: 'activity' })
+    await clock.settle()
+  }
+  await act('move')
+  const card = (await cardIn($, beside('terminal')))!.text
+  expect(['Count files slowly', 'Reads the parser', 'Click for more'].every(one => card.includes(one))).toBe(true)
+  await act('down', x, 'right')
+  expect(was.open).toBe(false)
+  await act('down')
+  expect([was.open, await cardIn($, beside('terminal'))]).toEqual([true, null])
+
+  const panel = (await $.ui.mount(pane('terminal'))) as never as Panel
+  const words = await wordsIn(panel)
+  expect(['Count files slowly', 'Reads the parser', 'general-purpose · Haiku', '75k of 200k tokens · $0.03', 'Old one', 'Done'].every(one => words.includes(one))).toBe(true)
+  expect(words.includes('One of its own')).toBe(false)
+  await panel.press({ key: 'open-a1' })
+  await clock.settle()
+  expect([views, was.toasts.length]).toEqual([['a1'], 0])
+  deny = 'gone'
+  await panel.press({ key: 'open-a2' })
+  await clock.settle()
+  expect([views, was.toasts.length]).toEqual([['a1', 'a2'], 1])
+  await panel.unmount()
+  // With one in view it says who hears what is typed, and how to get back.
+  deny = undefined
+  const viewing = (await $.ui.mount(pane('terminal', { view: { agentId: 'a1' } }))) as never as Panel
+  expect((await wordsIn(viewing)).includes('What you type now goes to that agent')).toBe(true)
+  await viewing.press({ key: 'agent-back' })
+  await clock.settle()
+  expect(views.at(-1)).toBe('main')
+  await viewing.unmount()
+  await answered($)
+  await ui.unmount()
+})
+
+test('/bars agents opens the tab, also with nobody at work', async ($, on) => {
+  const { was, clock } = paned(on)
+  on('agent.list', () => ({ value: [] }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  const says = async (args: string): Promise<string | undefined> => ((await $.command.run({ command: 'bars', args } as never)) as { text?: string }).text
+  await says('panel')
+  // From another tab it goes there, and only the second time it closes.
+  expect([await says('agents'), was.open]).toEqual(['Panel opened. /bars agents closes it.', true])
+  const panel = (await $.ui.mount(pane('terminal'))) as never as Panel
+  expect((await wordsIn(panel)).includes('No agents at work.')).toBe(true)
+  await panel.unmount()
+  expect([await says('agents'), was.open]).toEqual(['Panel closed.', false])
+})

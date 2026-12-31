@@ -54,7 +54,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
+  expect(await words()).toBe("Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
@@ -126,7 +126,7 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|● Cost", undefined])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|● Cost", undefined])
   await press('show_activity')
   expect([now()!.includes('show_activity=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()
@@ -142,7 +142,7 @@ test('a look is picked with one press, on this surface where it changes somethin
   await ui.unmount()
   for (const surface of ['desktop', 'vscode']) {
     const other = (await $.ui.mount(pane(surface))) as never as Panel
-    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', ...(surface === 'desktop' ? ['● Shine on change'] : []), '● Agent rows', '● Cost', 'Undo']])
+    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Agents', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', ...(surface === 'desktop' ? ['● Shine on change'] : []), '● Agent rows', '● Cost', 'Undo']])
     await other.unmount()
   }
 })
@@ -361,7 +361,7 @@ for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Ba
 test('there is a switch for the limits that the account has, and for no others', async ($, on) => {
   on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, press, words, now } = await tabbed($, on, 'show_usage_7d=false\n', { hasLimits: () => false })
-  const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Settings\||\|● Shine on change\|.*/g, '')
+  const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Agents\|Settings\||\|● Shine on change\|.*/g, '')
   const inAnHour = new Date(Date.now() + HOUR).toISOString()
   // Before Claude's first answer nobody knows.
   expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
@@ -773,14 +773,16 @@ test('a full context of an agent is told in the colour of a full bar, and a plai
   expect(agentRow(worker({ status: 'failed' }), 20, 100, DRESS, T)[0]).toEqual({ text: '✗ ', color: DEFAULT_LOOK.theme.high })
 })
 
-test('an agent with a row in the list under the message box is not told above it as well', () => {
+test('an agent with a row in the list under the message box is only counted above it', () => {
   const helper = (about: string, at: number, isListed: boolean): Helper => ({ about, at: T + at * S, isListed })
   const call = started(begun(IDLE, T), { id: 'a', tool: 'Agent', input: { description: 'Look for bugs' } }, T)
   expect([true, false].map(isListed => row(call, 9, 120, { helpers: [helper('Look for bugs', 0, isListed)], isStill: true }))).toEqual(['⠋ Waiting for the agent 9s', '⚒ Look for bugs 9s'])
   const read = started(begun(IDLE, T), { id: 'r', tool: 'WebFetch', input: { url: 'https://x.y' } }, T + S)
-  expect(row(read, 9, 120, { helpers: [helper('x', 0, true), helper('y', 0, false)] }).slice(2)).toBe('WebFetch x.y 8s|│|⚒ y 9s|▄|1 step')
-  // The turn is over: nothing of them here, though they run on.
-  expect(row(stopped(read, T + 2 * S), 90, 120, { helpers: [helper('x', 0, true)] })).toBe('✓ Done in 2s')
+  expect(row(read, 9, 120, { helpers: [helper('x', 0, true), helper('y', 0, false)] }).slice(2)).toBe('WebFetch x.y 8s|│|⚒ 2 agents|▄|1 step')
+  // The turn is over, and they run on.
+  expect(row(stopped(read, T + 2 * S), 90, 120, { helpers: [helper('x', 0, true)] })).toBe('✓ Done in 2s|│|⚒ 1 agent')
+  // Until they are over too.
+  expect(row(stopped(read, T + 2 * S), 90, 120, { helpers: [{ ...helper('x', 0, true), status: 'completed' }] })).toBe('✓ Done in 2s')
 })
 
 test('the rows of the agent list are drawn in the look of the bars, lined up, over another mod\'s words for them', async ($, on) => {

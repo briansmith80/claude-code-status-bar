@@ -1,8 +1,9 @@
 import type { ClientModule } from 'claude-code'
 
-import type { Busy, Helper, Warmth } from '../types'
+import type { Busy, Card, Helper, Warmth } from '../types'
 import { markCard, rowAt, WHEEL_MS } from './busy'
 import type { Run } from './cells'
+import { crewCard } from './crew'
 import { CARD_MS } from './motion'
 import type { Look } from './theme'
 
@@ -24,12 +25,20 @@ const Activity: ClientModule<Props, { at: number }> = (props, surface) => {
     lives.set(surface, mine)
     let last = ''
     let said = 'null'
-    const report = (): void => {
+    const agentsAt = (x: number, now: number): Card | null => {
+      const scene = sceneOf(mine)
+      const { agents } = rowAt(scene, now)
+      return agents !== null && x >= agents.from && x < agents.to ? crewCard(scene.helpers, agents.from, scene.columns, now) : null
+    }
+    /** A click on the agents opens the panel with all about them. */
+    const report = (isDown = false): void => {
       const now = Date.now()
       const { pointer } = mine
-      const card = pointer === null || now - pointer.at >= CARD_MS ? null : markCard(sceneOf(mine), pointer.x, now)
+      const ofAgents = pointer === null ? null : agentsAt(pointer.x, now)
+      const card = pointer === null || now - pointer.at >= CARD_MS ? null : (ofAgents ?? markCard(sceneOf(mine), pointer.x, now))
+      const isClick = isDown && ofAgents !== null
       const key = JSON.stringify(card)
-      if (key !== said) surface.post({ card })
+      if (key !== said || isClick) surface.post({ card, isClick })
       said = key
     }
     let stop: (() => void) | undefined
@@ -48,9 +57,9 @@ const Activity: ClientModule<Props, { at: number }> = (props, surface) => {
       look()
       report()
     })
-    surface.onPointer(({ type, x, y }) => {
+    surface.onPointer(({ type, x, y, button }) => {
       mine.pointer = type === 'leave' || y !== 0 ? null : { x, at: Date.now() }
-      report()
+      report(type === 'down' && button === 'left')
     })
   } else life.props = props
 

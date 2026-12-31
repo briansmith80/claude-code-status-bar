@@ -386,7 +386,7 @@ test('/bars alone says how the bars are, in the words that switch them', async (
   await $.session.start(start)
   await clock.settle()
   const says = async (args: string): Promise<string | undefined> => ((await $.command.run({ command: 'bars', args } as never)) as { text?: string }).text
-  const how = ' Type /bars on, still, off, under, above, split, panel, settings or demo.'
+  const how = ' Type /bars on, still, off, under, above, split, panel, agents, settings or demo.'
   expect(await says('')).toBe(`Moving bars: on.${how}`)
   await says('still')
   expect(await says('')).toBe(`Moving bars: still.${how}`)

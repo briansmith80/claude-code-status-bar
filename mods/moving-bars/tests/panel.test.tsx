@@ -326,7 +326,7 @@ test('the button asks first, and only yes compacts', async ($, on) => {
   await ui.press({ key: 'compact' })
   await ui.press({ key: 'compact-yes' })
   await clock.settle()
-  expect([times, /Compacting\./.test(await wordsIn(ui)), (await ui.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([1, true, ['Usage', 'Settings']])
+  expect([times, /Compacting\./.test(await wordsIn(ui)), (await ui.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([1, true, ['Usage', 'Agents', 'Settings']])
   end({ messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }], tokensBefore: 99_000, tokensAfter: 28_000 })
   await clock.settle()
   const words = await wordsIn(ui)

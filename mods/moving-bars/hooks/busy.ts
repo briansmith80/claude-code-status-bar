@@ -265,11 +265,13 @@ const TOLD_MS = 10_000
 const PART = 0.05
 
 type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; hasEmoji?: boolean; isPlain: boolean; isStill: boolean }
-/** Where room is short the part with the highest rank goes first. `glue` ties it to the part before it. */
-type Part = { rank: number; runs: Run[]; glue?: string }
-/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. `isTurning` while the wheel may show. */
-type Row = { runs: Run[]; left: number; marks: (Step | Doing)[]; isTurning: boolean }
+/** Where room is short the part with the highest rank goes first. `glue` ties it to the part before it, and `isAgents` is the one to point at for them. */
+type Part = { rank: number; runs: Run[]; glue?: string; isAgents?: boolean }
+/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. `isTurning` while the wheel may show, and `agents` is where those stand. */
+type Row = { runs: Run[]; left: number; marks: (Step | Doing)[]; isTurning: boolean; agents: { from: number; to: number } | null }
 
+/** One that nobody says is over still works. */
+export const isAtWork = ({ status }: { status?: string }): boolean => status !== 'completed' && status !== 'failed' && status !== 'killed'
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
 const startOf = (one: Doing): number | null => (one.isRun ? one.ranAt : one.at)
 
@@ -285,7 +287,9 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   const isOver = turn !== null && turn.until !== null
   // Agents have a row of their own, here or in Claude Code's list.
   const running = busy.now.filter(one => !isHelper(one))
-  const loud = helpers.filter(({ isListed }) => !isListed)
+  const crew = helpers.filter(isAtWork)
+  // With a row in Claude Code's own list all of them are only counted here, as a place to point at.
+  const loud = crew.some(({ isListed }) => isListed) ? [] : crew
 
   // Failed when it was last tried. One that went well since is not among them.
   const failed = Object.values(busy.known).filter(({ fails }) => fails > 0)
@@ -354,7 +358,9 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [...sign('alarm', paint('▲ ', theme.high)), paint(`${cut(again.says, letters)} failed ${again.fails}${columns < ROOMY ? 'x' : ' times in a row'}`, theme.high)] }]
     const changed: Part[] = files.length === 0 || hasResults ? [] : [{ rank: 20, runs: isOver && files.length > SOME ? [{ text: count(files.length, 'file') }, dim(' changed')] : [dim('Changed '), { text: files.slice(-SOME).reverse().map(file => cut(clean(lastOf(file)), Math.min(letters, NAME_WIDE))).join(', ') }, ...(files.length > SOME ? [dim(` +${files.length - SOME}`)] : [])] }]
     const fails: Part[] = others.length === 0 || hasResults ? [] : [{ rank: 15, runs: [paint(others.length === 1 ? `${cut(others[0]!.says, letters)} failed` : `${others.length} steps failed`, theme.high)] }]
-    const agents: Part[] = loud.length === 0 ? [] : [{ rank: 10, runs: [...sign('agents', paint('⚒ ', theme.med)), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
+    const asked = busy.now.filter(isHelper)
+    const isAsked = !isOver && waits === null && loud.length === 0 && asked.length > 0 && !running.some(({ tookMs }) => tookMs === null)
+    const agents: Part[] = loud.length === 0 ? (crew.length === 0 || isAsked ? [] : [{ rank: 10, isAgents: true, runs: [...sign('agents', paint('⚒ ', theme.med)), dim(count(crew.length, 'agent'))] }]) : [{ rank: 10, isAgents: true, runs: [...sign('agents', paint('⚒ ', theme.med)), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
     const tasks: Part[] = todo === '' ? [] : [{ rank: 30, runs: styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run)) }]
     // An agent may ask too, when Claude's own turn is over.
     const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [...sign('waiting for you', paint('? ', theme.med, true)), paint('Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
@@ -385,31 +391,38 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
       }
     })
     // Between two steps the last one stands there still, so that the row does not come and go.
-    const asked = busy.now.filter(isHelper)
-    const rest: Part[] = turn === null || calls.length > 0 || waits !== null || loud.length > 0 ? [] : [{ rank: 2, runs: asked.length > 0 ? [wheel, ...sign('agents'), dim(`Waiting for the agent${asked.length === 1 ? '' : 's'} ${lasted(now - Math.min(...asked.map(({ at }) => at)))}`)] : last !== undefined && isFresh(last) ? [wheel, ...sign('thinking'), dim('Thinking, last: '), ...nameAnd(last.name, last.about, letters), ...(last.ms < QUICK_MS ? [] : [dim(` ${lasted(last.ms)}`)])] : [wheel, ...sign('thinking'), dim('Thinking')] }]
+    const rest: Part[] = turn === null || calls.length > 0 || waits !== null || loud.length > 0 ? [] : [{ rank: 2, isAgents: asked.length > 0, runs: asked.length > 0 ? [wheel, ...sign('agents'), dim(`Waiting for the agent${asked.length === 1 ? '' : 's'} ${lasted(now - Math.min(...asked.map(({ at }) => at)))}`)] : last !== undefined && isFresh(last) ? [wheel, ...sign('thinking'), dim('Thinking, last: '), ...nameAnd(last.name, last.about, letters), ...(last.ms < QUICK_MS ? [] : [dim(` ${lasted(last.ms)}`)])] : [wheel, ...sign('thinking'), dim('Thinking')] }]
     return [...wait, ...(wait.length > 0 ? warm() : []), ...alarm, ...(waits === null ? calls : []), ...rest, ...agents, ...changed, ...fails, ...tasks]
   }
 
   const ranks = partsOf(LONGEST).map(({ rank }) => rank).sort((a, b) => a - b)
   // Everything with its words cut short, then without what is needed least, one part after the other.
-  const leftOf = (n: number, letters: number): Run[] =>
-    partsOf(letters)
-      .filter(({ rank }) => rank <= ranks[n - 1]!)
-      .flatMap(({ runs, glue }, i) => (i === 0 ? runs : [dim(glue ?? BETWEEN), ...runs]))
-  const fitting = (): Run[] => {
+  const leftOf = (n: number, letters: number): { runs: Run[]; agents: Row['agents'] } => {
+    const runs: Run[] = []
+    let agents: Row['agents'] = null
+    for (const part of partsOf(letters)) {
+      if (part.rank > ranks[n - 1]!) continue
+      if (runs.length > 0) runs.push(dim(part.glue ?? BETWEEN))
+      const from = part.isAgents ? wideOf(runs) : 0
+      runs.push(...part.runs)
+      if (part.isAgents) agents = { from, to: wideOf(runs) }
+    }
+    return { runs, agents }
+  }
+  const fitting = (): ReturnType<typeof leftOf> => {
     for (let n = ranks.length; n > 0; n -= 1) {
       const least = n === 1 ? 1 : LEAST
-      if (wideOf(leftOf(n, least)) > room) continue
+      if (wideOf(leftOf(n, least).runs) > room) continue
       for (let letters = LONGEST; ; letters -= letters > 40 ? 8 : 1) {
-        const runs = leftOf(n, letters)
-        if (letters <= least || wideOf(runs) <= room) return runs
+        const made = leftOf(n, letters)
+        if (letters <= least || wideOf(made.runs) <= room) return made
       }
     }
-    return []
+    return { runs: [], agents: null }
   }
-  const left = fitting()
+  const { runs: left, agents } = fitting()
   const from = columns - wideOf(right)
-  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked), isTurning: !isStill && turn !== null && !isOver && waits === null }
+  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked), isTurning: !isStill && turn !== null && !isOver && waits === null, agents }
 }
 export const busyRow = (scene: Scene, now: number): Run[] => rowAt(scene, now).runs
 

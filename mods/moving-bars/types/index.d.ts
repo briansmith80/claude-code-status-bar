@@ -30,8 +30,13 @@ export type Turn = { from: number; until: number | null; steps: number; runs: nu
 export type Busy = { now: Doing[]; steps: Step[]; known: Record<string, Known>; turn: Turn | null; waits: string | null; since: number }
 /** Until when Claude's servers keep this chat ready, for how long they do after each request, and how many tokens they read again once that is over. */
 export type Warmth = { until: number; keeps: number; tokens: number }
-/** An agent at work for this chat. `isListed` says that Claude Code's own list has a row for it. */
-export type Helper = { about: string; at: number; isListed: boolean }
+/**
+ * An agent of this chat. `isListed` says that Claude Code's own list has a row for it, and `doing` is its latest word on what it does.
+ * `tokens` are those in its context, of the `window` it has. Only one that is over has a `status` that says so.
+ */
+export type Helper = { about: string; at: number; isListed: boolean; id?: string; status?: string; doing?: string; type?: string; model?: string; tokens?: number; window?: number; usd?: number | null }
+/** The sides of the panel. */
+export type Side = 'usage' | 'agents' | 'settings'
 /** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `note` is one plain line more, `bonus` the promotion's. */
 export type Card = { title: string; percent: string; isHigh: boolean; lines: { text: string; isAlarm: boolean }[]; note: string | null; bonus: string | null; left: number; columns: number }
 /** What the panel tells beside the bars: what the context is filled with, by Claude Code's own estimate, and what the chat cost. */
@@ -46,6 +51,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; demoFrom: number; mode: Mode | null; minute: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: 'usage' | 'settings'; saved: Shaped<Saved> }
+    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; demoFrom: number; mode: Mode | null; minute: number; looked: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: Side; saved: Shaped<Saved> }
   }
 }

@@ -42,7 +42,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
   - **Above**: everything above the message box.
   - **Under**: the status bar stays where it always was, and its bars move there. No card and no click in that place, as Claude Code gives an add-on plain text there. `/bars split` or `/bars above` brings the bars back above the message box.
 
-  With the moving bars on, they also write the rows of Claude Code's agent list, under the message box, in their own look: the name, the model, how long it has run, how much is in its context and what it cost (`Count files slowly  Haiku  25s  75k ctx  $0.03`). These rows have no tok/s and no sparkline. An agent that has a row there is not named a second time above the message box. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent rows** off in the settings tab gives them back to Claude Code. Both add-ons can be installed together.
+  With the moving bars on, they also write the rows of Claude Code's agent list, under the message box, in their own look: the name, the model, how long it has run, how much is in its context and what it cost (`Count files slowly  Haiku  25s  75k ctx  $0.03`). These rows have no tok/s and no sparkline. The row above the message box counts them (`⚒ 2 agents`). Point there for a card with what each one is doing, or click for the panel's `Agents` tab (`/bars agents`), which also opens an agent's own chat. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent rows** off in the settings tab gives them back to Claude Code. Both add-ons can be installed together.
 
   `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
 
@@ -88,7 +88,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 - The suite now has 241 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
 - `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
-- The moving bars have 237 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- The moving bars have 242 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27

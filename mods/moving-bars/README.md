@@ -99,7 +99,9 @@ When Claude starts agents, Claude Code lists them under the message box, one row
 - An agent that is done gets a `✓`, one that failed or was stopped a `✗`. Its row no longer tells a time.
 - The cost follows the status bar's own switch for the cost.
 - In a narrow row the cost goes first, then the model, the context and the time. The name is cut last.
-- An agent that has a row there is not told a second time in the line above the message box.
+- The line above the message box only counts agents that have a row there (`⚒ 2 agents`). Where Claude Code shows no list, it also names them.
+- **Point at the agents in that line** for a small card: what each one is doing, its model, how full its context is and what it cost.
+- **Click them**, or type `/bars agents`, for the panel's `Agents` tab. It has the same for each agent, the ones that are done too, and a button to open an agent's own chat. What you type while you are there goes to that agent. The tab has a button to go back.
 - The list, its bullets and its keys stay Claude Code's own. So does the row when you switch **Agent rows** off in the settings tab, or set `subagent_rows=false`.
 - You can have the `status-bar-agent-rows` add-on too: both can be installed together. While the moving bars are on, they write the rows, so that add-on's rows with tok/s can't show at the same time. `/bars off` gives the rows back to that add-on. **Agent rows** off, or `subagent_rows=false`, gives them back to Claude Code, as that switch counts for both add-ons.
 
@@ -114,6 +116,7 @@ When Claude starts agents, Claude Code lists them under the message box, one row
 | `/bars above` | New mod: everything above the message box, the bars, the status bar's words and what Claude is doing. Needs the status bar |
 | `/bars split` | What you start with: the bars above the message box, the folder and the numbers under it. Needs the status bar |
 | `/bars panel` | Opens the panel, or closes it. In a window under 144 columns a click can't open it, but this can |
+| `/bars agents` | Opens the panel on its `Agents` tab |
 | `/bars settings` | Opens the panel on its `Settings` tab |
 | `/bars demo` | Plays 24 seconds of made-up numbers with the message near the end, in the terminal and the desktop app's Code tab |
 

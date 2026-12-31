@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Warmth } from '../types'
-import { agentRow, isOver, levelOf, namesWide } from './agents'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Warmth } from '../types'
+import { agentRow, familyOf, isOver, levelOf, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { begun, clean, ended, halted, IDLE, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
+import { begun, clean, ended, halted, hushed, IDLE, isAtWork, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
+import { crewOf } from './crew'
 import { FRAME_ROWS, rowsOf } from './float'
 import type { Floating } from './float'
 import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
@@ -67,7 +68,9 @@ const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { sh
 const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-5' })
 /** Null where Claude Code doesn't say. */
 const warmth = atom({ plugin: 'usage-bars', key: 'warmth' } as const, null, { shape: 'warmth-1' })
-const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
+const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-3' })
+/** When the agents were last looked at. Their times in the panel go on with it. */
+const looked = atom({ plugin: 'usage-bars', key: 'looked' } as const, 0)
 /** Goes up while the bars under the message box move: each step is one drawing of them. */
 const frame = atom({ plugin: 'usage-bars', key: 'frame' } as const, 0)
 
@@ -492,12 +495,27 @@ function hearRow($: EngineInterface, content: readonly { type: string; [field: s
 /** An agent mostly works on in the background, after its call was answered. While there is one it is looked again this often, should its end not be heard. */
 const HELPERS_MS = 5000
 let looking: Timer | undefined
+/** Puts an agent's own chat on the screen, or the main one again. */
+async function showChat($: EngineInterface, view: { agentId?: string }): Promise<void> {
+  const { deny } = (await $.ui.view(view).catch(() => ({ deny: 'failed' }))) as { deny?: string }
+  if (deny !== undefined) $.ui.toast(view.agentId === undefined ? 'Claude Code could not go back to the main chat.' : "Claude Code could not open this agent's chat. It may be gone by now.", { place: 'bar', key: 'agent-chat' })
+}
+/** So many of them are kept. */
+const HELPERS = 20
 async function lookAtHelpers($: EngineInterface): Promise<void> {
   const all = await $.agent.list().catch(() => [])
-  const at = all.filter(({ status, parentId, kind }) => kind === 'local_agent' && parentId === undefined && (status === 'pending' || status === 'running' || status === 'waiting')).map(({ description, type, startTime, hasRow }): Helper => ({ about: clean(description || type), at: startTime, isListed: hasRow }))
+  const at = all
+    .filter(({ parentId, kind }) => kind === 'local_agent' && parentId === undefined)
+    .map(({ id, description, label, type, status, startTime, hasRow, model, tokenCount, contextWindowSize, cost }): Helper => ({ id, about: clean(description || type), at: startTime, isListed: hasRow, status, doing: clean(hushed(label ?? '')), type: clean(type), model: familyOf(model), tokens: tokenCount, window: contextWindowSize ?? 0, usd: cost?.usd ?? null }))
+    .sort((a, b) => Number(isAtWork(b)) - Number(isAtWork(a)))
+    .slice(0, HELPERS)
   if (JSON.stringify(at) !== JSON.stringify(await read($, helpers))) await update($, helpers, () => at)
+  if (at.some(isAtWork)) {
+    const now = await $.clock.now()
+    await update($, looked, () => now)
+  }
   looking?.cancel()
-  looking = at.length === 0 ? undefined : $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined))
+  looking = !at.some(isAtWork) ? undefined : $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined))
 }
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
@@ -576,11 +594,12 @@ const PANEL = 'usage'
 const isPanelOpen = async ($: EngineInterface): Promise<boolean> => (await $.ui.panes().catch(() => [])).some(({ id, isPlaced }) => id === PANEL && isPlaced)
 
 /** Opens it, or closes it when it is open. Says what became of it. */
-async function togglePanel($: EngineInterface, side: 'usage' | 'settings' = 'usage'): Promise<'open' | 'closed' | 'narrow'> {
+async function togglePanel($: EngineInterface, side: Side = 'usage'): Promise<'open' | 'closed' | 'narrow'> {
   const was = await read($, tab)
   await update($, tab, () => side)
+  if (side === 'agents') void lookAtHelpers($).catch(() => undefined)
   if (await isPanelOpen($)) {
-    if (side === 'settings' && was !== side) return 'open'
+    if (side !== 'usage' && was !== side) return 'open'
     await $.ui.close({ id: PANEL })
     return 'closed'
   }
@@ -646,7 +665,7 @@ const rowOf = ({ Text, Link }: Pick<ElementTable, 'Text' | 'Link'>, runs: readon
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, split, panel, settings or demo', immediate: true }).catch(() => undefined)
+    await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, split, panel, agents, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
     // After a reload nobody would take the old one away.
@@ -807,8 +826,8 @@ export const register: Register = on => {
       void warn($).catch(() => undefined)
       return { text: picked === 'off' ? text : text + hint, isTextDisplayOnly: true }
     }
-    if (word === 'panel' || word === 'settings') {
-      const became = await togglePanel($, word === 'settings' ? word : 'usage')
+    if (word === 'panel' || word === 'agents' || word === 'settings') {
+      const became = await togglePanel($, word === 'panel' ? 'usage' : word)
       return { text: became === 'open' ? `Panel opened. /bars ${word} closes it.` : became === 'closed' ? 'Panel closed.' : 'There is no room for the panel here.', isTextDisplayOnly: true }
     }
     if (word === 'under' || word === 'above' || word === 'split') {
@@ -822,7 +841,7 @@ export const register: Register = on => {
     if (word !== 'demo') {
       const now = await modeNow($)
       // The word a person types for it is `on`.
-      return { text: `Moving bars: ${now === 'moving' ? 'on' : now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, split, panel, settings or demo.'}`, isTextDisplayOnly: true }
+      return { text: `Moving bars: ${now === 'moving' ? 'on' : now}.${(now !== 'off' && hint) || ' Type /bars on, still, off, under, above, split, panel, agents, settings or demo.'}`, isTextDisplayOnly: true }
     }
     if (isInPanel) return { text: 'The bars only move in the terminal and the desktop app, so there is no demo here.', isTextDisplayOnly: true }
     const now = await $.clock.now()
@@ -966,7 +985,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents, todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents.filter(isAtWork).map(one => (isSet(conf, 'show_cost') ? one : { ...one, usd: null })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
@@ -1053,8 +1072,10 @@ export const register: Register = on => {
       if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars panel instead.', { place: 'bar', key: 'panel' })
     }
     if (e.element === 'activity') {
-      const { card } = e.data as { card: Card | null }
-      const isOpen = await isPanelOpen($)
+      const { card, isClick } = e.data as { card: Card | null; isClick: boolean }
+      const became = isClick ? await togglePanel($, 'agents') : null
+      if (became === 'narrow') $.ui.toast('This window is too narrow for a click to open the panel. Type /bars agents instead.', { place: 'bar', key: 'panel' })
+      const isOpen = became === null ? await isPanelOpen($) : became === 'open'
       await update($, pointed, () => (card === null || isOpen ? null : { ...card, surface: e.surface }))
     }
     return next(e)
@@ -1091,6 +1112,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const now = await $.clock.now()
     const [{ gauges }, known, words, stands, side, said, ofModel, has] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), read($, tab), read($, saved), read($, modelLimit), read($, limitKinds), read($, minute)])
+    const agents = await read($, helpers)
+    if (side === 'agents') await read($, looked)
     const { look, isPlain, promo, conf, hasBar } = await dressNow($, now)
     const elements = $.ui.resolve(e)
     const { Box } = elements
@@ -1120,6 +1143,16 @@ export const register: Register = on => {
                 undo: () => save($, is => undone(is, said), 'Undone.'),
                 back: () => save($, is => withBlock(is, ''), 'Your old settings are back.'),
               },
+            })
+          : side === 'agents'
+          ? crewOf(elements, {
+              agents: agents.map(one => (isSet(conf, 'show_cost') ? one : { ...one, usd: null })),
+              viewed: e.props.view?.agentId ?? null,
+              now,
+              columns: e.props.bodyColumns,
+              // Claude Code only moves the view for a press like this one.
+              open: id => void showChat($, { agentId: id }),
+              back: () => void showChat($, {}),
             })
           : panelOf(elements, {
               gauges,
