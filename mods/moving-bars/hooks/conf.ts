@@ -41,6 +41,7 @@ export const SETTINGS: readonly Setting[] = [
   // Only known to the moving bars.
   one('work', 'bars_warm', 'Warm or cold', true, { isApart: true }),
   one('work', 'bars_emoji', 'Emojis', false, { isApart: true }),
+  one('work', 'bars_agent_list', 'Agent list', true, { isApart: true }),
   one('work', 'subagent_rows', 'Agent rows', true, { isApart: true }),
   one('chat', 'show_tokens', 'Tokens', false, { token: 'tokens', like: likeOf('tokens') }),
   one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time') }),
@@ -204,3 +205,6 @@ export function changed(text: string, picks: Picks, theme?: string): string {
   for (const [key, value] of kept) if (bare(value) === usual(key) && isSure(own, key)) kept.delete(key)
   return now()
 }
+
+/** Whether Claude Code's list of agents under the message box is out of sight. Only while the row above the box tells of them, so that they are always somewhere. */
+export const isListHidden = (conf: string, hasBar: boolean): boolean => !isSet(conf, 'bars_agent_list') && isSet(conf, 'show_activity') && !(hasBar && isUnder(conf))

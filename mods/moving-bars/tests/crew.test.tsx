@@ -4,10 +4,11 @@ import { expect, test } from 'claude-code/testing'
 
 import { begun, IDLE, rowAt, started } from '../hooks/busy'
 import { cellsIn } from '../hooks/cells'
+import { changed, isListHidden } from '../hooks/conf'
 import { crewCard } from '../hooks/crew'
 import { DEFAULT_LOOK } from '../hooks/theme'
 import type { Helper } from '../types'
-import { answered, band, beside, cardIn, listed, pane, paned, S, start, T, wordsIn } from './lab'
+import { agentList, answered, band, beside, cardIn, listed, pane, paned, row, S, start, T, wordsIn } from './lab'
 import type { Panel, Point, Ui } from './lab'
 
 const helper = (about: string, more: Partial<Helper> = {}): Helper => ({ id: about, about, at: T, isListed: true, status: 'running', doing: 'Reads the parser', type: 'Explore', model: 'Haiku', tokens: 75_300, window: 200_000, usd: 0.034, ...more })
@@ -197,4 +198,66 @@ test('with no answer it asks again, though it knows of nobody yet, but not for e
   await clock.settle()
   expect((await wordsIn(panel)).includes('A late one')).toBe(true)
   await panel.unmount()
+})
+
+test('once all are over the row says so, and one can still point there', () => {
+  const over = (status: string, about = status): Helper => helper(about, { status, ended: T })
+  const says = (...helpers: Helper[]): string => row(begun(IDLE, T), 9, 120, { helpers, isStill: true }).split('|│|').at(-1)!
+  expect([says(over('completed'), over('completed')), says(over('completed')), says(over('failed')), says(over('completed'), over('completed'), over('failed'), over('killed'))]).toEqual(['⚒ 2 agents done', '⚒ 1 agent done', '⚒ 1 agent failed', '⚒ 4 agents: 2 done, 1 failed, 1 stopped'])
+  // Not while others work, and not one that was over all along.
+  expect([says(over('completed'), helper('x')), says(helper('x', { status: 'completed' }))]).toEqual(['⚒ 1 agent', '⠋ Thinking'])
+  const card = textsOf([over('completed', 'Look'), over('failed', 'Read')])!
+  expect([card.title, ...card.lines.map(({ text }) => text.replace(/ {2,}/g, '|'))]).toEqual(['2 agents', 'Look|Done', 'Read|Failed', 'Click for more'])
+  expect([textsOf([over('completed', 'Look')])!.percent, textsOf([over('completed', 'Look')])!.lines[0]!.text]).toEqual(['Done', 'Explore · Haiku'])
+})
+
+test('that they are done stands there until the next message of the person, whatever Claude Code tells itself meanwhile', async ($, on) => {
+  const { clock } = paned(on)
+  let all: object[] = [listed('a1', { startTime: Date.now() }), listed('old', { status: 'completed' })]
+  on('agent.list', () => ({ value: all }) as never)
+  on('agent.spawn', () => ({ model: 'x' }) as never)
+  on('agent.report', (_, e) => ({ text: (e as { text: string }).text }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('prompt.submit', (_, e) => ({ text: (e as { text: string }).text }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  await $.turn.start({ turnId: 't' } as never)
+  await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'x' } as never)
+  await clock.settle()
+  const ui = (await $.ui.mount(band('terminal'))) as never as Ui & { unmount: () => Promise<void> }
+  const says = async (): Promise<string> => /⚒ \d agents?(?: done)?/.exec(((await ui.findAll({ type: 'Text', in: 'activity' } as never)) as { text: string }[]).map(one => one.text).join(''))?.[0] ?? ''
+  const send = async (kind: string): Promise<void> => {
+    await $.prompt.submit({ text: 'x', wait: false, origin: { kind } } as never)
+    await clock.settle()
+  }
+  expect(await says()).toBe('⚒ 1 agent')
+  all = [listed('a1', { status: 'completed' }), listed('old', { status: 'completed' })]
+  await $.agent.report({ agentId: 'a1', text: 'x' } as never)
+  await clock.advance(400)
+  await clock.settle()
+  expect(await says()).toBe('⚒ 1 agent done')
+  await send('task-notification')
+  await $.turn.start({ turnId: 't2' } as never)
+  await clock.settle()
+  expect(await says()).toBe('⚒ 1 agent done')
+  // Claude Code drops it. It is still told, but has no chat to open.
+  all = []
+  await $.command.run({ command: 'bars', args: 'agents' } as never)
+  await clock.settle()
+  const panel = (await $.ui.mount(pane('terminal'))) as never as Panel
+  expect([await says(), (await wordsIn(panel)).includes('Count files slowly'), await panel.find({ key: 'open-a1' }) ?? null]).toEqual(['⚒ 1 agent done', true, null])
+  await panel.unmount()
+  await send('composer')
+  expect(await says()).toBe('')
+  await ui.unmount()
+})
+
+test("Claude Code's list of agents can be hidden, but only while the row above tells of them", async ($, on) => {
+  const off = changed('', { bars_agent_list: false })
+  expect([isListHidden('', true), isListHidden(off, true), isListHidden(changed(off, { show_activity: false }), true), isListHidden(changed(off, { bars_under: true }), true), isListHidden(changed(off, { bars_under: true }), false)]).toEqual([false, true, false, false, true])
+  const hidden: unknown[] = []
+  on('ui.render', { component: 'AgentRow' }, (_, e, next) => (hidden.push((e.props as { isHidden: boolean }).isHidden), next(e)))
+  const { rowOf } = await agentList($, on, { conf: 'bars_agent_list=false\n' })
+  await rowOf(0)
+  expect(hidden).toEqual([true])
 })

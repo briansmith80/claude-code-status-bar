@@ -54,7 +54,7 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
+  expect(await words()).toBe("Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Model|● Effort|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Agent name|○ Vim mode|○ Claude status|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent list|● Agent rows|○ Tokens|● Time|● Cost|● Cost per hour|● Also next to the folder")
   await press('show_cost')
   expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
@@ -126,7 +126,7 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent rows|● Cost", undefined])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Shine on change|● Claude's work|● What got done|● Warm or cold|○ Emojis|● Agent list|● Agent rows|● Cost", undefined])
   await press('show_activity')
   expect([now()!.includes('show_activity=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()

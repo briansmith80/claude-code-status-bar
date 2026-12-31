@@ -9,7 +9,7 @@ import { WORDS_WIDE } from './card'
 import { crewOf } from './crew'
 import { FRAME_ROWS, rowsOf } from './float'
 import type { Floating } from './float'
-import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
+import { blockIn, changed, countingIn, goneIn, hiddenIn, isListHidden, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
 import { gaugeSvg } from './gauge'
@@ -500,6 +500,8 @@ async function showChat($: EngineInterface, view: { agentId?: string }): Promise
   const { deny } = (await $.ui.view(view).catch(() => ({ deny: 'failed' }))) as { deny?: string }
   if (deny !== undefined) $.ui.toast(view.agentId === undefined ? 'Claude Code could not go back to the main chat.' : "Claude Code could not open this agent's chat. It may be gone by now.", { place: 'bar', key: 'agent-chat' })
 }
+/** Whose messages are the person's own. */
+const BY_HAND: ReadonlySet<string> = new Set(['composer', 'bridge', 'sdk', 'unclassified'])
 /** So many are kept when some of them are over. The ones at work all count. */
 const HELPERS = 20
 let looks = 0
@@ -512,21 +514,37 @@ async function lookAtHelpers($: EngineInterface): Promise<void> {
   // Somebody looked after this one did, and knows better.
   if (mine !== looks) return
   const before = await read($, helpers)
+  const now = await $.clock.now()
+  /** One whose end is news. One that was over when it was first seen is none. */
+  const endOf = (id: string, status: string): { ended?: number } => {
+    const was = before.find(one => one.id === id)
+    return was === undefined || isAtWork({ status }) ? {} : isAtWork(was) ? { ended: now } : was.ended === undefined ? {} : { ended: was.ended }
+  }
   // No answer is no news: what stood there stays, and it is asked again.
   const own = all?.filter(({ parentId, kind }) => kind === 'local_agent' && parentId === undefined)
-    .map(({ id, description, label, type, status, startTime, hasRow, model, tokenCount, contextWindowSize, cost }): Helper => ({ id, about: clean(hushed(description || type)), at: startTime, isListed: hasRow, status, doing: clean(hushed(label ?? '')), type: clean(type), model: familyOf(model), tokens: tokenCount, window: contextWindowSize ?? 0, usd: cost?.usd ?? null }))
+    .map(({ id, description, label, type, status, startTime, hasRow, model, tokenCount, contextWindowSize, cost }): Helper => ({ id, about: clean(hushed(description || type)), at: startTime, isListed: hasRow, status, doing: clean(hushed(label ?? '')), type: clean(type), model: familyOf(model), tokens: tokenCount, window: contextWindowSize ?? 0, usd: cost?.usd ?? null, ...endOf(id, status) }))
   const busyOnes = own?.filter(isAtWork) ?? []
-  const at = own === undefined ? before : [...busyOnes, ...own.filter(one => !isAtWork(one)).sort((a, b) => b.at - a.at).slice(0, Math.max(0, HELPERS - busyOnes.length))]
+  // Claude Code forgets one that is over after a while. Told it is until the person's next message all the same, without a chat to open.
+  const lost = before.filter(({ id, ended }) => ended !== undefined && own?.some(one => one.id === id) !== true).map(({ id: _, ...one }): Helper => one)
+  const at = own === undefined ? before : [...busyOnes, ...[...own.filter(one => !isAtWork(one)), ...lost].sort((a, b) => b.at - a.at).slice(0, Math.max(0, HELPERS - busyOnes.length))]
   misses = own === undefined ? misses + 1 : 0
   // Where nobody can say whether the panel is open, it may be.
   const isTabOpen = async (): Promise<boolean> => (await read($, tab)) === 'agents' && (await $.ui.panes().catch(() => null))?.some(({ id, isPlaced }) => id === PANEL && isPlaced) !== false
   const isWatched = at.some(isAtWork) || (misses > 0 && misses <= MISSES) || (await isTabOpen())
-  const now = await $.clock.now()
   if (mine !== looks) return
   looking?.cancel()
   looking = isWatched ? $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined)) : undefined
   if (JSON.stringify(at) !== JSON.stringify(before)) await update($, helpers, () => at)
   if (isWatched) await update($, looked, () => now)
+}
+
+/** The person goes on, so agents that are over are no news any more. */
+async function forgetEnds($: EngineInterface): Promise<void> {
+  if (!(await read($, helpers)).some(({ ended }) => ended !== undefined)) return
+  // One that looks right now would bring them back.
+  looks += 1
+  await update($, helpers, all => all.filter(({ id }) => id !== undefined).map(({ ended: _, ...one }): Helper => one))
+  await lookAtHelpers($)
 }
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
@@ -760,6 +778,11 @@ export const register: Register = on => {
     const isCut = e.reason !== 'answer'
     if (e.agentId === undefined) change($, (is, now) => stopped(is, now, isCut), false)
     if (e.agentId === undefined && !isCut) void learnFromAnswer($).catch(() => undefined)
+    return next(e)
+  })
+  // An agent that is over starts a turn as well, with a message of its own.
+  on('prompt.submit', ($, e, next) => {
+    if (BY_HAND.has(e.origin.kind)) void forgetEnds($).catch(() => undefined)
     return next(e)
   })
   on('agent.spawn', async ($, e, next) => {
@@ -1003,7 +1026,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents.filter(isAtWork).map(one => (isSet(conf, 'show_cost') ? one : { ...one, usd: null })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents.filter(one => isAtWork(one) || one.ended !== undefined).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
@@ -1198,7 +1221,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     try {
       const now = await $.clock.now()
-      const [{ look, isPlain, conf }, picked] = await Promise.all([dressNow($, now), modeNow($)])
+      const [{ look, isPlain, conf, hasBar }, picked] = await Promise.all([dressNow($, now), modeNow($)])
+      if (picked !== 'off' && e.surface === 'terminal' && isListHidden(conf, hasBar)) return await next({ ...e, props: { ...e.props, isHidden: true } })
       if (picked === 'off' || !isSet(conf, 'subagent_rows')) return await next(e)
       const listed = new Set(e.props.rowIds)
       const known = await $.agent.list().catch(() => [])

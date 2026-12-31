@@ -4,7 +4,7 @@
 import type { ElementTable, RenderElement } from 'claude-code'
 
 import type { Card, Helper } from '../types'
-import { isAtWork, lasted } from './busy'
+import { ENDS, isAtWork, lasted } from './busy'
 import { WORDS_WIDE } from './card'
 import { cellsIn, cutTo } from './cells'
 import { size } from './reading'
@@ -19,16 +19,23 @@ const SAYS_WIDE = 160
 /** What it does right now, where that is more than what it was started for. */
 const doingOf = ({ doing = '', about }: Helper): string => (doing === about ? '' : cutTo(doing, SAYS_WIDE))
 
+/** How long it has worked, or how it ended. */
+function stateOf({ status, at }: Helper, now: number): string {
+  const end = ENDS.find(([is]) => is === status)?.[1]
+  return end !== undefined ? `${end[0]!.toUpperCase()}${end.slice(1)}` : status === 'waiting' ? 'Waiting' : lasted(Math.max(0, now - at))
+}
+
 /** So many of them have a line each in the card. */
 const LINES = 4
 
 /** What the card says while the pointer rests on the agents in the row, which start in the column `left` of so many. */
 export function crewCard(all: readonly Helper[], left: number, columns: number, now: number): Card | null {
-  const list = all.filter(isAtWork)
+  const working = all.filter(isAtWork)
+  const list = working.length > 0 ? working : all.filter(({ ended }) => ended !== undefined)
   const [first] = list
   if (first === undefined) return null
   const line = (text: string): { text: string; isAlarm: boolean } => ({ text: cutTo(text, WORDS_WIDE), isAlarm: false })
-  const time = ({ at }: Helper): string => lasted(Math.max(0, now - at))
+  const time = (one: Helper): string => stateOf(one, now)
   const pair = (name: string, value: string): string => {
     const short = cutTo(name, WORDS_WIDE - cellsIn(value) - 2)
     return `${short}${' '.repeat(WORDS_WIDE - cellsIn(short) - cellsIn(value))}${value}`
@@ -36,7 +43,7 @@ export function crewCard(all: readonly Helper[], left: number, columns: number, 
   const more = line('Click for more')
   if (list.length === 1) {
     const of = time(first)
-    return { title: cutTo(first.about, WORDS_WIDE - cellsIn(of) - 2), percent: of, isHigh: false, lines: [...[doingOf(first), kindOf(first), usedBy(first)].filter(text => text !== '').map(line), more], note: null, bonus: null, left, columns }
+    return { title: cutTo(first.about, WORDS_WIDE - cellsIn(of) - 2), percent: of, isHigh: false, lines: [...[isAtWork(first) ? doingOf(first) : '', kindOf(first), usedBy(first)].filter(text => text !== '').map(line), more], note: null, bonus: null, left, columns }
   }
   const shown = list.slice(0, list.length > LINES ? LINES - 1 : LINES)
   return { title: `${list.length} agents`, percent: '', isHigh: false, lines: [...shown.map(one => line(pair(one.about, time(one)))), ...(list.length > shown.length ? [line(`and ${list.length - shown.length} more`)] : []), more], note: null, bonus: null, left, columns }
@@ -47,16 +54,15 @@ type Shown = { agents: readonly Helper[]; viewed: string | null; now: number; co
 export function crewOf({ Box, Text, Button }: Pick<ElementTable, 'Box' | 'Text' | 'Button'>, { agents, viewed, now, columns, open, back }: Shown): RenderElement {
   const width = Math.max(1, Math.min(60, columns - 2))
   const one = (agent: Helper, i: number): RenderElement => {
-    const { id, about, at, status } = agent
+    const { id, about, status } = agent
     const isDone = !isAtWork(agent)
-    const says = isDone ? (status === 'completed' ? 'Done' : status === 'killed' ? 'Stopped' : 'Failed') : status === 'waiting' ? 'Waiting' : lasted(Math.max(0, now - at))
     return (
       <Box key={`agent-${id ?? i}`} flexDirection="column">
         <Box width={width} justifyContent="space-between" gap={2}>
           <Text bold wrap="truncate-end">
             {about}
           </Text>
-          <Text {...(status === 'completed' ? { color: 'success' as const } : isDone ? { color: 'error' as const } : {})}>{says}</Text>
+          <Text {...(status === 'completed' ? { color: 'success' as const } : isDone ? { color: 'error' as const } : {})}>{stateOf(agent, now)}</Text>
         </Box>
         {!isDone && doingOf(agent) !== '' && <Text>{doingOf(agent)}</Text>}
         {[kindOf(agent), usedBy(agent)].filter(text => text !== '').map(text => (

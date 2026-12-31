@@ -33,8 +33,9 @@ export type Warmth = { until: number; keeps: number; tokens: number }
 /**
  * An agent of this chat. `isListed` says that Claude Code's own list has a row for it, and `doing` is its latest word on what it does.
  * `tokens` are those in its context, of the `window` it has. Only one that is over has a `status` that says so.
+ * `ended` is when its end was seen, until the person's next message. One without an `id` is no longer known to Claude Code.
  */
-export type Helper = { about: string; at: number; isListed: boolean; id?: string; status?: string; doing?: string; type?: string; model?: string; tokens?: number; window?: number; usd?: number | null }
+export type Helper = { about: string; at: number; isListed: boolean; id?: string; status?: string; doing?: string; type?: string; model?: string; tokens?: number; window?: number; usd?: number | null; ended?: number }
 /** The sides of the panel. */
 export type Side = 'usage' | 'agents' | 'settings'
 /** What the pointer rests on: the words of its card, and where that bar starts in a row of so many columns. `note` is one plain line more, `bonus` the promotion's. */

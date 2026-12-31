@@ -4,7 +4,7 @@
 import type { ElementTable, RenderElement } from 'claude-code'
 
 import type { Gauge, Saved } from '../types'
-import { isOn, isSplit, isUnder, lookOf, picksOf, SETTINGS, themeOf } from './conf'
+import { isOn, isSplit, isListHidden, isUnder, lookOf, picksOf, SETTINGS, themeOf } from './conf'
 import type { Picks, Setting } from './conf'
 import { THEME_NAMES } from './theme'
 
@@ -29,7 +29,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
   const isHere = (one: Setting): boolean => {
     const { where, key, kind, token } = one
     // Claude Code has its list of agents on every surface, wherever the bars are.
-    if (key === 'subagent_rows') return true
+    if (key === 'subagent_rows') return !(isTerminal && isListHidden(conf, hasWords))
     if (key === 'bars_shine') return isMoving && !isPlain
     // Under the message box the status bar draws its own words, and this one is about the words above it.
     if (isBelow && token === undefined && where === 'work') return false
