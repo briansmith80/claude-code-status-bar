@@ -32,7 +32,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
   At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
 
-  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice. Its other words (model, effort, folder, branch, time, cost) stand beside and under the bars, and a row under them tells what Claude does: what runs, for how long and how long it took last time, what keeps failing, the files that were changed, a mark for each step (point at one to see which it was), and how often it used each tool. The `2x usage` badge moves to the card of the two limits where there is room for it.
+  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice. Its other words (model, effort, folder, branch, time, cost) stand beside and under the bars, and a row under them tells what Claude does: what runs and how far it is, going by how long the same command took last time (`npm test ▰▰▱▱▱ 12s of about 30s`), what keeps failing, a mark for each step (point at one to see which it was), and what came of them (`4 files changed · 27 commands · 1 failed`). Once Claude is done it tells where the time went (`✓ Done in 4m12s: tests 2m5s, thinking 1m40s, commands 27s`). The `2x usage` badge moves to the card of the two limits where there is room for it.
 
   You pick where it all goes, with `/bars above`, `/bars split` or `/bars under`, or with **Where** in the settings tab:
 
@@ -86,7 +86,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 - The suite now has 241 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
 - `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
-- The moving bars have 231 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- The moving bars have 233 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27

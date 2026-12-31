@@ -4,7 +4,7 @@ import type { ContextCategory, ElementTable, EngineInterface, Register, RenderEl
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Warmth } from '../types'
 import { agentRow, isOver, levelOf, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
-import { begun, clean, countsIn, ended, halted, IDLE, paused, ran, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
+import { begun, clean, ended, halted, IDLE, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
 import { FRAME_ROWS, rowsOf } from './float'
 import type { Floating } from './float'
@@ -64,7 +64,7 @@ const lower = atom({ plugin: 'usage-bars', key: 'lower' } as const, null, { shap
 /** What the status bar wrote beside its bars, to stand beside these. */
 const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { shape: 'raised-2' })
 /** Null until a tool was heard: then the status bar's own line tells what it knows. */
-const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-4' })
+const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-5' })
 /** Null where Claude Code doesn't say. */
 const warmth = atom({ plugin: 'usage-bars', key: 'warmth' } as const, null, { shape: 'warmth-1' })
 const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-2' })
@@ -467,10 +467,8 @@ async function changeNow($: EngineInterface, by: (is: Busy, now: number) => Busy
   const known = await read($, busy)
   if (known === null && !isStart) return
   const now = await $.clock.now()
-  // The status bar has counted since the chat began, which may be long before this mod was there.
-  const fresh: Busy = known ?? { ...IDLE, counts: countsIn((await read($, raised))?.busy ?? '') }
   // Changed as it is written: what was read can be from before the last change.
-  const to = (was: Busy | null): Busy => by(was ?? fresh, now)
+  const to = (was: Busy | null): Busy => by(was ?? IDLE, now)
   if (to(known) !== known) await update($, busy, to)
   hasHeard = true
 }
@@ -988,10 +986,6 @@ export const register: Register = on => {
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
     const all = e.props.text ?? ''
     const said = saidBy(all)
-    if (said !== null && hasHeard) {
-      const counts = countsIn(said.busy)
-      if (Object.keys(counts).length > 0) changeSoon($, is => recounted(is, counts))
-    }
     // Where the tools are heard here, its own line about them would only be written down for nothing.
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
     if (JSON.stringify(up) !== raisedAs) {

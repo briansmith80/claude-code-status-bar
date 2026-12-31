@@ -70,8 +70,8 @@ const HEARD = [
   [-196, 'b', 'Edit', file('SignupForm.tsx')],
   [-191.5, 'b'],
   [-190, 'c', 'Bash', tests],
-  [-160, 'c'],
-  [-159],
+  [-179.6, 'c'],
+  [-179],
   [3.9, 'd', 'Read', file('SignupForm.tsx')],
   [4.7, 'd'],
   [5.1, 'e', 'Edit', file('SignupForm.tsx')],
@@ -194,8 +194,10 @@ function shown(perFrame) {
     .join('')
 }
 
+/** A command's own little bar stands apart from the words around it. */
+const apart = runs => runs.flatMap(run => run.text.split(/([▰▱]+)/).filter(text => text !== '').map(text => ({ ...run, text })))
 /** A bar's cells and the marks of the steps are boxes here, not letters: no font has to have them. */
-const isBoxes = ({ text, back }) => back !== undefined || /^[▁-█]+$/.test(text)
+const isBoxes = ({ text, back }) => back !== undefined || /^([▁-█]+|[▰▱]+)$/.test(text)
 /** The words in a row of runs, each with the column it starts in. What two blanks keep apart stands by itself. */
 function wordsIn(runs, left = 0) {
   const out = []
@@ -269,6 +271,7 @@ function marksIn(runs) {
   for (const run of runs) {
     if (isBoxes(run)) {
       ;[...run.text].forEach((letter, i) => {
+        if ('▰▱'.includes(letter)) return out.push([`<rect x="${x(column + i)}" y="${num(y(BUSY) + ROW / 2 - 4)}" width="${num(CELL - 1.5)}" height="8"`, letter === '▰' ? fillOf(run) : LINE])
         const high = ((letter.codePointAt(0) - 0x2580) / 8) * (ROW - 2)
         out.push([`<rect x="${x(column + i)}" y="${num(y(BUSY) + ROW - 1 - high)}" width="${num(CELL + 0.3)}" height="${num(high)}"`, fillOf(run)])
       })
@@ -288,7 +291,7 @@ ${text(WINDOW - 4, HEAD, '[-]', DIM)}
 ${once(texts(always(frame => frame.beside), BARS))}
 ${barsDrawn().join('\n')}
 ${shown(frames.map(({ bars, taken }) => texts(bars, BARS, taken)))}
-${shown(frames.map(({ busy }) => [...texts(busy, BUSY), ...marksIn(busy)]))}
+${shown(frames.map(({ busy }) => [...texts(apart(busy), BUSY), ...marksIn(apart(busy))]))}
 ${rule(RULE)}${text(0, PROMPT, '❯', FORE)}<rect x="${x(2)}" y="${y(PROMPT) + 2}" width="${CELL}" height="${ROW - 4}" fill="${DIM}"/>${rule(RULE_2)}
 ${once(texts(always(frame => frame.under), UNDER, INSET))}
 <text x="${PAD}" y="${y(CAPTION) + 17}" font-size="12" fill="${FAINT}">/bars demo: made-up numbers, real motion</text>

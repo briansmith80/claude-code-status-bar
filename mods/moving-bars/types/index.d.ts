@@ -16,16 +16,18 @@ export type Above = Gauge['kind'] | 'promo' | 'words' | 'busy'
 export type Lower = { lead: number; wide: number }
 /** The status bar's own text, styles and all. `busy` is its line of what Claude is doing. */
 export type Raised = { words: string; busy: string }
+/** What time goes to. */
+export type Spent = 'thinking' | 'tests' | 'commands' | 'agents' | 'edits' | 'reading' | 'other tools' | 'waiting for you'
 /** A call that Claude made `at`: what it is about, and how long the same command took `before`. A command (`isRun`) runs since `ranAt`, which is null before and after that, and `tookMs` is how long it did. `file` is the one a tool changes. */
-export type Doing = { id: string; name: string; about: string; key: string; at: number; before: number | null; isRun: boolean; ranAt: number | null; tookMs: number | null; file: string | null }
+export type Doing = { id: string; name: string; about: string; kind: Spent; key: string; at: number; before: number | null; isRun: boolean; ranAt: number | null; tookMs: number | null; file: string | null }
 /** A call that is done: how long it took, and whether it failed. */
 export type Step = { name: string; about: string; at: number; ms: number; isError: boolean }
 /** What came of a call the last time: how long it took, where that is known, and how often it failed in a row in this turn. */
 export type Known = { says: string; ms: number | null; fails: number }
-/** From a prompt to the end of Claude's work on it. `until` is null while it works, and `isCut` says that the person stopped it, or just said no to a call. */
-export type Turn = { from: number; until: number | null; steps: number; files: string[]; isCut: boolean }
-/** What Claude is doing in this chat, its latest steps, how often it used what, and what is known of its calls, the latest last. `waits` says for what it waits, and `since` when something happened last. */
-export type Busy = { now: Doing[]; steps: Step[]; counts: Record<string, number>; known: Record<string, Known>; turn: Turn | null; waits: string | null; since: number }
+/** From a prompt to the end of Claude's work on it. `until` is null while it works, and `isCut` says that the person stopped it, or just said no to a call. `runs` are the commands among its steps, and `spent` is where the time went up to `at`. */
+export type Turn = { from: number; until: number | null; steps: number; runs: number; files: string[]; isCut: boolean; spent: Partial<Record<Spent, number>>; at: number }
+/** What Claude is doing in this chat, its latest steps, and what is known of its calls, the latest last. `waits` says for what it waits, and `since` when something happened last. */
+export type Busy = { now: Doing[]; steps: Step[]; known: Record<string, Known>; turn: Turn | null; waits: string | null; since: number }
 /** Until when Claude's servers keep this chat ready, for how long they do after each request, and how many tokens they read again once that is over. */
 export type Warmth = { until: number; keeps: number; tokens: number }
 /** An agent at work for this chat. `isListed` says that Claude Code's own list has a row for it. */

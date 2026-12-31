@@ -417,9 +417,9 @@ export const call = (id: string, name: string, input: object = {}): object => ({
 export const answer = (id: string, isError = false): object => ({ type: 'tool_result', tool_use_id: id, content: 'x', ...(isError && { is_error: true }) })
 /** A row of what Claude is doing, `at` so many seconds after T. */
 export const row = (busy: Busy, at: number, columns = 120, more: { helpers?: Helper[]; todo?: string; warmth?: Warmth | null; hasCounts?: boolean; isPlain?: boolean; isStill?: boolean } = {}): string => plain(busyRow({ busy, helpers: [], todo: '', warmth: null, columns, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: false, ...more }, T + at * S)).replace(/ {2,}/g, '|')
-/** The same without the marks, and without what Claude thinks about between two steps. */
-export const newsIn = (row: string): string => row.replace(/\|[▁-█✗]+(\|\d+ steps?)?(\|[A-Z]\w* \d.*)?$/, '').replace(/^. Thinking(, last: [^|]*)?(\|│\|)?/, '')
-export const news = (...of: Parameters<typeof row>): string => newsIn(row(...of))
+/** The same without the marks and what came of them, and without what Claude thinks about between two steps. */
+export const newsIn = (row: string): string => row.replace(/\|[▁-█✗]+(\|[^|]*)?$/, '').replace(/^. Thinking(, last: [^|]*)?(\|│\|)?/, '')
+export const news = (...of: Parameters<typeof row>): string => newsIn(row(of[0], of[1], of[2], { hasCounts: false, ...of[3] }))
 
 export const append = ($: Engine, door: 'response' | 'tool-result', content: object[], agentId?: string): Promise<unknown> => $.session.append({ door, message: { role: door === 'response' ? 'assistant' : 'user', content }, ...(agentId !== undefined && { agentId }) } as never)
 

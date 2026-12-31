@@ -37,7 +37,7 @@ export const SETTINGS: readonly Setting[] = [
   // It asks a website, so no look switches it on. No `like`: an outage that the status bar tells is never hidden here, whatever the file seems to say.
   one('words', 'show_claude_status', 'Claude status', false, { token: 'claude_status', isApart: true }),
   one('work', 'show_activity', "Claude's work", true, { token: 'activity' }),
-  one('work', 'show_tool_counts', 'Tool counts', true),
+  one('work', 'show_tool_counts', 'What got done', true),
   // Only known to the moving bars.
   one('work', 'bars_warm', 'Warm or cold', true, { isApart: true }),
   one('work', 'subagent_rows', 'Agent rows', true, { isApart: true }),
