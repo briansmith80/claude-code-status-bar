@@ -221,6 +221,16 @@ seed_promo() {
   [ "$n" -ge 21 ]
 }
 
+@test "settings tab: the usual value of each choice is the bar's" {
+  local n=0 key usual got
+  while read -r key usual; do
+    n=$((n + 1))
+    got="$(sed -n "s/^${key}=\"\{0,1\}\([a-z]*\)\"\{0,1\}.*/\1/p" "$STATUSLINE_SCRIPT" | head -1)"
+    [ "$got" = "$usual" ] || { echo "$key: bash [$got] mod [$usual]"; return 1; }
+  done < <(sed -n "/^const USUAL_VALUES/,/^}/s/^  \([a-z_]*\): '\([a-z]*\)',/\1 \2/p" "$MOD/hooks/conf.ts")
+  [ "$n" -eq 6 ]
+}
+
 @test "settings tab: the lines of each layout are the bar's" {
   local name bash_lines mod_lines
   eval "$(sed -n '/^resolve_layout_preset() {/,/^}/p' "$STATUSLINE_SCRIPT")"

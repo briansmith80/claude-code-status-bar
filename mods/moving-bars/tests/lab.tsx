@@ -436,7 +436,7 @@ export const CONFS = ['', '# show_cost=false\n', 'layout=stacked\nshow_stash=fal
 export const ON = (text: string): Record<string, boolean> => Object.fromEntries(SETTINGS.map(one => [one.key, isOn(text, one)]))
 
 /** The panel's settings, with files that can be looked at. */
-export async function tabbed($: Engine, on: On, conf: string | null, { surface = 'terminal', env, fails, version = '2.31.1\n', usage, hasLimits }: { surface?: string; env?: Record<string, string>; fails?: RegExp; version?: string; usage?: string; hasLimits?: () => boolean } = {}) {
+export async function tabbed($: Engine, on: On, conf: string | null, { surface = 'terminal', env, fails, version = '2.31.1\n', usage, hasLimits, isMore = true }: { surface?: string; env?: Record<string, string>; fails?: RegExp; version?: string; usage?: string; hasLimits?: () => boolean; isMore?: boolean } = {}) {
   const at = env?.CLAUDE_CONFIG_DIR ?? '/home/me/.claude'
   const files: Files = { all: new Map([...(conf === null ? [] : [[`${at}/statusline.conf`, conf] as const]), ...(version === '' ? [] : [[`${at}/.statusline-version`, version] as const]), ...(usage === undefined ? [] : [[`${at}/.statusline-usage-cache`, usage] as const])]), said: [], ...(fails && { fails }) }
   const was = { open: false }
@@ -455,6 +455,8 @@ export async function tabbed($: Engine, on: On, conf: string | null, { surface =
     await ui.press({ key })
     await clock.settle()
   }
+  // All of them, unless a test is about the first page.
+  if (isMore) await press('more')
   const words = async (): Promise<string> => (await ui.findAll({ type: 'Button' })).map(one => one.text).join('|')
   return { ui, clock, files, was, press, words, now: () => files.all.get(`${at}/statusline.conf`), at }
 }

@@ -138,7 +138,7 @@ Updating the status bar adds one thing: `✦ new: moving bars` at the end of the
 
 `/bars settings` opens a tab where you switch parts on and off and pick a look and a theme. These are the status bar's own settings: what you pick there, and the place you pick above, goes into a few lines at the end of `statusline.conf`. A copy of the file is made first. More in [its notes on the settings](mods/moving-bars/README.md#settings).
 
-While the bars are on, they also write the rows of Claude Code's agent list in their own look. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent rows** off in the Settings tab gives them back to Claude Code.
+While the bars are on, they also write the rows of Claude Code's agent list in their own look. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent list in my colours** off in the Settings tab gives them back to Claude Code.
 
 To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
 

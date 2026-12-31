@@ -56,6 +56,8 @@ const compacting = atom({ plugin: 'usage-bars', key: 'compacting' } as const, nu
 
 /** Which side of the panel shows, and what became of the last change in its settings. */
 const tab = atom({ plugin: 'usage-bars', key: 'tab' } as const, 'usage')
+/** Whether the settings tab shows them all. */
+const more = atom({ plugin: 'usage-bars', key: 'more' } as const, false)
 const saved = atom({ plugin: 'usage-bars', key: 'saved' } as const, null, { shape: 'saved-2' })
 
 /** What stands above the terminal's message box, so the status bar below it need not have it too. */
@@ -1164,6 +1166,7 @@ export const register: Register = on => {
     const [{ gauges }, known, words, stands, side, said, ofModel, has] = await Promise.all([showing($, now, false), read($, filling), read($, raised), read($, compacting), read($, tab), read($, saved), read($, modelLimit), read($, limitKinds), read($, minute)])
     const agents = await read($, helpers)
     if (side === 'agents') await read($, looked)
+    const isMore = await read($, more)
     const { look, isPlain, promo, conf, hasBar } = await dressNow($, now)
     const elements = $.ui.resolve(e)
     const { Box } = elements
@@ -1176,6 +1179,7 @@ export const register: Register = on => {
         {tabsOf(elements, side, to => void turnTo($, to).catch(() => undefined))}
         {side === 'settings'
           ? settingsOf(elements, {
+              isMore,
               conf,
               hasBlock: blockIn(conf) !== '',
               hasWords: hasBar,
@@ -1188,6 +1192,9 @@ export const register: Register = on => {
               saved: said,
               columns: e.props.bodyColumns,
               turns: {
+                more: is => void update($, more, () => is).catch(() => undefined),
+                // The status bar writes the folder and the icons itself.
+                choose: (key, value) => save($, is => changed(is, {}, undefined, { key, value }), key === 'folder' || key === 'icons' ? 'Saved. It can take a minute to show.' : 'Saved.'),
                 pick: picks => save($, is => changed(is, picks), savedOf(conf, picks)),
                 theme: name => save($, is => changed(is, {}, name), 'Saved.'),
                 undo: () => save($, is => undone(is, said), 'Undone.'),

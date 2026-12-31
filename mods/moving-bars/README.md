@@ -103,8 +103,8 @@ When Claude starts agents, Claude Code lists them under the message box, one row
 - **Point at the agents in that line** for a small card: what each one is doing, its model, how full its context is and what it cost.
 - **Click them**, or type `/bars agents`, for the panel's `Agents` tab. It has the same for each agent, the ones that are done too, and a button to open an agent's own chat. What you type while you are there goes to that agent. The tab has a button to go back.
 - **Don't want the list twice?** Switch **Agent list** off in the settings tab (`bars_agent_list=false`) and it no longer shows under the message box. Its keys go with it. The panel's `Agents` tab still has them all. The list stays while the line above the box is off, put away or has no room, and while the bars are under the box, so your agents always show somewhere.
-- The list, its bullets and its keys stay Claude Code's own. So does the row when you switch **Agent rows** off in the settings tab, or set `subagent_rows=false`.
-- You can have the `status-bar-agent-rows` add-on too: both can be installed together. While the moving bars are on, they write the rows, so that add-on's rows with tok/s can't show at the same time. `/bars off` gives the rows back to that add-on. **Agent rows** off, or `subagent_rows=false`, gives them back to Claude Code, as that switch counts for both add-ons.
+- The list, its bullets and its keys stay Claude Code's own. So does the row when you switch **Agent list in my colours** off in the settings tab, or set `subagent_rows=false`.
+- You can have the `status-bar-agent-rows` add-on too: both can be installed together. While the moving bars are on, they write the rows, so that add-on's rows with tok/s can't show at the same time. `/bars off` gives the rows back to that add-on. **Agent list in my colours** off, or `subagent_rows=false`, gives them back to Claude Code, as that switch counts for both add-ons.
 
 ## Commands
 
@@ -133,7 +133,16 @@ If less motion is asked for on your computer or in Claude Code, the bars hold st
 
 ## Settings
 
-Click a bar and then `Settings`, or type `/bars settings`. In a low window, scroll down in the panel for the rest.
+Click a bar and then `Settings`, or type `/bars settings`. The first page has what most people change:
+
+- **Look**, **Theme** and **Where** the bars are.
+- **Limit times**: the time left (`2h20m`) or when it resets (`2pm`).
+- **Bar colours**: those of the theme, green to red, or one colour.
+- Switches for the row of Claude's work, the emojis and the cost.
+
+**More settings** opens the rest below that: a switch for each part, how the folder is written, the icons, the run-out warning (`▲1h20m`), how much trouble at Claude you want to hear of, and whether the status bar updates by itself. In a low window, scroll down in the panel.
+
+Good to know:
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
 - `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows everything in the list but **Claude status**, which you switch on yourself.
@@ -144,7 +153,7 @@ Click a bar and then `Settings`, or type `/bars settings`. In a low window, scro
 - Eight settings are only known to the moving bars: `bars_shine`, for the shine, `bars_warm`, for the warm or cold note, `bars_emoji`, for the emojis, `bars_agent_list`, for the list of agents under the message box, `show_tool_counts`, for the files, commands and failures next to the marks, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
 - You only get a switch for the limits that your account has, once Claude has answered for the first time.
-- **Agent rows** is for the rows of the agent list under the message box. It is no part of a look: `Simple` and `Full` leave it as it is.
+- **Agent list in my colours** is for the rows of the agent list under the message box. It is no part of a look: `Simple` and `Full` leave it as it is.
 - Without the status bar, in the desktop app and in VS Code you only see the switches that change something there.
 
 ## Turning it off

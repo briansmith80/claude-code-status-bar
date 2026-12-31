@@ -10,9 +10,9 @@ import { THEME_NAMES } from './theme'
 import { likeOf } from './words'
 
 /** `place` is where the bars are, which is no part to switch on. */
-type Where = 'bar' | 'words' | 'work' | 'chat' | 'place'
-/** One switch. `token` is the status bar's word for its place in a line, and `like` how that part is written there. `isApart` is no part of a look. */
-export type Setting = { key: string; name: string; where: Where; isUsual: boolean; token?: string; like?: RegExp; kind?: Gauge['kind']; isApart?: boolean }
+type Where = 'bar' | 'words' | 'work' | 'chat' | 'news' | 'place'
+/** One switch. `token` is the status bar's word for its place in a line, and `like` how that part is written there. `isApart` is no part of a look, `isBasic` stands on the first page, and `note` says what the name can't. */
+export type Setting = { key: string; name: string; where: Where; isUsual: boolean; token?: string; like?: RegExp; kind?: Gauge['kind']; isApart?: boolean; isBasic?: boolean; note?: string }
 
 const one = (where: Where, key: string, name: string, isUsual: boolean, more: Omit<Setting, 'where' | 'key' | 'name' | 'isUsual'> = {}): Setting => ({ where, key, name, isUsual, ...more })
 export const SETTINGS: readonly Setting[] = [
@@ -21,9 +21,11 @@ export const SETTINGS: readonly Setting[] = [
   one('bar', 'show_usage_7d', 'Weekly limit', true, { kind: 'seven_day' }),
   one('bar', 'usage_scoped', 'Model weekly', true, { kind: 'model_week' }),
   // How they look, so no part that a look picks.
+  one('bar', 'usage_forecast', 'Run-out warning', true, { isApart: true, note: '▲1h20m when a limit runs out before it resets.' }),
   one('bar', 'bars_shine', 'Shine on change', true, { isApart: true }),
   one('words', 'show_model', 'Model', true, { token: 'model', like: likeOf('model') }),
   one('words', 'show_effort', 'Effort', true, { token: 'effort', like: likeOf('effort') }),
+  one('words', 'show_fast_mode', 'Fast mode', true, { token: 'fast_mode', like: likeOf('fast'), isApart: true }),
   one('words', 'show_directory', 'Folder', true, { token: 'dir' }),
   one('words', 'show_branch', 'Git branch', true, { token: 'branch' }),
   one('words', 'show_lines_changed', 'Lines changed', true, { token: 'lines_changed', like: likeOf('lines') }),
@@ -32,25 +34,53 @@ export const SETTINGS: readonly Setting[] = [
   one('words', 'show_stash', 'Stashes', true, { token: 'stash', like: /stash:\d/ }),
   one('words', 'show_pr', 'Pull request', true, { token: 'pr', like: /^PR #\d/ }),
   one('words', 'show_worktree', 'Worktree', true, { token: 'worktree', like: /^⊞ / }),
-  one('words', 'show_agent', 'Agent name', true, { token: 'agent', like: /^▸ / }),
+  one('words', 'show_agent', 'Name from --agent', true, { token: 'agent', like: /^▸ / }),
   one('words', 'show_vim_mode', 'Vim mode', true, { token: 'vim', like: /^(NORMAL|INSERT|REPLACE|VISUAL.*)$/ }),
   // It asks a website, so no look switches it on. No `like`: an outage that the status bar tells is never hidden here, whatever the file seems to say.
-  one('words', 'show_claude_status', 'Claude status', false, { token: 'claude_status', isApart: true }),
-  one('work', 'show_activity', "Claude's work", true, { token: 'activity' }),
-  one('work', 'show_tool_counts', 'What got done', true),
+  one('news', 'show_claude_status', 'Claude status', false, { token: 'claude_status', isApart: true, note: 'shows only when Claude has trouble. It asks status.claude.com.' }),
+  // No token: the card of a limit tells of it, whatever stands in the status bar's lines.
+  one('news', 'show_usage_promo', '2x usage', true, { isApart: true, note: 'shows while Anthropic gives you more usage.' }),
+  one('news', 'auto_update', 'Update by itself', false, { isApart: true, note: 'the status bar installs its own new versions.' }),
+  one('work', 'show_activity', "Claude's work", true, { token: 'activity', isBasic: true }),
+  one('work', 'show_tool_counts', 'What got done', true, { note: 'files, commands and failures, on the right.' }),
   // Only known to the moving bars.
-  one('work', 'bars_warm', 'Warm or cold', true, { isApart: true }),
-  one('work', 'bars_emoji', 'Emojis', false, { isApart: true }),
-  one('work', 'bars_agent_list', 'Agent list', true, { isApart: true }),
-  one('work', 'subagent_rows', 'Agent rows', true, { isApart: true }),
+  one('work', 'bars_warm', 'Warm or cold', true, { isApart: true, note: 'how long your next message stays cheap.' }),
+  one('work', 'bars_emoji', 'Emojis', false, { isApart: true, isBasic: true }),
+  one('work', 'bars_agent_list', 'Agent list', true, { isApart: true, note: 'the rows of agents under the message box.' }),
+  one('work', 'subagent_rows', 'Agent list in my colours', true, { isApart: true }),
   one('chat', 'show_tokens', 'Tokens', false, { token: 'tokens', like: likeOf('tokens') }),
   one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time') }),
-  one('chat', 'show_cost', 'Cost', true, { token: 'cost', like: likeOf('cost') }),
+  one('chat', 'show_cost', 'Cost', true, { token: 'cost', like: likeOf('cost'), isBasic: true }),
   one('chat', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate', like: likeOf('rate') }),
   one('chat', 'show_chat_above', 'Also next to the folder', true),
   one('place', 'bars_under', 'Under the message box', false),
   one('place', 'words_under', 'Folder and numbers under the message box', true),
 ]
+
+// ---- What there are more than two ways for ----
+
+/** What the status bar takes where nobody says anything. */
+const USUAL_VALUES: Readonly<Record<string, string>> = {
+  usage_label: 'countdown',
+  bar_gradient: 'true',
+  dir_style: 'auto',
+  icon_set: 'classic',
+  use_icons: 'true',
+  claude_status_min: 'major',
+}
+type Option = { value: string; label: string; sets: Readonly<Record<string, string>> }
+/** `odd` is what a value that stands in none of the options comes down to. */
+export type Choice = { key: string; name: string; where: Where; isBasic?: boolean; odd: string; options: readonly Option[] }
+export const CHOICES: readonly Choice[] = [
+  { key: 'times', name: 'Limit times', where: 'bar', isBasic: true, odd: 'clock', options: [{ value: 'left', label: 'Time left (2h20m)', sets: { usage_label: 'countdown' } }, { value: 'clock', label: 'When it resets (2pm)', sets: { usage_label: 'clock' } }] },
+  { key: 'colours', name: 'Bar colours', where: 'bar', isBasic: true, odd: 'theme', options: [{ value: 'theme', label: 'Of the theme', sets: { bar_gradient: 'true' } }, { value: 'heat', label: 'Green to red', sets: { bar_gradient: 'heat' } }, { value: 'flat', label: 'One colour', sets: { bar_gradient: 'false' } }] },
+  { key: 'folder', name: 'Folder', where: 'words', odd: 'full', options: [{ value: 'auto', label: 'Short when there is no room', sets: { dir_style: 'auto' } }, { value: 'full', label: 'Always the full path', sets: { dir_style: 'full' } }, { value: 'last', label: 'Only the last folder', sets: { dir_style: 'basename' } }] },
+  { key: 'icons', name: 'Icons', where: 'words', odd: 'classic', options: [{ value: 'classic', label: 'Classic', sets: { icon_set: 'classic', use_icons: 'true' } }, { value: 'modern', label: 'Modern', sets: { icon_set: 'modern', use_icons: 'true' } }, { value: 'none', label: 'None', sets: { use_icons: 'false' } }] },
+  { key: 'trouble', name: 'Tell me about', where: 'news', odd: 'big', options: [{ value: 'big', label: 'Big trouble only', sets: { claude_status_min: 'major' } }, { value: 'all', label: 'Small trouble too', sets: { claude_status_min: 'minor' } }] },
+]
+export function chosenIn(text: string, { options, odd }: Choice): string {
+  return options.find(({ sets }) => Object.entries(sets).every(([key, value]) => (valueIn(text, key) || USUAL_VALUES[key]) === value))?.value ?? odd
+}
 
 // ---- What it says ----
 
@@ -171,8 +201,8 @@ function placed(text: string, token: string): [key: string, line: string] | null
   return [`line${at + 1}`, written(line, words.toSpliced(end, 0, token))]
 }
 
-/** The file with these switched on or off, or with another theme. */
-export function changed(text: string, picks: Picks, theme?: string): string {
+/** The file with these switched on or off, or with another theme, or with one option of a choice. */
+export function changed(text: string, picks: Picks, theme?: string, chosen?: { key: string; value: string }): string {
   const own = withBlock(text, '')
   const kept = standingIn(text)
   // The older name is only for a person who still has it.
@@ -200,8 +230,10 @@ export function changed(text: string, picks: Picks, theme?: string): string {
     if (isOn(now(), one) || !isSure(own, key)) kept.set(key, 'false')
   }
   if (theme !== undefined && THEME_NAMES.includes(theme)) kept.set('colour_theme', theme)
+  const option = CHOICES.find(({ key }) => key === chosen?.key)?.options.find(({ value }) => value === chosen?.value)
+  for (const [key, value] of Object.entries(option?.sets ?? {})) kept.set(key, value)
   // What the lines above are sure to say too is not said again.
-  const usual = (key: string): string | undefined => valueIn(own, key) ?? (key === 'colour_theme' ? 'default' : /^line[123]$/.test(key) ? bare(linesIn(own)[Number(key[4]) - 1]!) : SETTINGS.some(some => some.key === key) ? String(settingOf(key).isUsual) : undefined)
+  const usual = (key: string): string | undefined => valueIn(own, key) ?? (key === 'colour_theme' ? 'default' : /^line[123]$/.test(key) ? bare(linesIn(own)[Number(key[4]) - 1]!) : SETTINGS.some(some => some.key === key) ? String(settingOf(key).isUsual) : USUAL_VALUES[key])
   for (const [key, value] of kept) if (bare(value) === usual(key) && isSure(own, key)) kept.delete(key)
   return now()
 }
