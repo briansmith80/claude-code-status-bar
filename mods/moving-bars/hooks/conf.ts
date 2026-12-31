@@ -16,9 +16,9 @@ export type Setting = { key: string; name: string; where: Where; isUsual: boolea
 
 const one = (where: Where, key: string, name: string, isUsual: boolean, more: Omit<Setting, 'where' | 'key' | 'name' | 'isUsual'> = {}): Setting => ({ where, key, name, isUsual, ...more })
 export const SETTINGS: readonly Setting[] = [
-  one('bar', 'show_context_bar', 'Context', true, { kind: 'context' }),
-  one('bar', 'show_usage_5h', '5-hour limit', true, { kind: 'five_hour' }),
-  one('bar', 'show_usage_7d', 'Weekly limit', true, { kind: 'seven_day' }),
+  one('bar', 'show_context_bar', 'Context', true, { kind: 'context', isBasic: true }),
+  one('bar', 'show_usage_5h', '5-hour limit', true, { kind: 'five_hour', isBasic: true }),
+  one('bar', 'show_usage_7d', 'Weekly limit', true, { kind: 'seven_day', isBasic: true }),
   one('bar', 'usage_scoped', 'Model weekly', true, { kind: 'model_week' }),
   // How they look, so no part that a look picks.
   one('bar', 'usage_forecast', 'Run-out warning', true, { isApart: true, note: '▲1h20m when a limit runs out before it resets.' }),
@@ -26,8 +26,8 @@ export const SETTINGS: readonly Setting[] = [
   one('words', 'show_model', 'Model', true, { token: 'model', like: likeOf('model') }),
   one('words', 'show_effort', 'Effort', true, { token: 'effort', like: likeOf('effort') }),
   one('words', 'show_fast_mode', 'Fast mode', true, { token: 'fast_mode', like: likeOf('fast'), isApart: true }),
-  one('words', 'show_directory', 'Folder', true, { token: 'dir' }),
-  one('words', 'show_branch', 'Git branch', true, { token: 'branch' }),
+  one('words', 'show_directory', 'Folder', true, { token: 'dir', isBasic: true }),
+  one('words', 'show_branch', 'Git branch', true, { token: 'branch', isBasic: true }),
   one('words', 'show_lines_changed', 'Lines changed', true, { token: 'lines_changed', like: likeOf('lines') }),
   one('words', 'show_dirty_count', 'Changed files', true, { token: 'dirty', like: /\d dirty$/ }),
   one('words', 'show_ahead_behind', 'Push and pull', true, { token: 'ahead_behind', like: /^[↓↑]\d+( ↑\d+)?$/ }),
@@ -36,23 +36,23 @@ export const SETTINGS: readonly Setting[] = [
   one('words', 'show_worktree', 'Worktree', true, { token: 'worktree', like: /^⊞ / }),
   one('words', 'show_agent', 'Name from --agent', true, { token: 'agent', like: /^▸ / }),
   one('words', 'show_vim_mode', 'Vim mode', true, { token: 'vim', like: /^(NORMAL|INSERT|REPLACE|VISUAL.*)$/ }),
-  // It asks a website, so no look switches it on. No `like`: an outage that the status bar tells is never hidden here, whatever the file seems to say.
-  one('news', 'show_claude_status', 'Claude status', false, { token: 'claude_status', isApart: true, note: 'shows only when Claude has trouble. It asks status.claude.com.' }),
-  // No token: the card of a limit tells of it, whatever stands in the status bar's lines.
-  one('news', 'show_usage_promo', '2x usage', true, { isApart: true, note: 'shows while Anthropic gives you more usage.' }),
-  one('news', 'auto_update', 'Update by itself', false, { isApart: true, note: 'the status bar installs its own new versions.' }),
   one('work', 'show_activity', "Claude's work", true, { token: 'activity', isBasic: true }),
   one('work', 'show_tool_counts', 'What got done', true, { note: 'files, commands and failures, on the right.' }),
   // Only known to the moving bars.
-  one('work', 'bars_warm', 'Warm or cold', true, { isApart: true, note: 'how long your next message stays cheap.' }),
+  one('work', 'bars_warm', 'Warm or cold', true, { isApart: true, note: 'how long your next message stays cheap.', isBasic: true }),
   one('work', 'bars_emoji', 'Emojis', false, { isApart: true, isBasic: true }),
-  one('work', 'bars_agent_list', 'Agent list', true, { isApart: true, note: 'the rows of agents under the message box.' }),
+  one('work', 'bars_agent_list', 'Agent list', true, { isApart: true, note: 'the rows of agents under the message box.', isBasic: true }),
   one('work', 'subagent_rows', 'Agent list in my colours', true, { isApart: true }),
   one('chat', 'show_tokens', 'Tokens', false, { token: 'tokens', like: likeOf('tokens') }),
-  one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time') }),
+  one('chat', 'show_duration', 'Time', true, { token: 'duration', like: likeOf('time'), isBasic: true }),
   one('chat', 'show_cost', 'Cost', true, { token: 'cost', like: likeOf('cost'), isBasic: true }),
   one('chat', 'show_cost_rate', 'Cost per hour', false, { token: 'cost_rate', like: likeOf('rate') }),
   one('chat', 'show_chat_above', 'Also next to the folder', true),
+  // It asks a website, so no look switches it on. No `like`: an outage that the status bar tells is never hidden here, whatever the file seems to say.
+  one('news', 'show_claude_status', 'Claude status', false, { token: 'claude_status', isApart: true, note: 'shows only when Claude has trouble. It asks status.claude.com.', isBasic: true }),
+  // No token: the card of a limit tells of it, whatever stands in the status bar's lines.
+  one('news', 'show_usage_promo', '2x usage', true, { isApart: true, note: 'shows while Anthropic gives you more usage.' }),
+  one('news', 'auto_update', 'Update by itself', false, { isApart: true, note: 'the status bar installs its own new versions.' }),
   one('place', 'bars_under', 'Under the message box', false),
   one('place', 'words_under', 'Folder and numbers under the message box', true),
 ]

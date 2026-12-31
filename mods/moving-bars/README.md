@@ -138,9 +138,9 @@ Click a bar and then `Settings`, or type `/bars settings`. The first page has wh
 - **Look**, **Theme** and **Where** the bars are.
 - **Limit times**: the time left (`2h20m`) or when it resets (`2pm`).
 - **Bar colours**: those of the theme, green to red, or one colour.
-- Switches for the row of Claude's work, the emojis and the cost.
+- A switch each for the three bars, the folder and the git branch, the row of Claude's work, warm or cold, the emojis, the agent list, the time and the cost of the chat, and Claude status.
 
-**More settings** opens the rest below that: a switch for each part, how the folder is written, the icons, the run-out warning (`▲1h20m`), how much trouble at Claude you want to hear of, and whether the status bar updates by itself. In a low window, scroll down in the panel.
+**More settings** opens the rest below that: a switch for every other part, how the folder is written, the icons, the run-out warning (`▲1h20m`), how much trouble at Claude you want to hear of, and whether the status bar updates by itself. In a low window, scroll down in the panel.
 
 Good to know:
 

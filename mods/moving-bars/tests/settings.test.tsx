@@ -54,9 +54,9 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
 
 test('a switch is saved in the status bar\'s settings, after a copy of them was made', async ($, on) => {
   const { ui, files, press, words, now, at } = await tabbed($, on, MINE)
-  expect(await words()).toBe("Usage|Agents|Settings|● Claude's work|○ Emojis|● Cost|Fewer settings|● Context|● 5-hour limit|● Weekly limit|● Run-out warning|● Shine on change|● Model|● Effort|○ Fast mode|● Folder|● Git branch|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Name from --agent|○ Vim mode|● What got done|● Warm or cold|● Agent list|● Agent list in my colours|○ Tokens|● Time|● Cost per hour|● Also next to the folder|○ Claude status|● 2x usage|○ Update by itself")
+  expect(await words()).toBe("Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Folder|● Git branch|● Claude's work|● Warm or cold|○ Emojis|● Agent list|● Time|● Cost|○ Claude status|Fewer settings|● Run-out warning|● Shine on change|● Model|● Effort|○ Fast mode|○ Lines changed|● Changed files|○ Push and pull|○ Stashes|○ Pull request|○ Worktree|○ Name from --agent|○ Vim mode|● What got done|● Agent list in my colours|○ Tokens|● Cost per hour|● Also next to the folder|● 2x usage|○ Update by itself")
   await press('show_cost')
-  expect([/○ Emojis\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
+  expect([/● Time\|○ Cost\|/.test(await words()), blockIn(now()!), files.all.get(`${at}/statusline.conf.before-settings`)]).toEqual([true, 'show_cost=false\n', MINE])
   // In one step, and nothing is left behind.
   expect(files.said).toEqual([`write ${at}/statusline.conf.me-1.new`, `write ${at}/statusline.conf.before-settings`, `rename ${at}/statusline.conf`])
   expect(files.all.size).toBe(3)
@@ -126,7 +126,7 @@ test('a file that can\'t be replaced, as a link can\'t, is written over', async 
 
 test('without the status bar there are only the switches that change something', async ($, on) => {
   const { ui, files, press, words, now } = await tabbed($, on, null, { version: '' })
-  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Agents|Settings|● Claude's work|○ Emojis|● Cost|Fewer settings|● Context|● 5-hour limit|● Weekly limit|● Run-out warning|● Shine on change|● What got done|● Warm or cold|● Agent list|● Agent list in my colours", undefined])
+  expect([await words(), await ui.find({ key: 'look' })]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Claude's work|● Warm or cold|○ Emojis|● Agent list|● Cost|Fewer settings|● Run-out warning|● Shine on change|● What got done|● Agent list in my colours", undefined])
   await press('show_activity')
   expect([now()!.includes('show_activity=false\n'), files.said.some(one => one.endsWith('.before-settings'))]).toEqual([true, false])
   await ui.unmount()
@@ -142,7 +142,7 @@ test('a look is picked with one press, on this surface where it changes somethin
   await ui.unmount()
   for (const surface of ['desktop', 'vscode']) {
     const other = (await $.ui.mount(pane(surface))) as never as Panel
-    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Agents', 'Settings', '● Cost', 'Fewer settings', '● Context', '● 5-hour limit', '● Weekly limit', '● Run-out warning', ...(surface === 'desktop' ? ['● Shine on change'] : []), '● Agent list in my colours', 'Undo']])
+    expect([surface, await other.find({ key: 'look' }), (await other.find({ key: 'theme' })) === undefined, (await other.findAll({ type: 'Button' })).map(one => one.text)]).toEqual([surface, undefined, false, ['Usage', 'Agents', 'Settings', '● Context', '● 5-hour limit', '● Weekly limit', '● Cost', 'Fewer settings', '● Run-out warning', ...(surface === 'desktop' ? ['● Shine on change'] : []), '● Agent list in my colours', 'Undo']])
     await other.unmount()
   }
 })
@@ -364,7 +364,7 @@ for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Ba
 test('there is a switch for the limits that the account has, and for no others', async ($, on) => {
   on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, press, words, now } = await tabbed($, on, 'show_usage_7d=false\n', { hasLimits: () => false })
-  const bars = async (): Promise<string> => (await words()).replace(/^.*Fewer settings\||\|● (Run-out warning|Shine on change)\|.*/g, '')
+  const bars = async (): Promise<string> => (await words()).replace(/^Usage\|Agents\|Settings\||\|● Folder\|.*/g, '')
   const inAnHour = new Date(Date.now() + HOUR).toISOString()
   // Before Claude's first answer nobody knows.
   expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
@@ -835,9 +835,9 @@ test('the switch for the agent rows keeps Claude Code\'s own rows, and is no par
 test('the first page has what most people change, and a button for the rest', async ($, on) => {
   const { ui, clock, press, words } = await tabbed($, on, '', { isMore: false })
   const selects = async (): Promise<string[]> => ((await ui.findAll({ type: 'Select' })) as unknown as { props: { label: string } }[]).map(({ props }) => props.label)
-  expect([await words(), await selects()]).toEqual(["Usage|Agents|Settings|● Claude's work|○ Emojis|● Cost|More settings", ['Look', 'Theme', 'Where', 'Limit times', 'Bar colours']])
+  expect([await words(), await selects()]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Folder|● Git branch|● Claude's work|● Warm or cold|○ Emojis|● Agent list|● Time|● Cost|○ Claude status|More settings", ['Look', 'Theme', 'Where', 'Limit times', 'Bar colours']])
   await press('more')
-  expect([/Fewer settings\|● Context/.test(await words()), (await selects()).slice(5)]).toEqual([true, ['Folder', 'Icons']])
+  expect([/Fewer settings\|● Run-out warning/.test(await words()), (await selects()).slice(5)]).toEqual([true, ['Folder', 'Icons']])
   // What a name can't say stands below it.
   expect(/Run-out warning: ▲1h20m when/.test(await wordsIn(ui))).toBe(true)
   // How much trouble is asked only of who wants to know of any.

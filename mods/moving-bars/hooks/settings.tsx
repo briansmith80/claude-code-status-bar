@@ -78,6 +78,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
       </Box>
     ))
   }
+  const notesOf = (all: readonly Setting[]): RenderElement[] => all.flatMap(({ name, note }) => (note === undefined ? [] : [<Text dimColor>{`${name}: ${note}`}</Text>]))
   const basics = SETTINGS.filter(one => one.isBasic && isHere(one))
   const sections = !isMore ? [] : HEADS.map(([where, title]) => {
     const all = SETTINGS.filter(one => one.where === where && !one.isBasic && isHere(one))
@@ -87,7 +88,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
         <Text bold>{where === 'words' && isBelow ? 'The words around them' : title}</Text>
         {switchesOf(all)}
         {CHOICES.filter(choice => choice.where === where && !choice.isBasic && isThere(choice)).map(choiceOf)}
-        {all.flatMap(({ name, note }) => (note === undefined ? [] : [<Text dimColor>{`${name}: ${note}`}</Text>]))}
+        {notesOf(all)}
       </Box>
     )
   })
@@ -119,7 +120,10 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
         {CHOICES.filter(choice => choice.isBasic && isThere(choice)).map(choiceOf)}
         {isBelow && <Text dimColor>No cards or clicks under the box. /bars panel opens this.</Text>}
       </Box>
-      <Box flexDirection="column">{switchesOf(basics)}</Box>
+      <Box flexDirection="column">
+        {switchesOf(basics)}
+        {notesOf(basics)}
+      </Box>
       <Box>
         <Button key="more" onPress={() => turns.more(!isMore)}>
           {isMore ? 'Fewer settings' : 'More settings'}
