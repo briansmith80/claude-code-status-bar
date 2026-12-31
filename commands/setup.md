@@ -13,7 +13,7 @@ Run this block together. Stop on failure. Keep the printed absolute profile path
 
 ```bash
 set -e
-target_dir=$(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P)
+target_dir=$(CDPATH= cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P)
 printf 'Profile: %s\n' "$target_dir"
 plugin_dir="" plugin_ver=""
 for d in "$target_dir"/plugins/cache/claude-code-status-bar/claude-code-status-bar/*/; do
@@ -60,7 +60,7 @@ echo "Files installed to ${target_dir}"
 Read the current settings.json and merge in the statusLine configuration:
 
 ```bash
-target_dir=$(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P) || exit 1
+target_dir=$(CDPATH= cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P) || exit 1
 script="$target_dir/statusline-command.sh"
 if command -v cygpath >/dev/null; then script=$(cygpath -m "$script") || exit 1; fi
 printf 'Settings: %s\nCommand: bash "%s"\n' "$target_dir/settings.json" "$script"

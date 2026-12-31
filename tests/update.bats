@@ -234,6 +234,26 @@ EOF
   done
 }
 
+@test "uninstall lets go of the update lock before it asks about the config" {
+  local d="$TEST_HOME/.claude" out="$TEST_HOME/out" i
+  write_conf colour_theme=nord
+  {
+    echo y
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+      grep -q "Removed installed" "$out" 2>/dev/null && break
+      sleep 0.2
+    done
+    sleep 0.5
+    if [ -d "$d/.statusline-autoupdate.lock" ]; then echo held; else echo free; fi > "$TEST_HOME/lock"
+    # Another update takes it while the question is still open: that one stays.
+    mkdir -p "$d/.statusline-autoupdate.lock"
+    echo n
+  } | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT" --uninstall > "$out"
+  grep -q "Kept" "$out"
+  [ "$(cat "$TEST_HOME/lock")" = free ]
+  [ -d "$d/.statusline-autoupdate.lock" ]
+}
+
 @test "queued auto update leaves an uninstalled profile alone" {
   make_remote new
   write_conf auto_update=true

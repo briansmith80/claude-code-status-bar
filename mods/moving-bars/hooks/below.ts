@@ -56,7 +56,7 @@ export function leftBelow(text: string, kinds: readonly Above[], label?: string)
 const NEWS = /^(↑|update) \d+(\.\d+)+$/
 
 /** Which new version the status bar tells of. It stands in its text until the next time it is written. */
-export const toldIn = (text: string): string | null => /(?:^|\s)(?:↑|update) (\d+(?:\.\d+)+)(?=\s|$)/m.exec(text.replace(STYLES, ''))?.[1] ?? null
+export const toldIn = (text: string): string | null => text.replace(STYLES, '').split(/ {2,}|\n/).find(part => NEWS.test(part))?.split(' ')[1] ?? null
 
 /** `label` is that of the promotion, if there is one. */
 export function withoutBars(text: string, kinds: readonly Above[], label?: string): string {

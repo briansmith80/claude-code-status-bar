@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { toldIn } from '../hooks/below'
 import { bashBeside, isNewer, isThere, newsFrom, nowIn, storeOf, whyOf } from '../hooks/news'
 import { E, SAID_UNDER, band, engine, lineWith, pane, paned, rowsUnder, start, wordsIn } from './lab'
 import type { Files, Mounted, Panel } from './lab'
@@ -252,4 +253,10 @@ test('a reload in the middle of a compact gives its button back', async ($, on) 
   await clock.settle()
   expect((await side.find({ key: 'compact' }))?.text).toMatch(/Compact now/)
   await side.unmount()
+})
+
+test('the version the status bar tells of is a part of its own, not a word in a folder name', () => {
+  expect(toldIn('~/my update 1.0  \u2191 3.0')).toBe('3.0')
+  expect(toldIn('~/my update 1.0  $0.45')).toBe(null)
+  expect(toldIn('$0.45  \x1b]8;;https://example.com\x07\x1b[33mupdate 2.33.0\x1b[0m\x1b]8;;\x07\n~/x')).toBe('2.33.0')
 })

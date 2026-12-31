@@ -24,7 +24,7 @@ Rules for every question:
 ## Step 1 — Read the current config and orient
 
 ```bash
-profile=$(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P) || exit 1
+profile=$(CDPATH= cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P) || exit 1
 echo "Profile: $profile"
 conf_file="$profile/statusline.conf"
 if [ -f "$conf_file" ]; then echo "=== current statusline.conf ==="; cat "$conf_file"; else echo "No config yet — all defaults."; fi

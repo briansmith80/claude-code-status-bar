@@ -1164,6 +1164,10 @@ case "${1:-}" in
           rm -rf "$d"
         done
         echo "Removed installed files."
+        # Let go before the next question: somebody may leave it open for longer
+        # than the lock lasts, and would then take another update's lock away.
+        rmdir "$update_lock" 2>/dev/null || true
+        trap - EXIT
         conf_response=""
         if [ -f "${SCRIPT_DIR}/statusline.conf" ]; then
           read -r -p "Also remove ${SCRIPT_DIR}/statusline.conf? [y/N] " conf_response || conf_response=""
