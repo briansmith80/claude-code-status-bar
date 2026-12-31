@@ -364,7 +364,7 @@ for (const [last, rest] of [['[Bash 22 · Edit 9]', []], ['→ Read main.ts  [Ba
 test('there is a switch for the limits that the account has, and for no others', async ($, on) => {
   on('turn.complete', () => ({ text: '' }) as never)
   const { ui, clock, press, words, now } = await tabbed($, on, 'show_usage_7d=false\n', { hasLimits: () => false })
-  const bars = async (): Promise<string> => (await words()).replace(/^.*Fewer settings\||\|● Run-out warning\|.*/g, '')
+  const bars = async (): Promise<string> => (await words()).replace(/^.*Fewer settings\||\|● (Run-out warning|Shine on change)\|.*/g, '')
   const inAnHour = new Date(Date.now() + HOUR).toISOString()
   // Before Claude's first answer nobody knows.
   expect(await bars()).toBe('● Context|● 5-hour limit|○ Weekly limit')
@@ -863,8 +863,21 @@ test('every option of a choice is written so that it reads back, and the usual o
   }
   const of = (key: string, conf: string): string => chosenIn(conf, CHOICES.find(one => one.key === key)!)
   // As the script takes a word it doesn't know.
-  expect([of('times', 'usage_label=x'), of('folder', 'dir_style=x'), of('icons', 'icon_set=x'), of('colours', 'bar_gradient='), of('trouble', 'claude_status_min=x')]).toEqual(['clock', 'full', 'classic', 'theme', 'big'])
+  expect([of('times', 'usage_label=x'), of('folder', 'dir_style=x'), of('icons', 'icon_set=x'), of('colours', 'bar_gradient='), of('trouble', 'claude_status_min=x')]).toEqual(['clock', 'full', 'classic', 'flat', 'big'])
+  expect(['', 'x', 'heat', 'true', 'false'].map(value => parseConf(`bar_gradient=${value}`).gradient)).toEqual(['false', 'false', 'heat', 'true', 'false'])
   expect(changed('', {}, undefined, { key: 'times', value: 'nope' })).toBe('')
+  // Nothing between the quotes is no default, and one word can mean the same as another.
+  expect([of('times', 'usage_label=""'), of('icons', 'use_icons=""'), of('icons', 'use_icons=yes'), of('trouble', 'claude_status_min=maintenance'), isSet('usage_forecast=""', 'usage_forecast')]).toEqual(['clock', 'none', 'none', 'all', true])
+})
+
+test('what a person writes behind another setting on one line counts, and no later pick brings the old one back', () => {
+  const on = changed('', { auto_update: true })
+  const off = `${on}colour_theme="default"; auto_update=false\n`
+  expect([isSet(on, 'auto_update'), isSet(off, 'auto_update')]).toEqual([true, false])
+  const later = changed(off, {}, undefined, { key: 'times', value: 'clock' })
+  expect([isSet(later, 'auto_update'), blockIn(later)]).toEqual([false, 'usage_label=clock\n'])
+  // Not what only stands in the quotes of another one, nor in a comment.
+  expect([isSet('x="a; auto_update=true"', 'auto_update'), isSet('x="a" # auto_update=true', 'auto_update')]).toEqual([false, false])
 })
 
 test('a choice is saved, the bars follow at once, and it can be undone', async ($, on) => {

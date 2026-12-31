@@ -56,7 +56,7 @@ export function parseConf(text: string): Look {
     else if (m[1] === 'usage_label') says.isClock = value !== 'countdown'
     else if (m[1] === 'usage_forecast') says.hasForecast = value === 'true' || value === ''
     else if (m[1] === 'context_warn_threshold') says.warnAt = value === 'auto' || value === '' ? null : /^\d+$/.test(value) ? Number(value) : NEVER
-    else if (value === 'true' || value === 'false' || value === 'heat') gradient = value
+    else gradient = value === 'true' || value === 'heat' ? value : 'false'
   }
   // Own names only: `constructor` and the like are on every object.
   return { theme: THEME_NAMES.includes(themeName) ? THEMES[themeName]! : THEMES.default!, gradient, hasShine, says }

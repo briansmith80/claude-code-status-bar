@@ -34,6 +34,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
     // Claude Code has its list of agents on every surface, wherever the bars are.
     if (key === 'subagent_rows') return !(isTerminal && isListHidden(conf, hasWords))
     if (key === 'bars_shine') return isMoving && !isPlain
+    if (key === 'usage_forecast') return kinds?.length !== 0
     // Under the message box the status bar draws its own words, and this one is about the words above it.
     if (isBelow && token === undefined && where === 'work') return false
     // A limit that the account doesn't have needs no switch. Of the one for a model nothing is known while it is switched off.
@@ -54,7 +55,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
       </Button>
     )
   }
-  const isThere = ({ key, where }: Choice): boolean => (key === 'colours' ? !isPlain : where === 'bar' || (isTerminal && hasWords && (key !== 'trouble' || isSet(conf, 'show_claude_status')) && (key !== 'folder' || isSet(conf, 'show_directory'))))
+  const isThere = ({ key, where }: Choice): boolean => (key === 'colours' ? !isPlain : key === 'times' ? kinds?.length !== 0 : where === 'bar' || (isTerminal && hasWords && (key !== 'trouble' || isSet(conf, 'show_claude_status')) && (key !== 'folder' || isSet(conf, 'show_directory'))))
   const choiceOf = (choice: Choice): RenderElement => (
     <Select key={choice.key} label={choice.name} value={chosenIn(conf, choice)} options={choice.options.map(({ value, label }) => ({ value, label }))} onSelect={value => turns.choose(choice.key, value)} />
   )

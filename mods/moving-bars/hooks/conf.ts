@@ -73,19 +73,21 @@ type Option = { value: string; label: string; sets: Readonly<Record<string, stri
 export type Choice = { key: string; name: string; where: Where; isBasic?: boolean; odd: string; options: readonly Option[] }
 export const CHOICES: readonly Choice[] = [
   { key: 'times', name: 'Limit times', where: 'bar', isBasic: true, odd: 'clock', options: [{ value: 'left', label: 'Time left (2h20m)', sets: { usage_label: 'countdown' } }, { value: 'clock', label: 'When it resets (2pm)', sets: { usage_label: 'clock' } }] },
-  { key: 'colours', name: 'Bar colours', where: 'bar', isBasic: true, odd: 'theme', options: [{ value: 'theme', label: 'Of the theme', sets: { bar_gradient: 'true' } }, { value: 'heat', label: 'Green to red', sets: { bar_gradient: 'heat' } }, { value: 'flat', label: 'One colour', sets: { bar_gradient: 'false' } }] },
+  { key: 'colours', name: 'Bar colours', where: 'bar', isBasic: true, odd: 'flat', options: [{ value: 'theme', label: 'Of the theme', sets: { bar_gradient: 'true' } }, { value: 'heat', label: 'Green to red', sets: { bar_gradient: 'heat' } }, { value: 'flat', label: 'One colour', sets: { bar_gradient: 'false' } }] },
   { key: 'folder', name: 'Folder', where: 'words', odd: 'full', options: [{ value: 'auto', label: 'Short when there is no room', sets: { dir_style: 'auto' } }, { value: 'full', label: 'Always the full path', sets: { dir_style: 'full' } }, { value: 'last', label: 'Only the last folder', sets: { dir_style: 'basename' } }] },
   { key: 'icons', name: 'Icons', where: 'words', odd: 'classic', options: [{ value: 'classic', label: 'Classic', sets: { icon_set: 'classic', use_icons: 'true' } }, { value: 'modern', label: 'Modern', sets: { icon_set: 'modern', use_icons: 'true' } }, { value: 'none', label: 'None', sets: { use_icons: 'false' } }] },
   { key: 'trouble', name: 'Tell me about', where: 'news', odd: 'big', options: [{ value: 'big', label: 'Big trouble only', sets: { claude_status_min: 'major' } }, { value: 'all', label: 'Small trouble too', sets: { claude_status_min: 'minor' } }] },
 ]
+/** What the script makes of a value, where that is another one's. Nothing between the quotes is a value too. */
+const meant = (key: string, value: string): string => (key === 'use_icons' ? String(value === 'true') : key === 'claude_status_min' && value === 'maintenance' ? 'minor' : value)
 export function chosenIn(text: string, { options, odd }: Choice): string {
-  return options.find(({ sets }) => Object.entries(sets).every(([key, value]) => (valueIn(text, key) || USUAL_VALUES[key]) === value))?.value ?? odd
+  return options.find(({ sets }) => Object.entries(sets).every(([key, value]) => meant(key, valueIn(text, key) ?? USUAL_VALUES[key]!) === value))?.value ?? odd
 }
 
 // ---- What it says ----
 
-/** The last line that sets a key counts. What follows a `#` or a quote is no setting. */
-const last = (text: string, key: string): string | undefined => [...text.matchAll(new RegExp(`^(?:[^#\\n"']*[; \\t])?${key}=("[^"\\n]*"|'[^'\\n]*'|[^\\s#;]*)`, 'gm'))].at(-1)?.[1]
+/** The last one that sets a key counts, also behind another one on its line. What follows a `#` or stands in quotes is no setting. */
+const last = (text: string, key: string): string | undefined => [...text.matchAll(new RegExp(`^(?:(?:[^#\\n"']|"[^"\\n]*"|'[^'\\n]*')*[; \\t])?${key}=("[^"\\n]*"|'[^'\\n]*'|[^\\s#;]*)`, 'gm'))].at(-1)?.[1]
 const bare = (value: string): string => value.replace(/^["']|["']$/g, '')
 /** What a key is set to. */
 export function valueIn(text: string, key: string): string | undefined {
@@ -126,7 +128,7 @@ const has = (line: string, token: string): boolean => wordsIn(line).includes(tok
 /** The status bar still takes an older name for the weekly limit, over the new one. */
 const keyIn = (text: string, key: string): string => (key === 'show_usage_7d' && /^(true|false)$/.test(valueIn(text, 'show_usage_weekly') ?? '') ? 'show_usage_weekly' : key)
 /** A part shows when it is switched on and stands in one of the lines. */
-export const isOn = (text: string, { key, isUsual, token }: Setting): boolean => (valueIn(text, keyIn(text, key)) ?? String(isUsual)) === 'true' && (token === undefined || linesIn(text).some(line => has(line, token)))
+export const isOn = (text: string, { key, isUsual, token }: Setting): boolean => ((key === 'usage_forecast' ? valueIn(text, key) || undefined : valueIn(text, keyIn(text, key))) ?? String(isUsual)) === 'true' && (token === undefined || linesIn(text).some(line => has(line, token)))
 const settingOf = (key: string): Setting => SETTINGS.find(some => some.key === key)!
 export const isSet = (text: string, key: string): boolean => isOn(text, settingOf(key))
 /** The bars that are switched off. */
