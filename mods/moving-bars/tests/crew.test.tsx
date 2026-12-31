@@ -116,3 +116,49 @@ test('/bars agents opens the tab, also with nobody at work', async ($, on) => {
   await panel.unmount()
   expect([await says('agents'), was.open]).toEqual(['Panel closed.', false])
 })
+
+test('the agents are looked at again while their tab is open, and a list that comes late or not at all takes nobody away', async ($, on) => {
+  const { clock } = paned(on)
+  const one = (id: string, more = {}): object => listed(id, { startTime: Date.now(), ...more })
+  let answer: () => Promise<object[]> = async () => [one('old', { status: 'completed', description: 'Check TOKEN=abc123 now', label: 'x' })]
+  on('agent.list', (async () => ({ value: await answer() })) as never)
+  on('agent.spawn', () => ({ model: 'x' }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  const says = async (): Promise<string> => {
+    const panel = (await $.ui.mount(pane('terminal'))) as never as Panel
+    const words = await wordsIn(panel)
+    await panel.unmount()
+    return words
+  }
+  const spawn = async (): Promise<void> => {
+    await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'x' } as never)
+    await clock.settle()
+  }
+  await $.command.run({ command: 'bars', args: 'agents' } as never)
+  await clock.settle()
+  // A secret in what it was started for is no more told than one in a command.
+  expect([(await says()).includes('Check TOKEN='), (await says()).includes('abc123')]).toEqual([true, false])
+  // One that started and one that is gone, with no word of either.
+  answer = async () => [one('new', { description: 'A new one' })]
+  await clock.advance(5000)
+  await clock.settle()
+  expect([(await says()).includes('A new one'), (await says()).includes('Check')]).toEqual([true, false])
+  // No answer.
+  answer = async () => {
+    throw new Error('no')
+  }
+  await clock.advance(5000)
+  await clock.settle()
+  expect((await says()).includes('A new one')).toBe(true)
+  // An older look that ends after a newer one.
+  let late: (all: object[]) => void = () => undefined
+  answer = () => new Promise(done => (late = done))
+  await clock.advance(5000)
+  answer = async () => Array.from({ length: 23 }, (_, i) => one(`n${i}`, { description: `Number ${i}.` }))
+  await spawn()
+  late([])
+  await clock.settle()
+  // All that work are told, however many.
+  expect([(await says()).includes('Number 0.'), (await says()).includes('Number 22.')]).toEqual([true, true])
+})

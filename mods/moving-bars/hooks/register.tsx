@@ -500,22 +500,27 @@ async function showChat($: EngineInterface, view: { agentId?: string }): Promise
   const { deny } = (await $.ui.view(view).catch(() => ({ deny: 'failed' }))) as { deny?: string }
   if (deny !== undefined) $.ui.toast(view.agentId === undefined ? 'Claude Code could not go back to the main chat.' : "Claude Code could not open this agent's chat. It may be gone by now.", { place: 'bar', key: 'agent-chat' })
 }
-/** So many of them are kept. */
+/** So many are kept when some of them are over. The ones at work all count. */
 const HELPERS = 20
+let looks = 0
 async function lookAtHelpers($: EngineInterface): Promise<void> {
-  const all = await $.agent.list().catch(() => [])
-  const at = all
-    .filter(({ parentId, kind }) => kind === 'local_agent' && parentId === undefined)
-    .map(({ id, description, label, type, status, startTime, hasRow, model, tokenCount, contextWindowSize, cost }): Helper => ({ id, about: clean(description || type), at: startTime, isListed: hasRow, status, doing: clean(hushed(label ?? '')), type: clean(type), model: familyOf(model), tokens: tokenCount, window: contextWindowSize ?? 0, usd: cost?.usd ?? null }))
-    .sort((a, b) => Number(isAtWork(b)) - Number(isAtWork(a)))
-    .slice(0, HELPERS)
-  if (JSON.stringify(at) !== JSON.stringify(await read($, helpers))) await update($, helpers, () => at)
-  if (at.some(isAtWork)) {
-    const now = await $.clock.now()
-    await update($, looked, () => now)
-  }
+  const mine = (looks += 1)
+  const all = await $.agent.list().catch(() => null)
+  // Somebody looked after this one did, and knows better.
+  if (mine !== looks) return
+  const before = await read($, helpers)
+  // No answer is no news: what stood there stays, and it is asked again.
+  const own = all?.filter(({ parentId, kind }) => kind === 'local_agent' && parentId === undefined)
+    .map(({ id, description, label, type, status, startTime, hasRow, model, tokenCount, contextWindowSize, cost }): Helper => ({ id, about: clean(hushed(description || type)), at: startTime, isListed: hasRow, status, doing: clean(hushed(label ?? '')), type: clean(type), model: familyOf(model), tokens: tokenCount, window: contextWindowSize ?? 0, usd: cost?.usd ?? null }))
+  const busyOnes = own?.filter(isAtWork) ?? []
+  const at = own === undefined ? before : [...busyOnes, ...own.filter(one => !isAtWork(one)).sort((a, b) => b.at - a.at).slice(0, Math.max(0, HELPERS - busyOnes.length))]
+  const isWatched = at.some(isAtWork) || ((await read($, tab)) === 'agents' && (await isPanelOpen($)))
+  const now = await $.clock.now()
+  if (mine !== looks) return
   looking?.cancel()
-  looking = !at.some(isAtWork) ? undefined : $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined))
+  looking = isWatched ? $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined)) : undefined
+  if (JSON.stringify(at) !== JSON.stringify(before)) await update($, helpers, () => at)
+  if (isWatched) await update($, looked, () => now)
 }
 
 /** The numbers to show at this moment. `isOn` is false where there is nothing to say yet, or nobody wants to see it. */
@@ -593,13 +598,19 @@ const PANEL = 'usage'
 /** Whether it can be seen. The engine's word for it, which a reload of this module doesn't forget. */
 const isPanelOpen = async ($: EngineInterface): Promise<boolean> => (await $.ui.panes().catch(() => [])).some(({ id, isPlaced }) => id === PANEL && isPlaced)
 
+async function turnTo($: EngineInterface, side: Side): Promise<void> {
+  await update($, tab, () => side)
+  if (side === 'agents') await lookAtHelpers($)
+}
 /** Opens it, or closes it when it is open. Says what became of it. */
 async function togglePanel($: EngineInterface, side: Side = 'usage'): Promise<'open' | 'closed' | 'narrow'> {
   const was = await read($, tab)
   await update($, tab, () => side)
-  if (side === 'agents') void lookAtHelpers($).catch(() => undefined)
   if (await isPanelOpen($)) {
-    if (side !== 'usage' && was !== side) return 'open'
+    if (side !== 'usage' && was !== side) {
+      await turnTo($, side)
+      return 'open'
+    }
     await $.ui.close({ id: PANEL })
     return 'closed'
   }
@@ -615,6 +626,7 @@ async function togglePanel($: EngineInterface, side: Side = 'usage'): Promise<'o
   await update($, pointed, () => null)
   isUnsure = true
   weigh($)
+  if (side === 'agents') void lookAtHelpers($).catch(() => undefined)
   return 'open'
 }
 
@@ -1123,7 +1135,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1} paddingX={1}>
-        {tabsOf(elements, side, to => void update($, tab, () => to).catch(() => undefined))}
+        {tabsOf(elements, side, to => void turnTo($, to).catch(() => undefined))}
         {side === 'settings'
           ? settingsOf(elements, {
               conf,
