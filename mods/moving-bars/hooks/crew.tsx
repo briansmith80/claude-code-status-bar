@@ -14,8 +14,10 @@ const kindOf = ({ type, model }: Helper): string => [type, model].filter(one => 
 /** `75k of 200k tokens · $0.03`. */
 const usedBy = ({ tokens = 0, window = 0, usd = null }: Helper): string =>
   [tokens > 0 ? `${size(tokens)}${window > 0 ? ` of ${size(window)}` : ''} tokens` : '', usd !== null && usd > 0 ? (usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`) : ''].filter(one => one !== '').join(' · ')
+/** Its own words are cut there: they are the model's, and may be long. */
+const SAYS_WIDE = 160
 /** What it does right now, where that is more than what it was started for. */
-const doingOf = ({ doing = '', about }: Helper): string => (doing === about ? '' : doing)
+const doingOf = ({ doing = '', about }: Helper): string => (doing === about ? '' : cutTo(doing, SAYS_WIDE))
 
 /** So many of them have a line each in the card. */
 const LINES = 4

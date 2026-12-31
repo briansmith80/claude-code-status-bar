@@ -47,7 +47,7 @@ test('the place to point at is where the agents stand, at every width', () => {
 
 test('a click on the agents opens their tab, where one can open the chat of each', async ($, on) => {
   const { was, clock } = paned(on)
-  const all = [listed('a1', { startTime: Date.now() - 25 * S, label: 'Reads the parser' }), listed('a2', { description: 'Old one', label: 'Old one', status: 'completed' }), listed('a3', { parentId: 'a1', description: 'One of its own' })]
+  const all = [listed('a1', { startTime: Date.now() - 25 * S, label: `Reads the parser ${'word '.repeat(200)}` }), listed('a2', { description: 'Old one', label: 'Old one', status: 'completed' }), listed('a3', { parentId: 'a1', description: 'One of its own' })]
   const views: unknown[] = []
   let deny: string | undefined
   on('agent.list', () => ({ value: all }) as never)
@@ -80,6 +80,8 @@ test('a click on the agents opens their tab, where one can open the chat of each
   const words = await wordsIn(panel)
   expect(['Count files slowly', 'Reads the parser', 'general-purpose · Haiku', '75k of 200k tokens · $0.03', 'Old one', 'Done'].every(one => words.includes(one))).toBe(true)
   expect(words.includes('One of its own')).toBe(false)
+  // Its own words may be long, and are cut.
+  expect(words.split('|').every(one => cellsIn(one) <= 160)).toBe(true)
   await panel.press({ key: 'open-a1' })
   await clock.settle()
   expect([views, was.toasts.length]).toEqual([['a1'], 0])
