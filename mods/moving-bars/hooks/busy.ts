@@ -297,6 +297,36 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   const others = failed.filter(one => one !== again)
   const files = turn?.files ?? []
 
+  // ---- What the row says first, and what it ends with ----
+
+  /** Only while nobody works: each request makes it warm again. */
+  const warm = (): Run[] => {
+    if (warmth === null || warmth.tokens < WORTH || !(isOver || waits !== null)) return []
+    const left = warmth.until - now
+    const ice = theme.ramp === null ? theme.pace : 'cyan'
+    if (left <= 0) return [...sign('cold', paint('❄ ', ice, true)), paint('Cold', ice, true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }]
+    const tell = (text: string): Run => (left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text))
+    return [...sign('warm', tell(`${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} `)), tell(`Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}`)]
+  }
+
+  /** How long it took, and where most of that went. */
+  const done = ({ from, until, isCut, spent }: Turn): Part[] => {
+    const ms = until! - from
+    const most = Object.entries(spent).filter(([, one]) => one >= 1000 && one >= ms * PART).sort(([, a], [, b]) => b - a).slice(0, SOME)
+    const head = isCut ? 'Stopped' : 'Done'
+    return [
+      { rank: 0, runs: [...(isCut ? sign('stopped', paint('■ ', theme.med)) : sign('done', paint('✓ ', theme.ok))), { text: ms < QUICK_MS ? head : `${head} ${isCut ? 'after' : 'in'} ${lasted(ms)}` }] },
+      ...(ms < TOLD_MS || most.length < 2 ? [] : [{ rank: 1.5, glue: ': ', runs: most.flatMap(([kind, one], i) => [dim(`${i === 0 ? '' : ', '}${kind} `), { text: lasted(one) }]) }]),
+    ]
+  }
+
+  // An agent may ask too, when Claude's own turn is over.
+  const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [...sign('waiting for you', paint('? ', theme.med, true)), paint('Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
+  const head = wait[0] ?? (isOver ? done(turn)[0] : undefined)
+  /** How long the chat stays warm has a place of its own, the last one, and gives way only to the first words. */
+  const clock = warm()
+  const tail = clock.length === 0 || wideOf(clock) + GAP + wideOf(head?.runs ?? []) > columns ? [] : clock
+
   // ---- On the right: the marks and what came of them ----
 
   const isFresh = ({ at }: { at: number }): boolean => turn !== null && at >= turn.from
@@ -317,10 +347,12 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     return [all.slice(-marks).map(markOf), level === 0 ? [] : results.length > 0 ? results : steps > 0 ? [dim(count(steps, 'step'))] : []].filter(runs => runs.length > 0)
   }
   const spread = (parts: Run[][]): Run[] => parts.flatMap((runs, i) => (i === 0 ? runs : [{ text: ' '.repeat(GAP) }, ...runs]))
-  const most = columns < BARE || all.length === 0 ? 0 : Math.floor(columns * (columns < ROOMY ? 0.35 : 0.45))
+  const free = columns - (tail.length === 0 ? 0 : wideOf(tail) + BETWEEN.length)
+  const most = free < BARE || all.length === 0 ? 0 : Math.floor(free * (free < ROOMY ? 0.35 : 0.45))
   // Reckoned with all of its marks, so that nothing goes and comes as they get more.
   const [marked, level] = ([[MARKS, 2], [20, 2], [12, 2], [20, 1], [12, 1], [8, 1], [12, 0], [8, 0]] as const).find(([m, n]) => wideOf(spread(rightOf(m, n))) + m - Math.min(m, all.length) <= most) ?? [0, 0]
-  const right = marked === 0 ? [] : spread(rightOf(marked, level))
+  const did = marked === 0 ? [] : spread(rightOf(marked, level))
+  const right = [...did, ...(did.length === 0 || tail.length === 0 ? [] : [dim(BETWEEN)]), ...tail]
   // Told once: with names on the left only where the right has no room for the numbers.
   const hasResults = level > 0 && hasCounts
   const room = columns - (right.length === 0 ? 0 : wideOf(right) + GAP)
@@ -332,27 +364,6 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   const nameAnd = (name: string, about: string, letters: number): Run[] => (about === '' ? [dim(name)] : RUNS.test(name) ? [{ text: cut(about, letters) }] : [dim(name), { text: ` ${cut(about, letters)}` }])
   const last = busy.steps.at(-1)
 
-  /** Only while nobody works: each request makes it warm again. */
-  const warm = (): Part[] => {
-    if (warmth === null || warmth.tokens < WORTH || !(isOver || waits !== null)) return []
-    const left = warmth.until - now
-    const ice = theme.ramp === null ? theme.pace : 'cyan'
-    if (left <= 0) return [{ rank: 0.5, runs: [...sign('cold', paint('❄ ', ice, true)), paint('Cold', ice, true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }] }]
-    const tell = (text: string): Run => (left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text))
-    return [{ rank: 0.5, runs: [...sign('warm', tell(`${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} `)), tell(`Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}`)] }]
-  }
-
-  /** How long it took, and where most of that went. */
-  const done = ({ from, until, isCut, spent }: Turn): Part[] => {
-    const ms = until! - from
-    const most = Object.entries(spent).filter(([, one]) => one >= 1000 && one >= ms * PART).sort(([, a], [, b]) => b - a).slice(0, SOME)
-    const head = isCut ? 'Stopped' : 'Done'
-    return [
-      { rank: 0, runs: [...(isCut ? sign('stopped', paint('■ ', theme.med)) : sign('done', paint('✓ ', theme.ok))), { text: ms < QUICK_MS ? head : `${head} ${isCut ? 'after' : 'in'} ${lasted(ms)}` }] },
-      ...(ms < TOLD_MS || most.length < 2 ? [] : [{ rank: 1.5, glue: ': ', runs: most.flatMap(([kind, one], i) => [dim(`${i === 0 ? '' : ', '}${kind} `), { text: lasted(one) }]) }]),
-    ]
-  }
-
   /** With so many letters for each command and the like. */
   const partsOf = (letters: number): Part[] => {
     const alarm: Part[] = again === undefined ? [] : [{ rank: 1, runs: [...sign('alarm', paint('▲ ', theme.high)), paint(`${cut(again.says, letters)} failed ${again.fails}${columns < ROOMY ? 'x' : ' times in a row'}`, theme.high)] }]
@@ -362,9 +373,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     const isAsked = !isOver && waits === null && loud.length === 0 && asked.length > 0 && !running.some(({ tookMs }) => tookMs === null)
     const agents: Part[] = loud.length === 0 ? (crew.length === 0 || isAsked ? [] : [{ rank: 10, isAgents: true, runs: [...sign('agents', paint('⚒ ', theme.med)), dim(count(crew.length, 'agent'))] }]) : [{ rank: 10, isAgents: true, runs: [...sign('agents', paint('⚒ ', theme.med)), { text: loud.length === 1 ? cut(loud[0]!.about, letters) : count(loud.length, 'agent') }, dim(` ${lasted(now - Math.min(...loud.map(({ at }) => at)))}`)] }]
     const tasks: Part[] = todo === '' ? [] : [{ rank: 30, runs: styled(todo).map(({ href: _, ...run }) => (isPlain ? { text: run.text } : run)) }]
-    // An agent may ask too, when Claude's own turn is over.
-    const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [...sign('waiting for you', paint('? ', theme.med, true)), paint('Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
-    if (isOver) return [...(wait.length > 0 ? wait : done(turn)), ...warm(), ...alarm, ...changed, ...fails, ...agents, ...tasks]
+    if (isOver) return [...(wait.length > 0 ? wait : done(turn)), ...alarm, ...changed, ...fails, ...agents, ...tasks]
 
     // Those that run, the first ones first, and then those that wait for them. A command that is over may still wait for the others.
     const going = running.filter(({ tookMs }) => tookMs === null)
@@ -392,7 +401,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     })
     // Between two steps the last one stands there still, so that the row does not come and go.
     const rest: Part[] = turn === null || calls.length > 0 || waits !== null || loud.length > 0 ? [] : [{ rank: 2, isAgents: asked.length > 0, runs: asked.length > 0 ? [wheel, ...sign('agents'), dim(`Waiting for the agent${asked.length === 1 ? '' : 's'} ${lasted(now - Math.min(...asked.map(({ at }) => at)))}`)] : last !== undefined && isFresh(last) ? [wheel, ...sign('thinking'), dim('Thinking, last: '), ...nameAnd(last.name, last.about, letters), ...(last.ms < QUICK_MS ? [] : [dim(` ${lasted(last.ms)}`)])] : [wheel, ...sign('thinking'), dim('Thinking')] }]
-    return [...wait, ...(wait.length > 0 ? warm() : []), ...alarm, ...(waits === null ? calls : []), ...rest, ...agents, ...changed, ...fails, ...tasks]
+    return [...wait, ...alarm, ...(waits === null ? calls : []), ...rest, ...agents, ...changed, ...fails, ...tasks]
   }
 
   const ranks = partsOf(LONGEST).map(({ rank }) => rank).sort((a, b) => a - b)

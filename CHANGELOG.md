@@ -28,7 +28,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
   When a bar moves, a shine runs along that bar once, so you see which one went up. **Shine on change** in the `Settings` tab (`bars_shine=false`) switches it off.
 
-  Once Claude is done, the row tells how long the chat stays warm (`◔ Warm 9m`), and when it is cold how much the next message has to read again (`❄ Cold: your next message re-reads 170k`). **Warm or cold** in the `Settings` tab (`bars_warm=false`) switches it off.
+  Once Claude is done, the row ends with how long the chat stays warm (`◔ Warm 9m`), and when it is cold how much the next message has to read again (`❄ Cold: your next message re-reads 170k`). **Warm or cold** in the `Settings` tab (`bars_warm=false`) switches it off.
 
   **Emojis** in the same tab (`bars_emoji=true`) puts a small picture beside the row's words (`💭 Thinking`, `🔥 Warm 54m`, `📁 4 files changed`). Off as it comes, as not every terminal draws them well.
 
@@ -88,7 +88,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 - The suite now has 241 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
 - `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
-- The moving bars have 243 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- The moving bars have 244 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.
 
 ## [2.31.1] - 2026-12-27

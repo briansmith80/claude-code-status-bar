@@ -855,8 +855,8 @@ test('emojis stand beside the words for who switches them on', () => {
   expect(is(busy, 22).split('|').at(-1)).toBe('📁 1 file changed · 2 commands · ❌ 1 failed')
   busy = did(did(busy, 'Bash', fail, 22, 23, true), 'Bash', fail, 24, 25, true)
   const warm = { until: T + HOUR, keeps: HOUR, tokens: 170_000 }
-  expect(is(stopped(busy, T + 26 * S), 60, { warmth: warm }).split('|│|').slice(0, 3)).toEqual(['✅ Done in 26s: thinking 12s, tests 10s, commands 3s', '🔥 Warm 59m', '🚨 make failed 3 times in a row|▂▄✗✗✗|📁 1 file changed · 4 commands'])
-  expect([is(stopped(begun(IDLE, T), T + 9 * S, true), 4000, { warmth: warm }), is(paused(begun(IDLE, T), 'permission prompt', T), 9)]).toEqual(['⛔ Stopped after 9s|│|⛄ Cold: your next message re-reads 170k', '✋ Waiting for you 9s'])
+  expect(is(stopped(busy, T + 26 * S), 60, { warmth: warm }).split('|│|').slice(0, 3)).toEqual(['✅ Done in 26s: thinking 12s, tests 10s, commands 3s', '🚨 make failed 3 times in a row|▂▄✗✗✗|📁 1 file changed · 4 commands', '🔥 Warm 59m'])
+  expect([is(stopped(begun(IDLE, T), T + 9 * S, true), 4000, { warmth: warm }), is(paused(begun(IDLE, T), 'permission prompt', T), 9)]).toEqual(['⛔ Stopped after 9s|⛄ Cold: your next message re-reads 170k', '✋ Waiting for you 9s'])
   // Each is one sign, always two cells wide, and none is so new that an older computer has no picture of it.
   for (const [of, one] of Object.entries(EMOJIS)) expect([of, [...one].length, cellsIn(one), /^\p{Emoji_Presentation}$/u.test(one)]).toEqual([of, 1, 2, true])
   for (let columns = 200; columns > 20; columns -= 1) expect([columns, wideOf(busyRow({ busy, helpers: [], todo: '', warmth: null, columns, look: DEFAULT_LOOK, hasCounts: true, hasEmoji: true, isPlain: false, isStill: true }, T + 30 * S)) <= columns]).toEqual([columns, true])
@@ -1036,16 +1036,32 @@ test('the card of a mark tells which step it was', () => {
   expect([(at(x + 1, 31) as { lines: unknown[] }).lines.at(-1), (at(x + 1, 400) as { lines: unknown[] }).lines.at(-1), (at(x + 1) as { percent: string }).percent]).toEqual([{ text: 'Done just now', isAlarm: false }, { text: 'Done 6m ago', isAlarm: false }, '<1s'])
 })
 
+test('how long the chat stays warm is the last thing in the row, at every width that has room for it, and moves no card', () => {
+  let busy = begun(IDLE, T)
+  for (let i = 0; i < 9; i += 1) busy = did(busy, 'Bash', { command: `make ${i}` }, 2 * i, 2 * i + 2)
+  busy = stopped(busy, T + 20 * S)
+  for (const [keeps, says] of [[HOUR, /◔|●|◑|◕/], [1, /❄ Cold.* 170k$/]] as const) {
+    for (let columns = 200; columns > 20; columns -= 1) {
+      const scene = { busy, helpers: [], todo: '', warmth: { until: T + keeps, keeps, tokens: 170_000 }, columns, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }
+      const whole = plain(busyRow(scene, T + 30 * S))
+      expect([columns, cellsIn(whole) <= columns, whole.startsWith('✓ Done in 20s')]).toEqual([columns, true, true])
+      if (columns >= 30) expect([columns, says.test(whole), cellsIn(whole)]).toEqual([columns, true, columns])
+      const first = whole.search(/[▁-█]/)
+      if (first >= 0) expect([columns, markCard(scene, first, T + 30 * S)?.title, markCard(scene, first - 1, T + 30 * S)]).toEqual([columns, 'Bash', null])
+    }
+  }
+})
+
 test('once Claude is done the row tells how long the chat stays warm, and what a cold one costs', () => {
   const done = stopped(begun(IDLE, T), T)
-  const warm = (at: number, columns = 150, more: { tokens?: number; keeps?: number; is?: Busy } = {}): string => row(more.is ?? done, at, columns, { warmth: { until: T + (more.keeps ?? HOUR), keeps: more.keeps ?? HOUR, tokens: more.tokens ?? 170_000 } }).split('|│|').slice(1).join()
+  const warm = (at: number, columns = 150, more: { tokens?: number; keeps?: number; is?: Busy } = {}): string => row(more.is ?? done, at, columns, { warmth: { until: T + (more.keeps ?? HOUR), keeps: more.keeps ?? HOUR, tokens: more.tokens ?? 170_000 } }).split('|').slice(1).join('|')
   expect([1, 1000, 2000, 3000, 3541, 3600].map(at => warm(at))).toEqual(['● Warm 59m', '◕ Warm 43m', '◑ Warm 26m', '◔ Warm 10m', '◔ Warm 59s', '❄ Cold: your next message re-reads 170k'])
   expect([100, 60].map(columns => warm(9999, columns))).toEqual(['❄ Cold: re-reads 170k', '❄ Cold 170k'])
   expect([warm(1, 150, { keeps: 300_000 }), warm(9999, 150, { tokens: 19_999 }), row(done, 9999)]).toEqual(['● Warm 4m', '', '✓ Done'])
   // Not while Claude works, as each request makes it warm again, but while it waits for the person.
   expect([warm(9999, 150, { is: begun(IDLE, T) }), warm(100, 150, { is: paused(begun(IDLE, T), 'permission prompt', T) })]).toEqual(['', '● Warm 58m'])
   const last = (at: number): unknown => busyRow({ busy: done, helpers: [], todo: '', warmth: { until: T + HOUR, keeps: HOUR, tokens: 170_000 }, columns: 150, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }, T + at * S).at(-1)
-  expect([last(2999), last(3001)]).toEqual([{ text: '  │  ◔ Warm 10m', dim: true }, { text: '◔ Warm 9m', color: DEFAULT_LOOK.theme.med }])
+  expect([last(2999), last(3001)]).toEqual([{ text: '◔ Warm 10m', dim: true }, { text: '◔ Warm 9m', color: DEFAULT_LOOK.theme.med }])
 })
 
 test('the row knows from Claude Code how long the chat stays warm', async ($, on) => {
