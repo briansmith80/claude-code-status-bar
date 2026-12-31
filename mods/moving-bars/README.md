@@ -145,7 +145,7 @@ Click a bar and then `Settings`, or type `/bars settings`. The first page has wh
 Good to know:
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
-- `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows everything in the list but **Claude status**, which you switch on yourself.
+- `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows every part. Neither look touches **Claude status**, **Emojis** or **Update by itself**: those are off until you switch them on yourself.
 - **Claude status** warns you of trouble at Claude, and shows nothing while all is well. The status bar then asks the public page `status.claude.com` every few minutes, and sends nothing about you. It is off until you switch it on.
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.

@@ -94,10 +94,10 @@ An optional add-on: your context, 5-hour and weekly limits as bars that move, ri
 - **They fill smoothly while Claude works**, and rest when nothing happens.
 - **The upright line** is an even pace on the two limits, and the point where Claude Code compacts on the context.
 - **They pulse when it is time to look**: over an even pace, or within 20k tokens of a compact. The words change to `▲` and what is left.
-- **Point at a bar** for a small card: when the limit resets and whether it lasts at this speed. **Click a bar**, or type `/bars panel`, for a panel with what fills your context, what the chat cost so far, and the settings.
-- **No file to edit.** `/bars settings` opens a tab with a switch for each part, a theme, and two ready looks: **Simple** (the model and the bars) or **Full**.
+- **Point at a bar** for a small card: when the limit resets and whether it lasts at this speed. **Click a bar**, or type `/bars panel`, for a panel beside the chat with what fills your context, what the chat cost so far, your agents and the settings.
+- **No file to edit.** `/bars settings` opens a tab with what most people change on its first page and the rest under **More settings**: a switch for each part, a theme, emojis, and two ready looks, **Simple** (the model and the bars) or **Full**.
 - **One message when a limit reaches 90%**: when it runs out at this speed and when it resets.
-- **A row for Claude's work**: what runs and how far it is, a mark for each step, how many files changed and commands ran, where the time went, and how long the chat stays warm before the next message costs more. **The agent list** gets the same look: the name, model, time, context and cost of each agent.
+- **A row for Claude's work**: what runs and how far it is, a mark for each step, how many files changed and commands ran, where the time went, and how long the chat stays warm before the next message costs more. **Your agents** are counted there too: point at them to see what each one does, or click for all about them. The agent list under the message box gets the same look, or switch it off.
 
 Install it in Claude Code 2.1.358 or newer:
 
