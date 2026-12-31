@@ -405,6 +405,8 @@ let inCard: Promo | null = null
 /** Which of the status bar's own words stand above, and how many columns those left of the bars take. */
 let raisedAbove: Above[] = []
 let leadWide = 0
+/** Whether the row that tells of the agents is on the screen. Until it is, and where it has no room, Claude Code's list of them is never hidden. */
+let isTelling = false
 /** What `lower` is to be, and as it was written down last, or undefined when that is unsure. And whether the status bar's place has a row for it. */
 let lowering: Lower | null = null
 let loweredAs: string | undefined
@@ -526,7 +528,10 @@ async function lookAtHelpers($: EngineInterface): Promise<void> {
   const busyOnes = own?.filter(isAtWork) ?? []
   // Claude Code forgets one that is over after a while. Told it is until the person's next message all the same, without a chat to open.
   const lost = before.filter(({ id, ended }) => ended !== undefined && own?.some(one => one.id === id) !== true).map(({ id: _, ...one }): Helper => one)
-  const at = own === undefined ? before : [...busyOnes, ...[...own.filter(one => !isAtWork(one)), ...lost].sort((a, b) => b.at - a.at).slice(0, Math.max(0, HELPERS - busyOnes.length))]
+  const over = [...(own?.filter(one => !isAtWork(one)) ?? []), ...lost].sort((a, b) => b.at - a.at)
+  const news = over.filter(({ ended }) => ended !== undefined)
+  // Only those that are no news have to go when there are many.
+  const at = own === undefined ? before : [...busyOnes, ...news, ...over.filter(one => !news.includes(one)).slice(0, Math.max(0, HELPERS - busyOnes.length - news.length))]
   misses = own === undefined ? misses + 1 : 0
   // Where nobody can say whether the panel is open, it may be.
   const isTabOpen = async (): Promise<boolean> => (await read($, tab)) === 'agents' && (await $.ui.panes().catch(() => null))?.some(({ id, isPlaced }) => id === PANEL && isPlaced) !== false
@@ -903,6 +908,7 @@ export const register: Register = on => {
       isWatched = undefined
       if (e.surface === 'terminal') {
         barsAbove = []
+        isTelling = false
         raisedAbove = []
         standAbove($, now)
       }
@@ -914,6 +920,7 @@ export const register: Register = on => {
     // Only a terminal has a status bar under the message box: there they move then, and nothing stands here.
     if (e.surface === 'terminal' && hasBar && isUnder(conf)) {
       barsAbove = []
+      isTelling = false
       raisedAbove = []
       inCard = promo
       wasRunning = isRunning(promo, now)
@@ -957,8 +964,10 @@ export const register: Register = on => {
     }
     if (!isOn) {
       isWatched = undefined
+      if (e.surface === 'terminal') isTelling = false
       return next(e)
     }
+    if (e.surface === 'terminal') isTelling = hasBusy && isLive && !e.props.isCollapsed
 
     if (e.surface === 'vscode') {
       await read($, minute)
@@ -1222,7 +1231,7 @@ export const register: Register = on => {
     try {
       const now = await $.clock.now()
       const [{ look, isPlain, conf, hasBar }, picked] = await Promise.all([dressNow($, now), modeNow($)])
-      if (picked !== 'off' && e.surface === 'terminal' && isListHidden(conf, hasBar)) return await next({ ...e, props: { ...e.props, isHidden: true } })
+      if (picked !== 'off' && e.surface === 'terminal' && isTelling && isListHidden(conf, hasBar)) return await next({ ...e, props: { ...e.props, isHidden: true } })
       if (picked === 'off' || !isSet(conf, 'subagent_rows')) return await next(e)
       const listed = new Set(e.props.rowIds)
       const known = await $.agent.list().catch(() => [])

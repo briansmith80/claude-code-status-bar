@@ -252,12 +252,43 @@ test('that they are done stands there until the next message of the person, what
   await ui.unmount()
 })
 
+test('one that worked the longest is still told when many others ended before it', async ($, on) => {
+  const { clock } = paned(on)
+  const all = (status: string): object[] => [listed('long', { startTime: 1, description: 'The long one', status: status === 'completed' ? 'failed' : status }), ...Array.from({ length: 25 }, (_, i) => listed(`s${i}`, { startTime: 100 + i, status }))]
+  let now = all('running')
+  on('agent.list', () => ({ value: now }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  await $.command.run({ command: 'bars', args: 'agents' } as never)
+  await clock.settle()
+  now = all('completed')
+  await clock.advance(5000)
+  await clock.settle()
+  const panel = (await $.ui.mount(pane('terminal'))) as never as Panel
+  expect((await wordsIn(panel)).includes('The long one|Failed')).toBe(true)
+  await panel.unmount()
+})
+
 test("Claude Code's list of agents can be hidden, but only while the row above tells of them", async ($, on) => {
   const off = changed('', { bars_agent_list: false })
   expect([isListHidden('', true), isListHidden(off, true), isListHidden(changed(off, { show_activity: false }), true), isListHidden(changed(off, { bars_under: true }), true), isListHidden(changed(off, { bars_under: true }), false)]).toEqual([false, true, false, false, true])
   const hidden: unknown[] = []
   on('ui.render', { component: 'AgentRow' }, (_, e, next) => (hidden.push((e.props as { isHidden: boolean }).isHidden), next(e)))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
   const { rowOf } = await agentList($, on, { conf: 'bars_agent_list=false\n' })
+  // No row above yet, so the list stays.
+  expect(await rowOf(0)).toContain('Count files slowly')
+  expect(hidden).toEqual([])
+  await $.turn.start({ turnId: 't' } as never)
+  const ui = await $.ui.mount(band('terminal'))
   await rowOf(0)
+  expect(hidden).toEqual([true])
+  await ui.unmount()
+  // Put away with the [-], or with no room for the row, the list is there again.
+  for (const more of [{ isCollapsed: true }, { maxRows: 1 }]) {
+    const other = await $.ui.mount(band('terminal', more))
+    await rowOf(0)
+    await other.unmount()
+  }
   expect(hidden).toEqual([true])
 })
