@@ -37,7 +37,7 @@ Claude Code warns you about your rate limit and your full context window only on
 - **Usage promotions**: when Claude runs one, such as 2x usage, a badge shows it with the time left, then goes away by itself.
 - **New: [moving bars](#moving-bars)**, an optional add-on. Your context and limits as bars that fill while Claude works, above the message box. It also works in the desktop app's Code tab.
 
-Pure bash (3.2 and up, so stock macOS works), no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash). Every network call runs in the background, so the bar itself never blocks. Backed by 390+ automated tests on all three platforms (plus ShellCheck) in CI.
+Pure bash (3.2 and up, so stock macOS works), no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash). Every network call runs in the background, so the bar itself never blocks. Backed by 240+ automated tests on all three platforms (plus ShellCheck) in CI.
 
 | | Where it shows |
 |---|---|
@@ -97,7 +97,7 @@ An optional add-on: your context, 5-hour and weekly limits as bars that move, ri
 - **Point at a bar** for a small card: when the limit resets and whether it lasts at this speed. **Click a bar**, or type `/bars panel`, for a panel with what fills your context, what the chat cost so far, and the settings.
 - **No file to edit.** `/bars settings` opens a tab with a switch for each part, a theme, and two ready looks: **Simple** (the model and the bars) or **Full**.
 - **One message when a limit reaches 90%**: when it runs out at this speed and when it resets.
-- **The agent list** is written in the same look: the name, model, time, context and cost of each agent.
+- **A row for what the chat doesn't show**: slow commands, ones that keep failing, and the files Claude changed. **The agent list** gets the same look: the name, model, time, context and cost of each agent.
 
 Install it in Claude Code 2.1.358 or newer:
 
@@ -246,7 +246,7 @@ There are a lot of Claude Code status lines now, and the big ones are good. This
 | Marks the auto-compact point and warns before it | ✅ | – | ⚠️ as a percentage | ⚠️ as a percentage |
 | Warning when Claude itself has problems | ✅ opt-in | – | ✅ | – |
 | Live tools, subagents and todos | ✅ | ✅ | – | – |
-| Automated tests on macOS, Linux and Windows | ✅ 390+ | ✅ | ⚠️ Linux | ⚠️ Linux |
+| Automated tests on macOS, Linux and Windows | ✅ 240+ | ✅ | ⚠️ Linux | ⚠️ Linux |
 
 <sub>From each project's public docs and test setup on 26 December 2026. "–" means we didn't find it there. They change quickly, so check their repos, and tell us if a cell is wrong.</sub>
 

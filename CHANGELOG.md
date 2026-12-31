@@ -18,7 +18,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
   Then type `/bars demo`. If nothing shows, start Claude Code again.
 
-  Point at a bar for a small card with more: when the limit resets, where an even pace would be and whether it lasts, or how much room is left before a compact.
+  Point at a bar for a small card with more: when the limit resets, where an even pace would be and whether it lasts, or how much room is left before a compact. The card of one model's weekly limit says that it also counts in your weekly limit.
 
   Click a bar, or type `/bars panel`, for a panel beside the chat: all of that at once, what fills your context, what the chat cost so far, and a button to compact it, which asks first.
 
