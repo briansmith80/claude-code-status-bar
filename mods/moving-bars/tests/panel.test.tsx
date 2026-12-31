@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { WORDS_WIDE, wordsOf } from '../hooks/card'
 import { DEMO_CLOSE_MS } from '../hooks/demo'
 import { bonusOf, promoFrom } from '../hooks/promo'
+import { liftOf } from '../hooks/float'
 import { advance, begin, CARD_MS, cardAt, step } from '../hooks/motion'
 import { boxesOf } from '../hooks/smooth'
 import { DEFAULT_LOOK } from '../hooks/theme'
@@ -129,6 +130,43 @@ test('pointing at a bar floats its card, and moving away takes it back', async (
     expect(await cardIn($, beside(surface))).toBe(null)
     await ui.unmount()
   }
+})
+
+type Floated = { findAll: (query: object) => Promise<{ props: { bottom?: number } }[]>; resize: (size: object) => Promise<void>; setBeneath: (shapes: never[]) => Promise<void>; unmount: () => Promise<void> }
+test('a card stands clear of the lines Claude Code keeps for itself', async ($, on) => {
+  const at = (y: number, rows = 1, kind = 'interface') => ({ x: 0, y, columns: 40, rows, kind }) as never
+  // 18 rows for a card of 6. The chat is painted over, so it moves nothing.
+  expect(liftOf(18, 6, [])).toBe(0)
+  expect(liftOf(18, 6, [at(0, 18, 'conversation')])).toBe(0)
+  expect(liftOf(18, 6, [at(17)])).toBe(1)
+  expect(liftOf(18, 6, [at(14)])).toBe(4)
+  // Two lines with too little between them.
+  expect(liftOf(18, 6, [at(17), at(12)])).toBe(6)
+  expect(liftOf(18, 6, [at(11)])).toBe(0)
+  // Nowhere is free: where the least of it is hidden. No room to move at all: where it was.
+  expect(liftOf(8, 6, [at(6, 2), at(1)])).toBe(2)
+  expect(liftOf(6, 6, [at(5)])).toBe(0)
+
+  on('ui.render', { component: 'BesidePrompt' }, (() => ({ type: 'Box', props: {}, children: [] })) as never)
+  const clock = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount(band('terminal'))
+  await (ui as never as Ui).advance(120)
+  await (ui as never as Point).pointer({ type: 'move', x: 3, y: 0 })
+  const cell = (await $.ui.mount(beside('terminal'))) as never as Floated
+  const bottom = async (): Promise<number | undefined> => (await cell.findAll({ type: 'Box', in: 'card' })).find(one => one.props.bottom !== undefined)?.props.bottom
+  // Nothing before it has a size, so it never jumps.
+  await cell.resize({ columns: 0, rows: 0 })
+  expect(await bottom()).toBe(undefined)
+  await cell.resize({ columns: 40, rows: 18 })
+  expect(await bottom()).toBe(0)
+  await cell.setBeneath([at(16)])
+  expect(await bottom()).toBe(2)
+  await cell.setBeneath([])
+  expect(await bottom()).toBe(0)
+  await cell.unmount()
+  await ui.unmount()
 })
 
 test('a limit\'s card tells the promotion where there is a row for it', async ($, on) => {

@@ -280,7 +280,7 @@ export async function cardIn($: Engine, input: never): Promise<{ text: string; r
   if (ui === null) return null
   const boxes = (await ui.findAll({ type: 'Box' })) as unknown as { props: { position?: string; right: number } }[]
   const card = boxes.find(({ props }) => props.position === 'absolute')
-  const words = ((await ui.findAll({ type: 'Text' })) as unknown as { text: string }[]).map(one => one.text).join('|')
+  const words = card === undefined ? '' : ((await ui.findAll({ type: 'Text', in: 'card' } as never)) as unknown as { text: string }[]).map(one => one.text).join('|')
   await ui.unmount()
   return card === undefined ? null : { text: words, right: card.props.right }
 }

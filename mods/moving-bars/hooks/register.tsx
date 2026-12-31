@@ -6,6 +6,8 @@ import { agentRow, isOver, levelOf, namesWide } from './agents'
 import { leftBelow, saidBy, todoOf, withoutBars } from './below'
 import { begun, clean, countsIn, ended, halted, IDLE, paused, ran, recounted, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
+import { FRAME_ROWS, rowsOf } from './float'
+import type { Floating } from './float'
 import { blockIn, changed, countingIn, goneIn, hiddenIn, isSet, isSplit, isUnder, SETTINGS, withBlock } from './conf'
 import type { Picks } from './conf'
 import { DEMO_CLOSE_MS, demoAt, DEMO_MS } from './demo'
@@ -619,8 +621,8 @@ async function compactNow($: EngineInterface): Promise<void> {
 
 /** The card with its border and a blank on each side. */
 const CARD_WIDE = WORDS_WIDE + 4
-/** The border and the title. */
-const FRAME_ROWS = 3
+/** So far up the card may go to get clear of Claude Code's own lines. */
+const LIFT_ROWS = 12
 /** A limit's three lines, and the promotion's or the note of one model's: no limit has both. In less the promotion stays in the status bar. */
 const CARD_ROWS = FRAME_ROWS + 4
 
@@ -1073,27 +1075,20 @@ export const register: Register = on => {
       standAbove($, now)
     }
     const card = await read($, pointed)
-    if (card === null || card.surface !== e.surface) return next(e)
+    if (card === null || card.surface !== e.surface || (e.surface !== 'terminal' && e.surface !== 'desktop')) return next(e)
     if (floatColumns < CARD_WIDE || floatRows < card.lines.length + FRAME_ROWS || !(await showing($, await $.clock.now(), true)).isOn) return next(e)
     // It starts where its bar starts, or as near to that as it may. The terminal keeps it to the 40 columns on the right.
     const row = e.surface === 'terminal' ? (e.viewport?.columns ?? card.columns) : card.columns
     const right = Math.max(0, Math.min(floatColumns, Math.round(row - card.left)) - CARD_WIDE)
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Client } = $.ui.resolve(e)
+    const hasRow = floatRows > card.lines.length + FRAME_ROWS
+    const { title, percent, isHigh, lines } = card
+    const floating: Floating = { title, percent, isHigh, lines, note: hasRow ? card.note : null, bonus: hasRow ? card.bonus : null }
 
     return (
       <Box width={0}>
-        <Box position="absolute" anchor="above" right={right} width={CARD_WIDE} flexDirection="column" borderStyle="round" borderColor="promptBorder" paddingX={1}>
-          <Box justifyContent="space-between">
-            <Text bold>{card.title}</Text>
-            <Text bold {...(card.isHigh && { color: 'error' })}>
-              {card.percent}
-            </Text>
-          </Box>
-          {card.lines.map(({ text, isAlarm }) => (
-            <Text {...(isAlarm && { color: 'error' })}>{text}</Text>
-          ))}
-          {card.note !== null && floatRows > card.lines.length + FRAME_ROWS && <Text>{card.note}</Text>}
-          {card.bonus !== null && floatRows > card.lines.length + FRAME_ROWS && <Text color="success">{card.bonus}</Text>}
+        <Box position="absolute" anchor="above" right={right} width={CARD_WIDE}>
+          <Client key="card" module="./float.tsx" width={CARD_WIDE} height={Math.min(floatRows, rowsOf(floating) + LIFT_ROWS)} props={floating} />
         </Box>
       </Box>
     )
