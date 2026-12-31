@@ -51,3 +51,42 @@ JSON='{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_perc
   [ "$status" -eq 0 ]
   assert_plain_contains "Opus"
 }
+
+wizard_block() {
+  awk -v n="$2" '/^```bash/{++i; next} /^```/{if(i==n) exit} i==n' "$REPO_ROOT/commands/$1.md"
+}
+
+@test "setup stops on missing plugin or failed copy and records the version last" {
+  local profile="$TEST_HOME/my profile" plugin
+  plugin="$profile/plugins/cache/claude-code-status-bar/claude-code-status-bar/1"
+  mkdir -p "$profile"
+  export CLAUDE_CONFIG_DIR="$profile" HOME="$TEST_HOME"
+  run bash -c "$(wizard_block setup 1)"
+  [ "$status" != 0 ]
+  [ ! -e "$profile/statusline-command.sh" ]
+  mkdir -p "$plugin"
+  echo 3.1.0 > "$plugin/VERSION"
+  echo new > "$plugin/statusline-command.sh"
+  echo template > "$plugin/statusline.conf.example"
+  run bash -c 'cp() { case "$1" in *example) return 1 ;; esac; command cp "$@"; }
+'"$(wizard_block setup 1)"
+  [ "$status" != 0 ]
+  [ ! -e "$profile/.statusline-version" ]
+  run bash -c "$(wizard_block setup 1)"
+  [ "$status" = 0 ]
+  grep -q new "$profile/statusline-command.sh"
+  grep -q 3.1.0 "$profile/.statusline-version"
+}
+
+@test "wizard commands use the selected profile with spaces in fresh shells" {
+  export CLAUDE_CONFIG_DIR="$TEST_HOME/my profile" HOME="$TEST_HOME"
+  mkdir "$CLAUDE_CONFIG_DIR"
+  echo 'echo "selected $1"' > "$CLAUDE_CONFIG_DIR/statusline-command.sh"
+  run bash -c "$(wizard_block setup 2)"
+  [[ "$output" == *'Command: bash "'*'/my profile/statusline-command.sh"'* ]] || return 1
+  run bash -c "$(wizard_block setup 3)"
+  [[ "$output" == *selected* ]] || return 1
+  run bash -c "$(wizard_block configure 2)"
+  [ "$output" = "selected --demo" ]
+  ! grep -F '~/.claude/statusline.conf' "$REPO_ROOT"/commands/{setup,configure}.md
+}

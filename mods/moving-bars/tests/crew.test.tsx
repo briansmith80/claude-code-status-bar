@@ -2,13 +2,13 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { begun, IDLE, rowAt, started } from '../hooks/busy'
+import { begun, hushed, IDLE, rowAt, started } from '../hooks/busy'
 import { cellsIn } from '../hooks/cells'
 import { changed, isListHidden } from '../hooks/conf'
 import { crewCard } from '../hooks/crew'
 import { DEFAULT_LOOK } from '../hooks/theme'
 import type { Helper } from '../types'
-import { agentList, answered, band, beside, cardIn, listed, pane, paned, row, S, start, T, wordsIn } from './lab'
+import { agentList, agentText, answered, band, beside, cardIn, listed, pane, paned, row, S, start, T, wordsIn, worker } from './lab'
 import type { Panel, Point, Ui } from './lab'
 
 const helper = (about: string, more: Partial<Helper> = {}): Helper => ({ id: about, about, at: T, isListed: true, status: 'running', doing: 'Reads the parser', type: 'Explore', model: 'Haiku', tokens: 75_300, window: 200_000, usd: 0.034, ...more })
@@ -291,4 +291,34 @@ test("Claude Code's list of agents can be hidden, but only while the row above t
     await other.unmount()
   }
   expect(hidden).toEqual([true])
+})
+
+test('a very long name full of such words is looked through at once, and an agent\'s own row hides a password too', () => {
+  for (const one of ['--key-', 'secret_key_', 'key', '-', 'token ', 'key=']) {
+    const from = performance.now()
+    hushed(one.repeat(4000))
+    expect([one, performance.now() - from < 200]).toEqual([one, true])
+  }
+  expect(agentText(worker({ label: 'Running PGPASSWORD=hunter2 psql' }))).toMatch(/PGPASSWORD=\*\*\* psql/)
+})
+
+test('many agents that report at once are looked at once, and the row is handed only so much of them', async ($, on) => {
+  const { clock } = paned(on)
+  let asked = 0
+  let status = 'running'
+  on('agent.list', () => ((asked += 1), { value: Array.from({ length: 400 }, (_, i) => listed(`a${i}`, { status, startTime: Date.now(), description: 'long '.repeat(15) })) }) as never)
+  on('agent.report', (_, e) => ({ text: (e as { text: string }).text }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  status = 'completed'
+  asked = 0
+  for (let i = 0; i < 50; i += 1) await $.agent.report({ agentId: `a${i}`, text: 'x' } as never)
+  await clock.advance(400)
+  await clock.settle()
+  expect(asked).toBe(1)
+})
+
+test('the little wheel only takes its time while it shows', () => {
+  const at = (helpers: Helper[]): boolean => rowAt({ busy: begun(IDLE, T), helpers, todo: '', warmth: null, columns: 120, look: DEFAULT_LOOK, hasCounts: false, isPlain: false, isStill: false }, T + S).isTurning
+  expect([at([]), at([helper('Look for bugs', { isListed: false })])]).toEqual([true, false])
 })

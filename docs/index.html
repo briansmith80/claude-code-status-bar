@@ -611,7 +611,7 @@
   <section id="install" class="reveal">
     <div class="wrap">
       <h2>Install</h2>
-      <p class="sub">At the end the installer asks <b>Add the moving bars too?</b> Press Enter for yes, then start Claude Code again. The status bar appears after the next Claude Code response, not immediately.</p>
+      <p class="sub">On Claude Code 2.1.358 or newer the installer asks <b>Add the moving bars too?</b> Press Enter for yes, or type <code>n</code> for no. After a yes, start Claude Code again. The status bar appears after the next Claude Code response, not immediately.</p>
       <div class="tabbar" role="tablist">
         <button type="button" role="tab" id="tab-mac" aria-controls="panel-mac" data-tab="mac" aria-selected="true">macOS / Linux</button>
         <button type="button" role="tab" id="tab-win" aria-controls="panel-win" data-tab="win" aria-selected="false">Windows</button>
@@ -642,7 +642,7 @@
           <p class="note" style="margin-top:12px;text-align:left">In the desktop app <code>/plugin</code> does not run: click <b>+</b> next to the message box, then <b>Plugins</b>, <b>Add marketplace</b> with <code>briansmith80/claude-code-status-bar</code>, then <b>Add plugin</b>. An install from a terminal or a shell shows in the desktop app too.</p>
         </div>
       </div>
-      <p class="note">Re-running either installer is always safe, and it is also how you update the status bar. The add-ons <a href="#updating">update in Claude Code itself</a>. After installing, preview a theme with <code>bash ~/.claude/statusline-command.sh <span style="white-space:nowrap">--demo</span></code>.</p>
+      <p class="note">Re-running either installer is safe, and it is also how you update the status bar. It keeps your <code>statusline.conf</code>. The add-ons <a href="#updating">update in Claude Code itself</a>. After installing, preview a theme with <code>bash ~/.claude/statusline-command.sh <span style="white-space:nowrap">--demo</span></code>.</p>
     </div>
   </section>
 
@@ -650,7 +650,7 @@
   <section id="updating" class="reveal">
     <div class="wrap">
       <h2>Updates take one command, or none</h2>
-      <p class="sub">A background check every 6 hours, a clickable update notice, and an atomic self-update that never touches your config.</p>
+      <p class="sub">A background check every 6 hours, a clickable update notice, and a self-update that checks every file before it swaps it in and keeps your config.</p>
       <div class="two">
         <div>
           <div class="barbox" aria-hidden="true"><div class="bar"><span class="em">... &#9474; 12m &#9474; $0.45</span>  <span class="ad">&#8593; 2.18.1</span></div></div>

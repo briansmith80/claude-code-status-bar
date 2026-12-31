@@ -290,6 +290,7 @@ wait_for_file_gone() {
   : > "$d/.statusline-update-cache.lock"; : > "$d/.statusline-activity-cache.abcd1234"
   : > "$d/.statusline-node-path"; : > "$d/.statusline-compact-cache"
   mkdir -p "$d/.statusline-autoupdate.lock"
+  touch -t 200001010000 "$d/.statusline-autoupdate.lock"
   run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Removed installed files"* ]] || return 1

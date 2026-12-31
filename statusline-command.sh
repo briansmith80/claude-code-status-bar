@@ -388,11 +388,22 @@ sums_match() {
   [ -n "$actual" ] && [ "$actual" = "$expected" ]
 }
 
+clean_update_files() {
+  local name f
+  for name in statusline-command.sh statusline-helper.js statusline-subagent.js statusline.conf.example SHA256SUMS statusline-version; do
+    for f in "$SCRIPT_DIR/.$name.update."[0-9]*; do
+      case "${f#"$SCRIPT_DIR/.$name.update."}" in *[!0-9]*) continue ;; esac
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      find "$f" -maxdepth 0 -type f "$@" -delete 2>/dev/null || true
+    done
+  done
+}
+
 perform_self_update() {
   local new_ver="$1" f g failed="" sums_tmp have_sums=false
   local files="statusline-command.sh statusline-helper.js statusline-subagent.js"
   # Self-heal staging files left behind by a previously killed attempt.
-  find "$SCRIPT_DIR" -maxdepth 1 -name '*.update.*' -mmin +60 -delete 2>/dev/null || true
+  clean_update_files -mmin +60
   for f in $files; do
     if ! http_get "${REPO_RAW}/${f}" 20 > "${SCRIPT_DIR}/.${f}.update.$$" 2>/dev/null \
        || [ ! -s "${SCRIPT_DIR}/.${f}.update.$$" ]; then
@@ -435,8 +446,6 @@ perform_self_update() {
     fi
   done
   chmod +x "${SCRIPT_DIR}/statusline-command.sh" 2>/dev/null || true
-  printf '%s\n' "$new_ver" > "${SCRIPT_DIR}/.statusline-version"
-  echo "  ✓ .statusline-version -> ${new_ver}"
   # Best-effort: refresh the commented config template, and seed statusline.conf
   # from it on first run ONLY — never overwrite an existing user config. Failure
   # here never affects the update (the script + helpers are already in place).
@@ -453,25 +462,32 @@ perform_self_update() {
     fi
   fi
   rm -f "$ex_tmp" "$sums_tmp" 2>/dev/null || true
-  return 0
+  local staged="$VERSION_FILE.update.$$"
+  if [ -d "$VERSION_FILE" ] || ! printf '%s\n' "$new_ver" > "$staged" || ! mv -f "$staged" "$VERSION_FILE"; then
+    rm -f "$staged" || true
+    echo "  Could not record the new version."
+    return 1
+  fi
+  echo "  ✓ .statusline-version -> ${new_ver}"
 }
 
-# Opt-in background auto-update driver. Serialises with a lock dir so parallel
-# sessions don't all download at once, runs the self-update, then clears the
-# update cache so the notice disappears on the next render. Silent by design;
-# any failure leaves the install intact.
-# Usage: run_auto_update REMOTE_VERSION
-run_auto_update() {
-  local lock="${SCRIPT_DIR}/.statusline-autoupdate.lock"
+take_update_lock() {
+  update_lock="$SCRIPT_DIR/.statusline-autoupdate.lock"
+  local lock="$update_lock"
   # Clear a stale lock left by a killed process (a download never takes 10 min).
   if [ -d "$lock" ]; then
     find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
   fi
-  mkdir "$lock" 2>/dev/null || return 0   # another session is already updating
+  mkdir "$lock" 2>/dev/null || { echo "Status bar update or uninstall in progress." >&2; return 1; }
+  trap 'rmdir "$update_lock" 2>/dev/null || true' EXIT
+}
+
+run_auto_update() (
+  take_update_lock || exit 0
+  [ -f "$SCRIPT_DIR/statusline-command.sh" ] || exit 0
   umask 077
   if perform_self_update "$1"; then rm -f "$UPDATE_CACHE_FILE"; fi
-  rmdir "$lock" 2>/dev/null || true
-}
+)
 
 # Parse an ISO 8601 timestamp (or pass through a raw epoch) to epoch
 # seconds in REPLY. Raw epochs short-circuit with zero forks — that is the
@@ -559,6 +575,7 @@ case "${1:-}" in
     exit 0
     ;;
   --update)
+    take_update_lock || exit 1
     # Manual self-update. The download/swap (and its safety properties) live
     # in perform_self_update, shared with the opt-in auto_update path.
     echo "Checking latest..."
@@ -576,11 +593,11 @@ case "${1:-}" in
     umask 077
     if perform_self_update "$remote_version"; then
       rm -f "$UPDATE_CACHE_FILE"
-      echo "statusline.conf and settings.json left untouched."
+      echo "Existing statusline.conf and settings.json kept."
       echo "Done. New version active on next render."
       exit 0
     fi
-    echo "  Update aborted; nothing was changed. Update manually:"
+    echo "  Update incomplete. Update manually:"
     echo "    curl -fsSL ${REPO_RAW}/install.sh | bash"
     exit 1
     ;;
@@ -981,6 +998,8 @@ _env_above="${STATUSLINE_ABOVE:-}"
 STATUSLINE_CONF="${SCRIPT_DIR}/statusline.conf"
 # shellcheck disable=SC1090
 [ -f "$STATUSLINE_CONF" ] && . "$STATUSLINE_CONF"
+shopt -u failglob nullglob
+set +f
 
 # Apply the env override after the conf so it always wins. A STATUSLINE_THEME
 # line in the conf is therefore a harmless no-op (it's an environment-only knob,
@@ -1112,7 +1131,6 @@ case "${1:-}" in
     )
     UNINSTALL_DIRS=(
       "${SCRIPT_DIR}/.statusline-transcript-cache"
-      "${SCRIPT_DIR}/.statusline-autoupdate.lock"
       "${SCRIPT_DIR}/.statusline-sessions"
     )
     echo "This will remove the following files:"
@@ -1133,6 +1151,8 @@ case "${1:-}" in
     read -r -p "Continue? [y/N] " response || response=""
     case "$response" in
       y|Y)
+        take_update_lock || exit 1
+        clean_update_files
         for f in "${UNINSTALL_FILES[@]}"; do
           rm -f "$f"
         done
@@ -1561,6 +1581,13 @@ visible_width() {
   pat='\\033\[[0-9;]*[a-zA-Z]'
   while [[ $s =~ $pat ]]; do s="${s//"${BASH_REMATCH[0]}"/}"; done
   REPLY=${#s}
+  visible_text="$s"
+}
+
+hint_width_known() {
+  local odd="${1//[[:ascii:]]/}"
+  odd="${odd//[│→✓✗⚒░█…·─▶⠋⠙⠸⠴✦▲↑↓↱⑂⇄⏱●◆▸≡⊞]/}"
+  [ -z "$odd" ]
 }
 
 # ── Extract Fields ────────────────────────────────────────────
@@ -2240,6 +2267,10 @@ if [ "$show_activity" = "true" ] && [ -n "$transcript_path" ] && [ -f "$transcri
     # time-based transition is due (elapsed tick, completion-flash expiry, recent
     # age-out). Otherwise the cached line is still correct.
     spawn_helper=false
+    if [ "$HELPER_SCRIPT" -nt "$ACTIVITY_SEEN_FILE" ]; then
+      spawn_helper=true
+      [ ! -f "$ACTIVITY_SEEN_FILE" ] || cached_act_ts=0
+    fi
     [ ! -f "$ACTIVITY_CACHE_FILE" ] && spawn_helper=true
     [ "$transcript_path" -nt "$ACTIVITY_SEEN_FILE" ] && spawn_helper=true
     if [ "$cached_act_next" -gt 0 ] 2>/dev/null && [ "$NOW_EPOCH" -ge "$cached_act_next" ]; then spawn_helper=true; fi
@@ -2360,7 +2391,8 @@ if [ "$stdin_usage" = "false" ]; then
   if [ "$show_usage_5h" = "true" ] || [ "$show_usage_7d" = "true" ]; then
     oauth_wanted=true
   fi
-elif [ "$usage_scoped" = "true" ] && { [ "$show_usage_7d" = "true" ] || { [ -n "$session_id" ] && [ "${_env_above%% *}" = "$session_id" ]; }; }; then
+fi
+if [ "$usage_scoped" = "true" ] && { [ "$show_usage_7d" = "true" ] || { [ -n "$session_id" ] && [ "${_env_above%% *}" = "$session_id" ]; }; }; then
   # The moving bars mod has a bar of its own for that limit, also without the
   # weekly one, and reads it from the cache. Only in its own session: another
   # Claude Code started from there inherits the variable.
@@ -2781,6 +2813,11 @@ if [ -n "$_env_above" ] && [ -n "$session_id" ] && [ "${_env_above%% *}" = "$ses
 fi
 # Call right before add_seg, and only for a form the mod knows (its below.ts).
 mark_above() {
+  if [ "$1" = usage_promo ]; then
+    case "$promo_label" in *"  "*) return 0 ;; esac
+  else
+    [ "$bar_width" -gt 0 ] 2>/dev/null || return 0
+  fi
   case "$above_parts" in *" $1 "*) seg_above[$seg_idx]=1 ;; esac
 }
 
@@ -3664,6 +3701,16 @@ assemble_line() {
     fi
   fi
 
+  if [ "$hint_k" != "-1" ]; then
+    for ix in "${idxs[@]}"; do
+      visible_width "${seg_vals[$ix]}"
+      hint_width_known "$visible_text" || af[$hint_k]=0
+    done
+    if [ "$with_act" = 1 ]; then
+      hint_width_known "$activity_line" || af[$hint_k]=0
+    fi
+  fi
+
   # (2) priority truncation, scoped to THIS line. With truncation off it
   # still runs for a line that holds the hint, and then only the hint can go.
   # Beside the activity the hint goes first, unless the parts, the hint, the
@@ -3920,9 +3967,7 @@ for ln in 1 2 3; do
         activity_visible_width "$act_str"
         # A letter that may take two cells (a file name in Chinese) is counted
         # as one, so with any the hint waits: only the line's own signs pass.
-        act_odd="${act_str//[[:ascii:]]/}"
-        act_odd="${act_odd//[│→✓✗⚒░█…·─▶⠋⠙⠸⠴]/}"
-        if [ -z "$act_odd" ] && [ $(( REPLY + 2 + ${seg_widths[$mod_hint_idx]:-0} )) -le "$act_cols" ] 2>/dev/null; then
+        if hint_width_known "$act_str" && [ $(( REPLY + 2 + ${seg_widths[$mod_hint_idx]:-0} )) -le "$act_cols" ] 2>/dev/null; then
           act_hint="  ${seg_vals[$mod_hint_idx]}"; mod_hint_shown=1
         fi
       fi

@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache } from 'claude-code'
 
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Updating, Warmth } from '../types'
-import { agentRow, familyOf, isOver, levelOf, namesWide } from './agents'
-import { leftBelow, saidBy, todoOf, withoutBars } from './below'
+import { agentRow, familyOf, isOver, levelOf, namesWide, parentsIn } from './agents'
+import { leftBelow, saidBy, todoOf, toldIn, withoutBars } from './below'
 import { begun, clean, ended, halted, hushed, IDLE, isAtWork, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
 import { WORDS_WIDE } from './card'
 import { crewOf } from './crew'
@@ -97,11 +97,11 @@ const PLACED = {
 /** statusline.conf is read again at most this often, so an edit shows without a restart. */
 const CONF_MS = 5000
 /** `conf` is the text of statusline.conf, `hasBar` says that the status bar is installed, and `news` that there is a newer version. */
-type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; conf: string; hasBar: boolean; news: News | null }
+type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; conf: string; hasBar: boolean; bar: string; news: News | null }
 let dress: { at: number; is: Promise<Dress> } | undefined
 /** Two drawings at once wait for the same read. */
 function dressNow($: EngineInterface, now: number): Promise<Dress> {
-  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, conf: '', hasBar: false, news: null })) }
+  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, conf: '', hasBar: false, bar: '', news: null })) }
   return dress.is
 }
 /** Where the status bar has its files, by its own rule: another folder for Claude Code counts only if the bar is there, or is not in the usual one. */
@@ -122,11 +122,14 @@ async function readKept($: EngineInterface, ...names: string[]): Promise<string[
 let own: Promise<string | null> | undefined
 const ownVersion = ($: EngineInterface): Promise<string | null> =>
   (own ??= storeOf($.plugin.root) === null ? Promise.resolve(null) : $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then(text => (JSON.parse(text) as { version?: string }).version ?? null).catch(() => null))
+/** Whether this mod's version `to` is there already, brought by another chat, and only waits for the next start of Claude Code. */
+const isWaiting = ($: EngineInterface, to: string): Promise<boolean> => $.fs.exists(`${$.plugin.root.replace(/[\\/][^\\/]+[\\/]?$/, '')}/${to}/.claude-plugin/plugin.json`).catch(() => false)
 async function readDress($: EngineInterface): Promise<Dress> {
   const [noColor, ...off] = await Promise.all([$.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
   const [[text, kept, version, found], own, { mod, to }, now] = await Promise.all([readKept($, 'statusline.conf', '.statusline-promo-cache', '.statusline-version', '.statusline-update-cache'), ownVersion($), read($, updating), $.clock.now()])
+  const news = newsFrom(found!, version!, own && (mod ?? own), now, to)
   const look: Look = noColor ? { ...parseConf(text!), theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
-  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '', news: newsFrom(found!, version!, own && (mod ?? own), now, to) }
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '', bar: version!.trim(), news: news !== null && news.mod !== null && (await isWaiting($, news.to)) ? newsFrom(found!, version!, null, now, to) : news }
 }
 
 /** One change after the other, each on the file as it is by then. */
@@ -520,7 +523,10 @@ async function showChat($: EngineInterface, view: { agentId?: string }): Promise
 const BY_HAND: ReadonlySet<string> = new Set(['composer', 'bridge', 'sdk', 'unclassified'])
 /** So many are kept when some of them are over. The ones at work all count. */
 const HELPERS = 20
+/** And so many of those whose end is news, where nobody writes a message for hours. */
+const ENDED = 300
 let looks = 0
+let reported: Timer | undefined
 /** After so many times without an answer in a row it is no longer asked for nobody. */
 const MISSES = 3
 let misses = 0
@@ -543,7 +549,7 @@ async function lookAtHelpers($: EngineInterface): Promise<void> {
   // Claude Code forgets one that is over after a while. Told it is until the person's next message all the same, without a chat to open.
   const lost = before.filter(({ id, ended }) => ended !== undefined && own?.some(one => one.id === id) !== true).map(({ id: _, ...one }): Helper => one)
   const over = [...(own?.filter(one => !isAtWork(one)) ?? []), ...lost].sort((a, b) => b.at - a.at)
-  const news = over.filter(({ ended }) => ended !== undefined)
+  const news = over.filter(({ ended }) => ended !== undefined).slice(0, ENDED)
   // Only those that are no news have to go when there are many.
   const at = own === undefined ? before : [...busyOnes, ...news, ...over.filter(one => !news.includes(one)).slice(0, Math.max(0, HELPERS - busyOnes.length - news.length))]
   misses = own === undefined ? misses + 1 : 0
@@ -555,6 +561,12 @@ async function lookAtHelpers($: EngineInterface): Promise<void> {
   looking = isWatched ? $.clock.after(HELPERS_MS, () => void lookAtHelpers($).catch(() => undefined)) : undefined
   if (JSON.stringify(at) !== JSON.stringify(before)) await update($, helpers, () => at)
   if (isWatched) await update($, looked, () => now)
+}
+
+/** For the row and its card. What is handed to a drawing may only be so long, and of many that are over they count the ends and name a few. */
+const counted = (all: readonly Helper[]): Helper[] => {
+  let n = 0
+  return all.map(one => (isAtWork(one) || (n += 1) <= HELPERS ? one : { about: '', at: one.at, isListed: one.isListed, ...(one.status !== undefined && { status: one.status }), ...(one.ended !== undefined && { ended: one.ended }) }))
 }
 
 /** The person goes on, so agents that are over are no news any more. */
@@ -699,7 +711,7 @@ const UPDATE_MS = 3 * 60_000
 const NOT_YET = 'GitHub does not hand it out yet. Try again in a few minutes.'
 async function bashHere($: EngineInterface): Promise<string> {
   if ((await $.session.info()).platform !== 'windows') return 'bash'
-  const [picked, git] = await Promise.all([$.env.get('CLAUDE_CODE_GIT_BASH_PATH'), $.process.run(['git', '--exec-path']).then(({ stdout }) => bashBeside(stdout)).catch(() => null)])
+  const [picked, git] = await Promise.all([$.env.get('CLAUDE_CODE_GIT_BASH_PATH'), folder($).then(cwd => $.process.run(['git', '--exec-path'], { cwd })).then(({ stdout }) => bashBeside(stdout)).catch(() => null)])
   const found = picked || git
   if (!found) throw new Error('Git Bash was not found.')
   return found
@@ -794,8 +806,9 @@ export const register: Register = on => {
     await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, split, panel, agents, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
     void takeStock($).catch(() => undefined)
-    // An update that a reload cut off tells nobody how it went, and must not keep the button away.
+    // An update or a compact that a reload cut off tells nobody how it went, and must not keep the button away.
     void update($, updating, was => (was.is === 'runs' ? { ...was, is: null } : was)).catch(() => undefined)
+    void update($, compacting, was => (was === 'runs' ? null : was)).catch(() => undefined)
     // After a reload nobody would take the old one away.
     void update($, pointed, () => null).catch(() => undefined)
     everyMinute?.cancel()
@@ -884,7 +897,11 @@ export const register: Register = on => {
   })
   // It still counts as running while its report is handed over.
   on('agent.report', ($, e, next) => {
-    $.clock.after(300, () => void lookAtHelpers($).catch(() => undefined))
+    // Many can report at once, and one look sees them all.
+    reported ??= $.clock.after(300, () => {
+      reported = undefined
+      void lookAtHelpers($).catch(() => undefined)
+    })
     return next(e)
   })
 
@@ -969,7 +986,7 @@ export const register: Register = on => {
       await saving
       const done = await read($, saved)
       if (done?.isAlarm) return { text: done.text, isTextDisplayOnly: true }
-      return { text: PLACED[word], isTextDisplayOnly: true }
+      return { text: `${PLACED[word]}${(await modeNow($)) === 'off' ? ' They are off now: /bars on shows them.' : ''}`, isTextDisplayOnly: true }
     }
     if (word !== 'demo') {
       const now = await modeNow($)
@@ -1125,7 +1142,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: agents.filter(one => isAtWork(one) || one.ended !== undefined).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: counted(agents.filter(one => isAtWork(one) || one.ended !== undefined)).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
@@ -1136,14 +1153,17 @@ export const register: Register = on => {
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     const kinds = await read($, above)
     const now = await $.clock.now()
-    const { promo, conf, look, isPlain, hasBar } = await dressNow($, now)
+    const { promo, conf, look, isPlain, hasBar, bar } = await dressNow($, now)
     // Drawn again at each step, and when a setting, the mode or the demo changed. Asked first: what is written further down must not wait behind a drawing.
     const [picked, from, lowered] = await Promise.all([modeNow($), read($, demoFrom), read($, lower), read($, saved), read($, frame)])
     const isBelow = hasBar && isUnder(conf) && e.props.text !== null && (picked !== 'off' || now - from < DEMO_MS)
     if (isBelow && pace === undefined) isAway = (await $.state.get(focus).catch(() => undefined))?.value === 'blurred'
     // Where the card's is over or another one by now, only the status bar tells it.
     const isTheSame = isRunning(inCard, now) && inCard.label === promo?.label && inCard.to === promo.to
-    const all = e.props.text ?? ''
+    // Right after an update it still tells of the version that is there by now.
+    const is = e.props.text ?? ''
+    const newest = toldIn(is)
+    const all = newest !== null && isThere(bar, newest) ? withoutBars(is, ['news']) : is
     const said = saidBy(all)
     // Where the tools are heard here, its own line about them would only be written down for nothing.
     const up = said && hasHeard ? { ...said, busy: todoOf(said.busy) } : said
@@ -1332,7 +1352,8 @@ export const register: Register = on => {
       const listed = new Set(e.props.rowIds)
       const known = await $.agent.list().catch(() => [])
       // One that another agent started stands further in. That agent may be over by now, so it is looked for among them all.
-      const deep = ({ parentId }: { parentId?: string }): number => levelOf(parentId, known)
+      const parents = parentsIn(known)
+      const deep = ({ parentId }: { parentId?: string }): number => levelOf(parentId, parents)
       // All the rows, so their numbers stand under each other. One that is over keeps a row that nobody sees, and counts for nothing.
       const all = known.filter(({ id, status }) => listed.has(id) && (id === e.props.id || !isOver(status))).map(one => ({ ...one, level: deep(one) }))
       const own = { ...e.props, level: deep(e.props) }

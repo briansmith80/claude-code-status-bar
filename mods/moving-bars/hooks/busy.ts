@@ -32,18 +32,24 @@ const COMMAND_WIDE = 30
 const SECRET = 'pass(?:word|wd)?|pwd|secret|token|key|auth|credential'
 // Also where its quotes are never closed.
 const VALUE = `"[^"]*"?|'[^']*'?|[^\\s"']+`
+/** Nothing further on is ever shown, and a long command takes long to look through. */
+const LOOKED_AT = 2000
+// Each name is looked at once, from its start: from every letter of it, a very long one would take seconds.
+const NAMED = new RegExp(`(?<![\\w-])(?=[\\w-]*?(?:${SECRET}))([\\w-]+\\s*[:=]\\s*)(?:${VALUE})`, 'gi')
+const OPTION = new RegExp(`(?<![\\w-])(?=\\w*-[\\w-]*?(?:${SECRET}))([\\w-]+\\s+)(?!-)(?:${VALUE})`, 'gi')
 /**
  * A command without what looks like a password in it: it is shown above the message box, where somebody else may read along.
  * This knows the usual ways to write one, not every way, so a command is cut short as well.
  */
 export const hushed = (command: string): string =>
   command
+    .slice(0, LOOKED_AT)
     // `Authorization: Bearer abc`, to the end of its quotes.
     .replace(/(\bauthorization:\s*)[^"'\n]*/gi, '$1***')
     .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]+/g, '$1 ***')
     // `PGPASSWORD=abc`, `$env:TOKEN = 'abc'`, `X-Api-Key: abc`, `--token=abc` and `?api_key=abc`, then `--password abc`.
-    .replace(new RegExp(`([\\w-]*(?:${SECRET})[\\w-]*\\s*[:=]\\s*)(?:${VALUE})`, 'gi'), '$1***')
-    .replace(new RegExp(`(--?[\\w-]*(?:${SECRET})[\\w-]*\\s+)(?!-)(?:${VALUE})`, 'gi'), '$1***')
+    .replace(NAMED, '$1***')
+    .replace(OPTION, '$1***')
     // `sshpass -p abc` and `mysql -pabc`.
     .replace(new RegExp(`(\\bsshpass\\s+-p\\s*)(?:${VALUE})`, 'g'), '$1***')
     .replace(new RegExp(`(\\bmysql\\w*\\s(?:[^|;&]*\\s)?-p)(?:${VALUE})`, 'g'), '$1***')
@@ -55,8 +61,6 @@ export const hushed = (command: string): string =>
     .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[abeprs]-|AKIA)[\w-]{6,}/g, '***')
 const GOES_THERE = /^\s*(?:cd|pushd|Set-Location)\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;|\n)\s*/i
 const SHORTENS = /\s*(?:2>&1|\|\s*(?:tail|head|Select-Object)\b[^|;&]*)\s*$/i
-/** Nothing further on is ever shown, and a long command takes long to look through. */
-const LOOKED_AT = 2000
 const unshortened = (command: string): string => {
   let is = command
   while (SHORTENS.test(is)) is = is.replace(SHORTENS, '')
@@ -65,7 +69,7 @@ const unshortened = (command: string): string => {
 /** The command itself, to be shown: without its secrets, the way to its folder and what only shortens its output. So `cd app && npm test | tail -5` is `npm test`. */
 export function essenceOf(command: string): string {
   // Its secrets first: a cut inside of quotes would leave one that can't be told any more.
-  const safe = hushed(command.slice(0, LOOKED_AT))
+  const safe = hushed(command)
   let is = safe
   while (GOES_THERE.test(is)) is = is.replace(GOES_THERE, '')
   is = unshortened(is)
@@ -168,6 +172,8 @@ export function started(was: Busy, { id, tool, input }: { id: string; tool: stri
 }
 /** A command really starts: it was allowed, and those before it are done. That can be heard before the call itself. */
 export function ran(was: Busy, id: string, tool: string, command: string, at: number): Busy {
+  // Between two turns it is not Claude's: the person or another mod runs it, and nobody would tell that this turn is over.
+  if (was.turn?.until !== null && !was.now.some(one => one.id === id)) return was
   const busy = tallied(started(was, { id, tool, input: { command } }, at), at)
   return { ...busy, now: busy.now.map(one => (one.id === id ? { ...one, ranAt: at } : one)) }
 }
@@ -267,7 +273,7 @@ const PART = 0.05
 type Scene = { busy: Busy; helpers: readonly Helper[]; todo: string; warmth: Warmth | null; columns: number; look: Look; hasCounts: boolean; hasEmoji?: boolean; isPlain: boolean; isStill: boolean }
 /** Where room is short the part with the highest rank goes first. `glue` ties it to the part before it, and `isAgents` is the one to point at for them. */
 type Part = { rank: number; runs: Run[]; glue?: string; isAgents?: boolean }
-/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. `isTurning` while the wheel may show, and `agents` is where those stand. */
+/** `marks` are the steps the row has a mark for, from the column `left` on. The last ones may still run. `isTurning` while the wheel shows, and `agents` is where those stand. */
 type Row = { runs: Run[]; left: number; marks: (Step | Doing)[]; isTurning: boolean; agents: { from: number; to: number } | null }
 
 /** One that nobody says is over still works. */
@@ -438,7 +444,7 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
   }
   const { runs: left, agents } = fitting()
   const from = columns - wideOf(right)
-  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked), isTurning: !isStill && turn !== null && !isOver && waits === null, agents }
+  return { runs: joined([...left, ...(right.length === 0 ? [] : [{ text: ' '.repeat(from - wideOf(left)) }, ...right])]), left: from, marks: marked === 0 ? [] : all.slice(-marked), isTurning: !isStill && left.includes(wheel), agents }
 }
 export const busyRow = (scene: Scene, now: number): Run[] => rowAt(scene, now).runs
 

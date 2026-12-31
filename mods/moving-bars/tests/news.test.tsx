@@ -2,13 +2,15 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { bashBeside, isNewer, isThere, newsFrom, nowIn, storeOf, whyOf } from '../hooks/news'
-import { E, SAID_UNDER, band, engine, lineWith, pane, rowsUnder, start, wordsIn } from './lab'
+import { E, SAID_UNDER, band, engine, lineWith, pane, paned, rowsUnder, start, wordsIn } from './lab'
 import type { Files, Mounted, Panel } from './lab'
 
 const NOW = 1000
 const AT = '/home/me/.claude'
+/** As the status bar writes it: a link in a colour. */
+const LINK = `${E}[0;32m${E}]8;;https://github.com/briansmith80/claude-code-status-bar/releases/tag/v2.33.0${E}\\↑ 2.33.0${E}]8;;${E}\\${E}[0m`
 // Short, so that no part has to go for want of room.
-const NEWS = `${SAID_UNDER}  ${E}[0;32m↑ 2.33.0${E}[0m`
+const NEWS = `${SAID_UNDER}  ${LINK}`
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
 /** A chat with the status bar's files, and the commands that were run. `by` answers them. */
@@ -152,7 +154,7 @@ test('in a window without room for the panel it says how to get there', async ($
 
 test('Update now runs the status bar\'s own update once, says so, and the word is gone', async ($, on) => {
   let end: () => void = () => undefined
-  const { ui, button, was, settle } = await chat($, on, { by: async (argv, files) => (await new Promise<void>(resolve => (end = resolve)), succeed(argv, files)) })
+  const { ui, button, was, settle, line } = await chat($, on, { by: async (argv, files) => (await new Promise<void>(resolve => (end = resolve)), succeed(argv, files)) })
   const is = await ui()
   const side = (await $.ui.mount(pane('terminal'))) as never as Panel
   await side.press({ key: 'update' })
@@ -163,6 +165,8 @@ test('Update now runs the status bar\'s own update once, says so, and the word i
   expect(was.ran).toEqual([['bash', `${AT}/statusline-command.sh`, '--update']])
   expect(await wordsIn(side)).toMatch(/Done, you have 2\.33\.0 now\./)
   expect(await button(is)).toBe(undefined)
+  // Its last text still tells of it.
+  expect((await rowsUnder(line)).join()).not.toMatch(/2\.33\.0/)
   await side.unmount()
   await is.unmount()
 })
@@ -194,7 +198,7 @@ for (const [why, by, says] of [
 test('a status line without bars does not tell it a second time', async ($, on) => {
   const seen: (string | null)[] = []
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => (seen.push(e.props.text), next(e)))
-  const { ui, button, settle } = await chat($, on, { text: 'C:\\my\\project  ↑ 2.33.0  ↑3' })
+  const { ui, button, settle } = await chat($, on, { text: `C:\\my\\project  ${LINK}  ↑3` })
   expect(seen.at(-1)).toMatch(/2\.33\.0/)
   const is = await ui()
   await settle()
@@ -230,5 +234,22 @@ test('a reload in the middle of an update gives the button back', async ($, on) 
   await $.session.start(start)
   await settle()
   expect((await side.find({ key: 'update' }))?.text).toMatch(/Update now/)
+  await side.unmount()
+})
+
+test('a reload in the middle of a compact gives its button back', async ($, on) => {
+  const { clock } = paned(on, { compact: () => new Promise(() => undefined) })
+  await $.session.start(start)
+  await clock.settle()
+  await $.command.run({ command: 'bars', args: 'panel' } as never)
+  await clock.settle()
+  const side = (await $.ui.mount(pane('terminal'))) as never as Panel
+  await side.press({ key: 'compact' })
+  await side.press({ key: 'compact-yes' })
+  await clock.settle()
+  expect(await wordsIn(side)).toMatch(/Compacting\./)
+  await $.session.start(start)
+  await clock.settle()
+  expect((await side.find({ key: 'compact' }))?.text).toMatch(/Compact now/)
   await side.unmount()
 })

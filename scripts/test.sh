@@ -57,13 +57,17 @@ work() {
     name="${f#tests/}" nr=$(( nr + 1 ))
     mkdir "$out/$name.taken" 2> /dev/null || continue
     bash "$bats" --tap --tempdir "$out/$nr" "$f" > "$out/$name.tap" 2>&1
+    echo "$?" > "$out/$name.tap.status"
   done
 }
 
 began=$SECONDS
 i=0
 while [ "$i" -lt "${JOBS:-4}" ]; do work & i=$(( i + 1 )); done
-for mod in $mods; do claude plugin test "$mod" > "$out/${mod#mods/}.mod" 2>&1 & done
+for mod in $mods; do
+  log="$out/${mod#mods/}.mod"
+  ( claude plugin test "$mod" > "$log" 2>&1; echo "$?" > "$log.status" ) &
+done
 wait
 
 failed=0 ran=0 skipped=0
@@ -73,7 +77,7 @@ for f in $picked; do
   good="$(grep -c '^ok ' "$tap")"
   ran=$(( ran + good ))
   skipped=$(( skipped + $(grep -c '^ok .*# skip' "$tap") ))
-  if [ "$good" != "${planned:-none}" ]; then
+  if ! grep -qx 0 "$tap.status" || [ "$good" != "${planned:-none}" ]; then
     failed=$(( failed + 1 ))
     echo "── $f: $good of ${planned:-?} passed"
     if grep -q '^not ok ' "$tap"; then
@@ -85,7 +89,7 @@ for f in $picked; do
 done
 for mod in $mods; do
   log="$out/${mod#mods/}.mod"
-  if grep -q '^ *0 fail' "$log"; then
+  if grep -qx 0 "$log.status" && grep -q '^ *0 fail' "$log"; then
     ran=$(( ran + $(sed -n 's/^ *\([0-9]*\) pass$/\1/p' "$log") ))
   else
     failed=$(( failed + 1 ))

@@ -28,7 +28,8 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
   missing on stdin; `show_usage_5h=false` together with `show_usage_7d=false`
   turns it off, plus `usage_scoped=false` when the moving bars add-on is on)
   and the opt-in Claude status check. All run in detached
-  background subshells.
+  background subshells. An update downloads files too: `--update`, the opt-in
+  `auto_update`, or **Update now** in the moving bars add-on.
 - **A project's git settings are not trusted:** the bar shows the branch of
   whatever folder Claude Code is in, so git runs read-only, without fetching,
   and the project's files are not read when its own config names a filter, or
@@ -46,7 +47,8 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
   skipped. The list comes from the
   same place as the files, so it catches a broken download, not a taken-over
   GitHub account; without the list the files are installed unchecked, and the
-  installer says so.
+  installer says so. The add-ons are not on that list: Claude Code's own plugin
+  system fetches them from this repository, also when you press **Update now**.
 - **No injection from untrusted fields:** paths, branch names, model/vim labels,
   and transcript-derived text are stripped of ANSI/control bytes and both render
   lines are printed with `printf '%s'` (never `%b`), so field text cannot decode
@@ -59,7 +61,7 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
 
 Points that matter for a tool that runs on every response and can read your OAuth token:
 
-- **Nothing is downloaded or executed on the render path.** This is a copied local script (plus an optional local helper), not an `npx`/`npm exec` that resolves a moving version on every keystroke. The only network calls are the update check, the usage API, the opt-in Claude status check, and the opt-in self-update (`--update` or `auto_update`), which verifies every file against the release's checksums before swapping it in. Each runs in a detached background job, at most once per 30 seconds across all sessions when it keeps failing, and never on the critical path.
+- **Nothing is downloaded or executed on the render path.** This is a copied local script (plus an optional local helper), not an `npx`/`npm exec` that resolves a moving version on every keystroke. The only network calls are the update check, the usage API, the opt-in Claude status check, and the self-update (`--update`, the opt-in `auto_update`, or **Update now** in the moving bars, and only when you press it), which verifies every file against the release's checksums before swapping it in. **Update now** also asks Claude Code to update the add-on itself (`claude plugin marketplace update` and `claude plugin update`), and those files are not on the checksum list. The background checks each run in a detached background job, at most once per 30 seconds across all sessions when it keeps failing, and never on the critical path.
 - **The bar guards against a project's own git settings.** A repo's config can name commands for git to run, and a repo can arrive in a zip or inside a clone. The bar runs git read-only, never fetches, skips bare repos hidden in a subfolder (git 2.38+) and doesn't look inside submodules. When the repo's own config sets up a `[filter]`, an `[include]` or a git-lfs extension, the bar doesn't open the project's files at all: branch, ahead/behind and stashes still show, the dirty count doesn't. Filters in your own `~/.gitconfig` (a normal git-lfs install) are your choice and keep working. If you use a tool that writes its filter into the repo (git-crypt, nbstripout, `git lfs install --local`), move that `[filter]` section to `~/.gitconfig` to get the count back.
 - **Files outside the project are not read.** A `.git` folder that came with a project can point git at other folders, and your own filters (git-lfs) would then copy what is there. The bar checks that the files belong to the folder the `.git` is in, and that no name in git's file list leaves it. A folder link (junction) somebody made inside the project is followed, as git does on Windows.
 - **What a prepared project can still do:** make git look at a network address it names (`//server/share`). On Windows that can offer your login name and a scrambled form of your password to that server. git opens a repo before the bar checks it, and the bar's check of the settings knows the usual ways to write such an address, not every way. The repo can be a `.git` folder that came with the project. It can also be ordinary files in a subfolder of a plain `git clone`, when Claude Code is opened in that subfolder or below it, so a clone is no protection against this. Git itself does the same in those folders. Don't open a project from somebody you don't trust. No setting of the bar turns this off.

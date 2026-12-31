@@ -183,14 +183,15 @@ What can stay behind after an uninstall:
 
 ## What it reads and changes
 
-Nothing is sent anywhere, and it never reads your login.
+Nothing about you is sent anywhere, and it never reads your login.
 
-- **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. It is also told when you send a message, to take the note about finished agents away, and does nothing with your words. From the status bar's folder it reads `statusline.conf` and three small files the status bar writes there: its version, the extra usage note and the limits it asked for. It also reads the status bar's own line, to move its words, the list of agents Claude started, to write their rows, and a few variables: your home folder, `CLAUDE_CONFIG_DIR`, `NO_COLOR` and Claude Code's two mouse switches.
+- **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. It is also told when you send a message, to take the note about finished agents away, and does nothing with your words. From the status bar's folder it reads `statusline.conf` and four small files the status bar writes there: its version, the newest version it found, the extra usage note and the limits it asked for. It also reads the status bar's own line, to move its words, the list of agents Claude started, to write their rows, and a few variables: your home folder, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `NO_COLOR` and Claude Code's two mouse switches.
 - **It hears each tool call**, and when a shell command starts and ends, to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It also remembers how long a command took and whether it failed. It keeps all that for this chat only and writes it nowhere. Of a shell command it shows 30 letters at most, and what looks like a password or a token in it is shown as `***`. That catches the usual ways to write one, not every way.
 - **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under`, `/bars above` or `/bars split`. Your own lines are never touched.
 - **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. For that it sets one variable, `STATUSLINE_ABOVE`, with the chat's id and the names of those parts. Programs that Claude Code starts in that chat can see it. It is gone when the chat ends.
 - **It keeps one small file of its own**, through Claude Code: your last limits, which of them it told you about and your `/bars` choice. The file is there from the first time the mod loads. The status bar looks for it, and stops pointing at the moving bars once it is there.
 - **It can compact the chat**, only when you press the button in the panel and say yes.
+- **It can update**, only when you press **Update now** in the panel. It then runs the status bar's own `--update`, which checks what it downloads against `SHA256SUMS`, and Claude Code's `claude plugin marketplace update` and `claude plugin update` for itself, which that list does not cover. Both download from GitHub. On Windows it asks `git` where Git Bash is. It starts no other program.
 
 ## Where the numbers come from
 

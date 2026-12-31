@@ -6,11 +6,11 @@ This page says `~/.claude` throughout. The installers use `CLAUDE_CONFIG_DIR` in
 
 ## What the installer does
 
-Non-interactive, and safe to re-run.
+Safe to re-run. It asks one question at most, about the moving bars (step 6).
 
 1. Download `statusline-command.sh`, the optional Node.js helpers (`statusline-helper.js` for the activity line; `statusline-subagent.js`, the agent panel renderer for Claude Code before 2.1.326), and the version file into `~/.claude/`.
 2. Create `~/.claude/settings.json` with a `statusLine` entry, or merge it into your existing file **without touching your other settings**. The bash installer merges using node, python3, or python; the PowerShell installer does it natively.
-3. An existing `statusLine` entry is left untouched, with one exception: a command this installer itself wrote in an older format (MSYS-style `/c/...` or unquoted paths, which fail under some spawn shells on Windows) is upgraded in place on re-run. On Claude Code 2.1.326+, a `subagentStatusLine` entry this installer wrote earlier is removed (the agent rows are a [mod](../README.md#subagent-status-line) now); a custom one is left alone. Migrating from another status line? Remove your old entry first, then re-run the installer.
+3. An existing status line gets `refreshInterval: 60` if missing, including custom commands. A command this installer itself wrote in an older format (MSYS-style `/c/...` or unquoted paths, which fail under some spawn shells on Windows) is upgraded in place on re-run. On Claude Code 2.1.326+, a `subagentStatusLine` entry this installer wrote earlier is removed (the agent rows are a [mod](../README.md#subagent-status-line) now); a custom one is left alone. Migrating from another status line? Remove your old entry first, then re-run the installer.
 4. If the bash installer finds no JSON-capable interpreter, it prints the exact snippets to paste into `settings.json` yourself.
 5. Clear the update-check cache so the new version is picked up immediately.
 6. Ask `Add the moving bars too?` and on yes run `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar` for you. It asks only on Claude Code 2.1.358 or newer and where somebody can answer, so not in CI or when Claude runs the installer, and not when you have them or set `show_mod_hint=false`. In `install.sh` no answer within a minute is a no; the PowerShell one waits for you, with the status bar already in place. Set `STATUSLINE_MOVING_BARS=yes` or `no` before you start to answer beforehand.
@@ -61,13 +61,13 @@ When a new version is available you'll see `↑ <version>` in the bar (e.g. `↑
 bash ~/.claude/statusline-command.sh --update
 ```
 
-It downloads the latest script and helpers, swaps them in only once every file has downloaded, bumps the version, and leaves your `settings.json` entries alone. It also refreshes `statusline.conf.example` and, **only if you don't have a `statusline.conf` yet**, creates one from it; your existing config is never overwritten. Run `--check-update` first to see what's current versus latest. (Too old to have `--update`? Re-running the [installer](../README.md#install) also updates in place.)
+It downloads the latest script and helpers, checks SHA256 when both the manifest and a hashing tool are available, replaces the runtime files one at a time after all required downloads and checks succeed, bumps the version, and leaves your `settings.json` entries alone. It also refreshes `statusline.conf.example` and, **only if you don't have a `statusline.conf` yet**, creates one from it; your existing config is never overwritten. Run `--check-update` first to see what's current versus latest. (Too old to have `--update`? Re-running the [installer](../README.md#install) also updates in place.)
 
 The two add-ons (moving bars, agent rows) are plugins, so `--update` does not update them. The moving bars have a button for it: click the notice on top of the bars, then **Update now**. It runs the status bar's own `--update` and the two commands below. By hand, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars` (or `status-bar-agent-rows`), and start Claude Code again.
 
 ### Automatic updates (opt-in)
 
-Set `auto_update=true` in `statusline.conf` and the bar installs new versions for you: once the background check flags a newer release, it runs the same self-update in a detached background process (it never blocks rendering), serialised with a lock so parallel sessions don't all download at once. A failed or interrupted download changes nothing, and `statusline.conf`/`settings.json` are never touched. It stays off by default so the tool never replaces its own executable without you asking.
+Set `auto_update=true` in `statusline.conf` and the bar installs new versions for you: once the background check flags a newer release, it runs the same self-update in a detached background process (it never blocks rendering), serialised with a lock so parallel sessions don't all download at once. A failed or interrupted download changes nothing, and an existing `statusline.conf` and `settings.json` are never touched. It stays off by default so the tool never replaces its own executable without you asking.
 
 ## Uninstall
 
@@ -84,6 +84,13 @@ rm -f ~/.claude/statusline-command.sh
 rm -f ~/.claude/statusline-helper.js
 rm -f ~/.claude/statusline-subagent.js
 rm -f ~/.claude/.statusline-version
+# Uninstall also removes staging files with a numeric process ID.
+for name in statusline-command.sh statusline-helper.js statusline-subagent.js statusline.conf.example SHA256SUMS statusline-version; do
+  for f in "$HOME/.claude/.$name.update."[0-9]*; do
+    case "${f#"$HOME/.claude/.$name.update."}" in *[!0-9]*) continue ;; esac
+    [ -f "$f" ] && [ ! -L "$f" ] && rm -f "$f"
+  done
+done
 rm -f ~/.claude/.statusline-update-cache
 rm -f ~/.claude/.statusline-usage-cache
 rm -f ~/.claude/.statusline-usage-backoff

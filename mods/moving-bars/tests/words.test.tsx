@@ -1333,3 +1333,9 @@ for (const [why, text, over] of [['without words', FIVE, 0], ['with the model', 
     await ui.unmount()
   })
 }
+
+test('a command between two turns is not Claude at work', () => {
+  const over = stopped(begun(IDLE, T), T + S)
+  for (const is of [IDLE, over]) expect(ran(is, 'x', 'Bash', 'echo hi', T + 2 * S)).toBe(is)
+  expect(ran(begun(IDLE, T), 'x', 'Bash', 'echo hi', T + S).now.length).toBe(1)
+})

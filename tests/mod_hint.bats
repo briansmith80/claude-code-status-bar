@@ -475,3 +475,34 @@ width_without_hint() {
   grep -q '"name": "usage-bars"' "${REPO_ROOT}/.claude-plugin/marketplace.json"
   grep -q '"name": "claude-code-status-bar"' "${REPO_ROOT}/.claude-plugin/marketplace.json"
 }
+
+@test "wide letters beside an explicit hint leave the week unstarted" {
+  write_conf 'line1="dir mod_hint"' 'line2=""' max_width=80
+  run_statusline '{"cwd":"/中文/app","display_name":"Opus","version":"2.1.358"}'
+  assert_plain_contains 中文
+  assert_plain_not_contains "moving bars"
+  [ ! -e "$(stamp)" ]
+}
+
+@test "wide activity beside an explicit hint keeps the whole row" {
+  command -v node || skip
+  local d="$TEST_HOME/.claude"
+  cp "$REPO_ROOT/statusline-helper.js" "$d/"
+  touch "$TEST_HOME/t" "$d/.statusline-activity-cache.seen"
+  printf '%s {"activity":"Read 中文.ts","next":0}\n' "$(date +%s)" > "$d/.statusline-activity-cache"
+  write_conf 'line1="mod_hint activity"' 'line2=""' use_icons=false max_width=28
+  run_statusline "{\"cwd\":\"/tmp\",\"display_name\":\"Opus\",\"version\":\"2.1.358\",\"transcript_path\":\"$TEST_HOME/t\"}"
+  assert_plain_contains 中文.ts
+  assert_plain_not_contains "moving bars"
+}
+
+@test "config glob options cannot break or hide the store scan" {
+  write_conf 'shopt -s failglob'
+  run_statusline "$NEW_JSON"
+  assert_plain_contains "moving bars"
+  mkdir -p "$TEST_HOME/.claude/plugins/store"
+  touch "$TEST_HOME/.claude/plugins/store/usage-bars_test.json"
+  write_conf 'shopt -s nullglob' 'set -f'
+  run_statusline "$NEW_JSON"
+  assert_plain_not_contains "moving bars"
+}

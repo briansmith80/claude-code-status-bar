@@ -8,9 +8,11 @@ allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 You are a setup wizard for the user's status bar. Walk them through a short,
 **guided** sequence of choices using the **AskUserQuestion** tool (one question
 group at a time), then write only the non-default settings to
-`~/.claude/statusline.conf`. Be friendly and fast. The whole point is that
+`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf`. Be friendly and fast. The whole point is that
 *Claude Code is the interactive layer* — the user should never hand-edit a file
 unless they want to.
+
+Use the absolute profile printed in Step 1 for every file and command. If the environment changes between shells, set CLAUDE_CONFIG_DIR to that same quoted path before continuing.
 
 Rules for every question:
 - Make the FIRST option the user's CURRENT value (or the default), labelled
@@ -22,7 +24,9 @@ Rules for every question:
 ## Step 1 — Read the current config and orient
 
 ```bash
-conf_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf"
+profile=$(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P) || exit 1
+echo "Profile: $profile"
+conf_file="$profile/statusline.conf"
 if [ -f "$conf_file" ]; then echo "=== current statusline.conf ==="; cat "$conf_file"; else echo "No config yet — all defaults."; fi
 ```
 
@@ -35,7 +39,7 @@ anything already non-default). Then offer to preview the themes live — this is
 the closest thing to a visual picker and it shows each theme's gradient bars:
 
 ```bash
-bash ~/.claude/statusline-command.sh --demo
+bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh" --demo
 ```
 
 ## Step 2 — Run the guided questions (AskUserQuestion)
@@ -107,7 +111,8 @@ sourcing the would-be settings inline:
 env_conf='colour_theme=nord
 usage_forecast=true'
 script="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh"
-tmpdir="$(mktemp -d)"; printf '%s\n' "$env_conf" > "$tmpdir/statusline.conf"
+tmpdir="$(mktemp -d)" || exit 1
+printf '%s\n' "$env_conf" > "$tmpdir/statusline.conf"
 echo '{"cwd":"/tmp/demo","model":{"display_name":"Opus 5.6 (1M context)"},"context_window":{"used_percentage":78,"context_window_size":1000000,"total_input_tokens":780000},"total_cost_usd":1.23,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":'"$(( $(date +%s) + 5400 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( $(date +%s) + 200000 ))"'}}}' \
   | CLAUDE_CONFIG_DIR="$tmpdir" COLUMNS=200 bash "$script" 2>/dev/null || true
 rm -rf "$tmpdir"
@@ -117,7 +122,7 @@ Show the rendered bar, confirm it looks right, then save.
 
 ## Step 4 — Write the diff
 
-Write ONLY the keys that differ from defaults to `~/.claude/statusline.conf`,
+Write ONLY the keys that differ from defaults to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf`,
 one `key=value` per line with a short comment header. PRESERVE any existing keys
 the wizard didn't touch (read the file, merge, write back). Never write a key
 that equals its default — keep the file minimal so future defaults still apply.
@@ -196,7 +201,7 @@ options **Yes, add them**, **Not now**, and **Don't mention it again**.
 ## Appendix — full option reference
 
 For power users who say "show me everything" or want a key the wizard didn't
-cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
+cover. Every key goes in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf` as `key=value`.
 
 ### Themes & styling
 - `colour_theme` — `default`, `nord`, `dracula`, `solarized`, `tokyo-night`, `catppuccin`, `matrix`, `mono`. Preview with `--demo`.
@@ -239,12 +244,12 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 - `subagent_rows` (default true): false keeps Claude Code's built-in subagent rows. It counts for both add-ons that write those rows, `status-bar-agent-rows` and the moving bars.
 
 ### Updates
-- `auto_update` (default false) — opt-in: download + install a newer version in the background (atomic, SHA256-verified; never touches statusline.conf or settings.json).
+- `auto_update` (default false) — opt-in: download and install a newer version in the background, checked against the release's SHA256 list. Never changes an existing statusline.conf or settings.json.
 
 ## Final test
 
 ```bash
-echo '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65},"total_cost_usd":1.50}' | bash ~/.claude/statusline-command.sh
+echo '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65},"total_cost_usd":1.50}' | bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh"
 ```
 
 Tell the user the changes take effect after the next Claude Code response.

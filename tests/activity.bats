@@ -516,3 +516,16 @@ copy_line() { # copy_line <id> <file>
   run_helper "$tr_file"
   [[ "$activity" == *"→ Edit a.ts  [Edit 1]"* && "$activity" != *"ghost"* ]] || { echo "$activity"; return 1; }
 }
+
+@test "a newer helper replaces idle activity without showing the old tool" {
+  require_node
+  local c="$TEST_HOME/.claude/.statusline-activity-cache.nodepath"
+  tool_line t1 /src/current.ts > "$TEST_HOME/t.jsonl"
+  touch -t 200001010000 "$TEST_HOME/t.jsonl" "$c.seen"
+  printf '%s {"activity":"ghost","next":0}\n' "$(date +%s)" > "$c"
+  cp "$HELPER" "$TEST_HOME/.claude/statusline-helper.js"
+  run_statusline "$(node_path_json)"
+  assert_plain_not_contains ghost
+  wait_for_helper
+  grep -q current.ts "$c"
+}

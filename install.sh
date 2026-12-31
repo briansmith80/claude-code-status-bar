@@ -77,12 +77,12 @@ fi
 runtime_files="${SCRIPT_NAME} statusline-helper.js statusline-subagent.js"
 
 for f in $runtime_files; do
-  if ! fetch "${REPO_RAW}/${f}" "${stage_dir}/${f}" 2>/dev/null; then
-    if [ "$f" = "$SCRIPT_NAME" ]; then
+  if ! fetch "${REPO_RAW}/${f}" "${stage_dir}/${f}" 2>/dev/null || [ ! -s "${stage_dir}/${f}" ]; then
+    rm -f "${stage_dir}/${f}"
+    if [ "$f" = "$SCRIPT_NAME" ] || [ -f "$target_dir/$f" ]; then
       echo "Error: failed to download ${f} — aborting (nothing installed)." >&2
       exit 1
     fi
-    rm -f "${stage_dir}/${f}"   # the two .js helpers are optional
   fi
 done
 
@@ -130,17 +130,19 @@ echo "  Version: ${VERSION}"
 # one (user config survives updates). Every line in it is commented, so a fresh
 # copy changes nothing; it just makes the options discoverable and editable.
 # Checked like the other files: seeded as statusline.conf, it is run as shell.
+template_installed=false
 conf_example="${target_dir}/statusline.conf.example"
 conf_file="${target_dir}/statusline.conf"
 if fetch "${REPO_RAW}/statusline.conf.example" "${stage_dir}/statusline.conf.example" 2>/dev/null \
    && [ -s "${stage_dir}/statusline.conf.example" ]; then
   if [ "$have_sums" = "false" ] || sums_match statusline.conf.example; then
     mv -f "${stage_dir}/statusline.conf.example" "$conf_example"
+    template_installed=true
   else
     echo "  Config template skipped (it does not match SHA256SUMS)."
   fi
 fi
-if [ -f "$conf_example" ] && [ ! -f "$conf_file" ]; then
+if [ "$template_installed" = true ] && [ ! -f "$conf_file" ]; then
   cp "$conf_example" "$conf_file"
   echo "  Config created: ${conf_file} (commented — edit to customise)"
 elif [ -f "$conf_file" ]; then
@@ -188,7 +190,7 @@ node_read="const fs = require('fs');
 settings_by_hand() {
   echo ""
   echo "  Could not update settings automatically.${1:-}"
-  echo "  Add this to ${settings_file} manually:"
+  echo "  Unless it has a \"statusLine\" already, add this to ${settings_file} manually:"
   echo ""
   echo "    \"statusLine\": { \"type\": \"command\", \"command\": \"${command_value_json}\", \"refreshInterval\": 60 }"
 }
@@ -205,11 +207,13 @@ if [ ! -f "$settings_file" ]; then
 }
 EOF
   echo "  Created settings: ${settings_file}"
-elif grep -q '"statusLine"' "$settings_file"; then
-  echo "  settings.json already configured — skipped."
 elif command -v node > /dev/null 2>&1; then
   node -e "$node_read
     const data = readSettings(process.argv[1]);
+    if (Object.prototype.hasOwnProperty.call(data, 'statusLine')) {
+      console.log('  settings.json already configured, skipped.');
+      process.exit(0);
+    }
     data.statusLine = { type: 'command', command: process.argv[2], refreshInterval: 60 };
     fs.writeFileSync(process.argv[1], JSON.stringify(data, null, 2) + '\n');
     console.log('  Updated settings (statusLine): ' + process.argv[1]);
@@ -221,19 +225,27 @@ elif command -v python3 > /dev/null 2>&1; then
 import io, json, sys
 path, cmd = sys.argv[1], sys.argv[2]
 with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
-data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
+if 'statusLine' in data:
+    print('  settings.json already configured, skipped.')
+    sys.exit(0)
+data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': 60}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
-" "$settings_file" "$command_value" 2>/dev/null \
-    && echo "  Updated settings: ${settings_file}" || settings_by_hand "$unreadable"
+print('  Updated settings: ' + path)
+" "$settings_file" "$command_value" 2>/dev/null || settings_by_hand "$unreadable"
 elif command -v python > /dev/null 2>&1; then
   python -c "
 import io, json, sys
 path, cmd = sys.argv[1], sys.argv[2]
 with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
-data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
+if 'statusLine' in data:
+    print('  settings.json already configured, skipped.')
+    sys.exit(0)
+data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': 60}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
-" "$settings_file" "$command_value" 2>/dev/null \
-    && echo "  Updated settings: ${settings_file}" || settings_by_hand "$unreadable"
+print('  Updated settings: ' + path)
+" "$settings_file" "$command_value" 2>/dev/null || settings_by_hand "$unreadable"
+elif grep -q '"statusLine"' "$settings_file"; then
+  echo "  settings.json already configured, skipped."
 else
   settings_by_hand
 fi
@@ -437,7 +449,8 @@ case "$bars_state" in
     echo "  Then type /bars demo. If it shows nothing, start Claude Code again."
     echo ""
     echo "  Only want the rows of the agent list in the status bar's look (2.1.326 or later)?"
-    echo "    /plugin install status-bar-agent-rows --marketplace briansmith80/claude-code-status-bar" ;;
+    echo "    /plugin marketplace add briansmith80/claude-code-status-bar"
+    echo "    /plugin install status-bar-agent-rows@claude-code-status-bar" ;;
 esac
 case "$bars_state" in quiet|there) ;; *) echo "" ;; esac
 echo "  If it helps you, a star on GitHub helps other people find it:"

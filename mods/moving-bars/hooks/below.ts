@@ -5,7 +5,8 @@
 
 import type { Above, Gauge, Raised } from '../types'
 
-const STYLES = /\x1b\[[0-9;]*m/g
+/** Colours, and the two ends of a link. */
+const STYLES = /\x1b\[[0-9;]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g
 /** How the status bar writes each. A weekly limit for one model has its name in front (`wk:Opus`). A context without its size stays too, as many a status line has a bar with a percentage. tests/moving_bars.bats in the repo holds these against the script. */
 export const WRITTEN: Record<Gauge['kind'], RegExp> = {
   context: /^(▲ )?(█|░|│)+ [0-9]+% of [0-9.]+[kM]$/,
@@ -53,6 +54,9 @@ export function leftBelow(text: string, kinds: readonly Above[], label?: string)
 
 /** `↑ 2.33.0`, or without icons `update 2.33.0`. */
 const NEWS = /^(↑|update) \d+(\.\d+)+$/
+
+/** Which new version the status bar tells of. It stands in its text until the next time it is written. */
+export const toldIn = (text: string): string | null => /(?:^|\s)(?:↑|update) (\d+(?:\.\d+)+)(?=\s|$)/m.exec(text.replace(STYLES, ''))?.[1] ?? null
 
 /** `label` is that of the promotion, if there is one. */
 export function withoutBars(text: string, kinds: readonly Above[], label?: string): string {

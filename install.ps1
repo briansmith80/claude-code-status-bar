@@ -81,8 +81,11 @@ try {
   foreach ($f in $runtimeFiles) {
     try {
       Get-RepoFile -Name $f -Dest (Join-Path $stageDir $f)
+      if (!(Get-Item -LiteralPath (Join-Path $stageDir $f)).Length) { throw "Empty file" }
     } catch {
-      if ($f -eq 'statusline-command.sh') {
+      $partial = Join-Path $stageDir $f
+      if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+      if ($f -eq 'statusline-command.sh' -or (Test-Path -LiteralPath (Join-Path $TargetDir $f))) {
         throw "Failed to download $f - aborting (nothing installed). $($_.Exception.Message)"
       }
     }
@@ -129,10 +132,14 @@ try {
   # install it becomes statusline.conf, which the bar runs as shell.
   $confExample = Join-Path $TargetDir 'statusline.conf.example'
   $staged = Join-Path $stageDir 'statusline.conf.example'
-  try { Get-RepoFile -Name 'statusline.conf.example' -Dest $staged } catch { }
-  if (Test-Path $staged) {
+  $templateInstalled = $false
+  try { Get-RepoFile -Name 'statusline.conf.example' -Dest $staged } catch {
+    if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+  }
+  if ((Test-Path $staged) -and (Get-Item -LiteralPath $staged).Length) {
     if (-not $haveSums -or $expected['statusline.conf.example'] -eq (Get-FileHash -Path $staged -Algorithm SHA256).Hash.ToLower()) {
       Move-Item -Path $staged -Destination $confExample -Force
+      $templateInstalled = $true
     } else {
       Write-Host "  Config template skipped (it does not match SHA256SUMS)."
     }
@@ -150,7 +157,7 @@ Write-Host "  Version: $version"
 # one (user config survives updates). Every line is commented, so a fresh copy
 # changes nothing; it just makes the options discoverable and editable.
 $confFile = Join-Path $TargetDir 'statusline.conf'
-if ((Test-Path $confExample) -and -not (Test-Path $confFile)) {
+if ($templateInstalled -and -not (Test-Path $confFile)) {
   Copy-Item -Path $confExample -Destination $confFile -Force
   Write-Host "  Config created: $confFile (commented - edit to customise)"
 } elseif (Test-Path $confFile) {
@@ -347,7 +354,8 @@ if ($barsState -eq 'added') {
   Write-Host '  Then type /bars demo. If it shows nothing, start Claude Code again.'
   Write-Host ''
   Write-Host "  Only want the rows of the agent list in the status bar's look (2.1.326 or later)?"
-  Write-Host '    /plugin install status-bar-agent-rows --marketplace briansmith80/claude-code-status-bar'
+  Write-Host '    /plugin marketplace add briansmith80/claude-code-status-bar'
+  Write-Host '    /plugin install status-bar-agent-rows@claude-code-status-bar'
   Write-Host ''
 }
 Write-Host '  If it helps you, a star on GitHub helps other people find it:'

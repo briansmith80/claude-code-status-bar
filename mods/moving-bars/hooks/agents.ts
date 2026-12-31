@@ -2,7 +2,7 @@
 // in a terminal and in the app's list of background tasks. Claude Code draws the
 // pointer and the bullet; this is what stands after them. Nothing is read here.
 
-import { clean, lasted } from './busy'
+import { clean, hushed, lasted } from './busy'
 import { cellsIn, cutTo } from './cells'
 import type { Run } from './cells'
 import { size } from './reading'
@@ -26,17 +26,18 @@ type Mark = { sign: string; hue: 'ok' | 'high' }
 const markOf = (status: string): Mark | null => (status === 'completed' ? { sign: '✓', hue: 'ok' } : status === 'failed' || status === 'killed' ? { sign: '✗', hue: 'high' } : null)
 export const isOver = (status: string): boolean => markOf(status) !== null
 /** Its latest words about itself, or what it was started for. One line. */
-const nameOf = ({ label, description, name, type }: Agent): string => clean((label || description || name || type || 'task').split(/\r?\n/)[0]!) || 'task'
+const nameOf = ({ label, description, name, type }: Agent): string => clean(hushed((label || description || name || type || 'task').split(/\r?\n/)[0]!)) || 'task'
 const leadOf = (agent: Agent): string => `${markOf(agent.status) === null ? '' : `${markOf(agent.status)!.sign} `}${nameOf(agent)}`
 /** Claude Code draws a connector before the row of an agent that another agent started, and it takes so many of the row's columns for each level. */
 const STEP = 2
 const inOf = ({ level = 0 }: Agent): number => STEP * Math.max(0, level)
-/** How deep an agent stands, by the agent that started it: each one that is found among `all` is a level. */
-export function levelOf(parentId: string | undefined, all: readonly { id: string; parentId?: string }[]): number {
-  const parents = new Map(all.map(({ id, parentId: of }) => [id, of]))
+/** Which agent started which. */
+export const parentsIn = (all: readonly { id: string; parentId?: string }[]): ReadonlyMap<string, string | undefined> => new Map(all.map(({ id, parentId }) => [id, parentId]))
+/** How deep an agent stands, by the agent that started it: each one that is known is a level. */
+export function levelOf(parentId: string | undefined, parents: ReadonlyMap<string, string | undefined>): number {
   let level = 0
   // No line is longer than the list, whatever the list says.
-  for (let at = parentId; at !== undefined && parents.has(at) && level < all.length; at = parents.get(at)) level += 1
+  for (let at = parentId; at !== undefined && parents.has(at) && level < parents.size; at = parents.get(at)) level += 1
   return level
 }
 /** One width for the names of all the rows, so that their numbers stand under each other. It counts from where a top row starts. */

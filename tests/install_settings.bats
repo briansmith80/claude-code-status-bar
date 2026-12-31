@@ -148,3 +148,77 @@ assert_untouched() {
   same_file "${TEST_HOME}/before" "${TEST_HOME}/.claude/statusline-command.sh"
   [ "$(cat "${TEST_HOME}/.claude/.statusline-version")" = "1.0.0" ]
 }
+
+@test "nested statusLine text still gets a top-level command" {
+  setup_install
+  echo '{"env":{"LABEL":"statusLine"}}' > "$SETTINGS"
+  install_bar
+  node -e 'if (!JSON.parse(require("fs").readFileSync(0)).statusLine.command) process.exit(1)' < "$SETTINGS"
+}
+
+# A local release without helpers or a template.
+local_install() {
+  local src="$TEST_HOME/release" d="$TEST_HOME/.claude"
+  mkdir -p "$src"
+  echo 9.9.9 > "$src/VERSION"
+  echo new > "$src/statusline-command.sh"
+  if [ "$1" = bash ]; then
+    run env HOME="$TEST_HOME" STATUSLINE_REPO_RAW="$(file_url "$src")" bash "$REPO_ROOT/install.sh"
+  else
+    command -v pwsh || skip "pwsh unavailable"
+    run pwsh -NoProfile -File "$REPO_ROOT/install.ps1" -SourceDir "$src" -TargetDir "$d"
+  fi
+  echo "$output"
+}
+
+missing_template() {
+  local d="$TEST_HOME/.claude"
+  echo old > "$d/statusline.conf.example"
+  local_install "$1"
+  [ "$status" = 0 ]
+  grep -q old "$d/statusline.conf.example"
+  [ ! -e "$d/statusline.conf" ]
+  [ ! -e "$d/statusline-helper.js" ]
+  [[ "$output" == *"/plugin marketplace add briansmith80/claude-code-status-bar"*"/plugin install status-bar-agent-rows@claude-code-status-bar"* ]]
+}
+
+missing_helper() {
+  local d="$TEST_HOME/.claude"
+  echo old > "$d/statusline-command.sh"
+  echo old > "$d/statusline-helper.js"
+  local_install "$1"
+  [ "$status" != 0 ]
+  grep -q old "$d/statusline-command.sh"
+  grep -q old "$d/statusline-helper.js"
+  ! grep -q 9.9.9 "$d/.statusline-version"
+}
+
+@test "bash first install skips stale template and prints both agent commands" {
+  missing_template bash
+}
+@test "PowerShell first install skips stale template and prints both agent commands" {
+  missing_template pwsh
+}
+@test "bash stops before replacing a script with a missing helper" {
+  missing_helper bash
+}
+@test "PowerShell stops before replacing a script with a missing helper" {
+  missing_helper pwsh
+}
+
+@test "PowerShell discards interrupted helper and template downloads without a manifest" {
+  command -v pwsh || skip "pwsh unavailable"
+  local d="$TEST_HOME/.claude" src="$TEST_HOME/release"
+  mkdir "$src"
+  echo 9.9.9 > "$src/VERSION"
+  echo new > "$src/statusline-command.sh"
+  sed '/^  if (\$SourceDir) {/a\
+    if ($Name -like "*.js" -or $Name -like "*.example") { Set-Content $Dest partial; throw "interrupted" }
+' "$REPO_ROOT/install.ps1" > "$TEST_HOME/partial.ps1"
+  run pwsh -NoProfile -File "$TEST_HOME/partial.ps1" -SourceDir "$src" -TargetDir "$d"
+  [ "$status" = 0 ]
+  [ ! -e "$d/statusline-helper.js" ]
+  [ ! -e "$d/statusline-subagent.js" ]
+  [ ! -e "$d/statusline.conf.example" ]
+  [ ! -e "$d/statusline.conf" ]
+}

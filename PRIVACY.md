@@ -47,6 +47,9 @@ The only network requests the tool can make are:
   its own bar for that limit asks even with both switched off. This request goes only to Anthropic's servers. The token is passed to
   curl via stdin (never on the command line) and is never logged or stored by
   this tool; only the non-sensitive usage response is cached locally.
+- **Update now** (a button in the moving bars' panel, only when you press it):
+  runs the status bar's own `--update` and Claude Code's own plugin update. Both
+  download from this project on GitHub.
 - **Claude status check** (`show_claude_status`, off by default, also a switch
   in the moving bars' settings tab): fetches the
   public status page `status.claude.com`. No information about you is sent.
@@ -57,11 +60,12 @@ endpoints.
 ## The add-ons
 
 The two optional add-ons (`usage-bars` and `status-bar-agent-rows`)
-run inside Claude Code and make no network requests at all. They read what
+run inside Claude Code and make no network requests of their own. Only the
+moving bars' **Update now** button starts something that does, see above. They read what
 Claude Code tells an add-on about the chat (limits, context, cost, the agent
-list) and the status bar's own settings file. The moving bars also read three
-small files the status bar writes (its version, the usage promotion note, the
-limits it asked for), and hear the name of each tool Claude uses and a few
+list) and the status bar's own settings file. The moving bars also read four
+small files the status bar writes (its version, the newest version it found, the
+usage promotion note, the limits it asked for), and hear the name of each tool Claude uses and a few
 words about it, which they keep for the chat only and write nowhere. They keep
 one small file of their own on your machine (your last limits and your `/bars`
 choice) and change `statusline.conf` only when you pick something in their

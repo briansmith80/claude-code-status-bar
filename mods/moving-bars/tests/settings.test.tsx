@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { cellsIn, rowOf } from '../hooks/cells'
 import { blockIn, changed, CHOICES, chosenIn, isSet, lookOf, picksOf, SETTINGS, themeOf, valueIn, withBlock } from '../hooks/conf'
 import { DEMO_MS } from '../hooks/demo'
-import { agentRow, familyOf, levelOf, namesWide } from '../hooks/agents'
+import { agentRow, familyOf, levelOf, namesWide, parentsIn } from '../hooks/agents'
 import { begun, uncounted, IDLE, started, stopped } from '../hooks/busy'
 import { advance } from '../hooks/motion'
 import { size } from '../hooks/reading'
@@ -814,7 +814,7 @@ test('the row of an agent that another agent started is two columns a level narr
   for (let columns = 60; columns > 0; columns -= 1) for (const [level, agent] of [top, child, grandchild].entries()) expect([columns, level, cellsIn(agentText(agent, columns, 22)) <= Math.max(1, columns - 2 * level)]).toEqual([columns, level, true])
   // The level is the way up through the agents that are known, however the list is sorted, and a list that goes round in a circle hangs nothing.
   const known = [{ id: 'c', parentId: 'b' }, { id: 'a' }, { id: 'b', parentId: 'a' }, { id: 'x', parentId: 'y' }, { id: 'y', parentId: 'x' }]
-  expect([levelOf(undefined, known), levelOf('a', known), levelOf('b', known), levelOf('c', known), levelOf('gone', known), levelOf('a', []), levelOf('x', known) <= known.length]).toEqual([0, 1, 2, 3, 0, 0, true])
+  expect([levelOf(undefined, parentsIn(known)), levelOf('a', parentsIn(known)), levelOf('b', parentsIn(known)), levelOf('c', parentsIn(known)), levelOf('gone', parentsIn(known)), levelOf('a', parentsIn([])), levelOf('x', parentsIn(known)) <= known.length]).toEqual([0, 1, 2, 3, 0, 0, true])
   // The longest name counts from where its row starts.
   expect([namesWide([top, worker({ level: 2 })]), namesWide([worker({ label: 'x'.repeat(70), level: 3 })])]).toEqual([22, 44])
 })

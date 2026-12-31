@@ -265,3 +265,21 @@ seed_promo() {
   [ ! -e "$d/statusline.conf" ]
   [ ! -e "$d/statusline.conf.before-settings" ]
 }
+
+@test "a matching mod requests model usage without stdin limits" {
+  write_conf show_usage_5h=false show_usage_7d=false usage_scoped=true
+  run_statusline_env '{"session_id":"me-1"}' "STATUSLINE_ABOVE=me-1 context"
+  [ -e "$TEST_HOME/.claude/.statusline-usage-cache.lock" ]
+}
+
+@test "empty bars and split promo labels give no width back" {
+  local before
+  write_conf bar_width=0 max_width=32
+  seed_promo "2x  bonus"
+  run_statusline_env "$(full_json 200000)" "STATUSLINE_ABOVE=me-1 none"
+  before="$output"
+  run_statusline_env "$(full_json 200000)" "STATUSLINE_ABOVE=me-1 $ABOVE"
+  [ "$before" = "$output" ]
+  run_statusline_env "$(full_json 200000)" "STATUSLINE_ABOVE=me-1 usage_promo"
+  [ "$before" = "$output" ]
+}

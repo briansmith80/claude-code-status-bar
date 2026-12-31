@@ -160,6 +160,7 @@ EOF
   local ver cur_dir; ver="$(installed_version)"
   make_remote 'echo auto-new from-env'
 
+  touch "$TEST_HOME/.claude/statusline-command.sh"
   # auto_update=false leaves a pending update alone.
   write_conf "auto_update=false"
   cache_remote_version 9.9.9
@@ -189,4 +190,55 @@ EOF
   # Cache cleared and lock released afterwards.
   [ ! -f "${TEST_HOME}/.claude/.statusline-update-cache" ]
   [ ! -d "${TEST_HOME}/.claude/.statusline-autoupdate.lock" ]
+}
+
+@test "update and uninstall clean only exact numeric staging names" {
+  local d="$TEST_HOME/.claude"
+  make_remote new
+  touch -t 200001010000 "$d/notes.update.bak" "$d/.SHA256SUMS.update.1.bad.2" "$d/.SHA256SUMS.update.12"
+  run env HOME="$TEST_HOME" STATUSLINE_REPO_RAW="$(file_url "$remote_dir")" bash "$STATUSLINE_SCRIPT" --update
+  [ "$status" = 0 ]
+  [ ! -e "$d/.SHA256SUMS.update.12" ]
+  touch "$d/.statusline-version.update.7"
+  run env HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT" --uninstall <<< y
+  [ ! -e "$d/.statusline-version.update.7" ]
+  [ -f "$d/notes.update.bak" ]
+  [ -f "$d/.SHA256SUMS.update.1.bad.2" ]
+}
+
+@test "a failed final version rename keeps the retry notice and releases the lock" {
+  local d="$TEST_HOME/.claude"
+  make_remote new
+  mkdir "$TEST_HOME/bin"
+  printf '#!/bin/bash\ncase "$*" in *version*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v mv)" > "$TEST_HOME/bin/mv"
+  chmod +x "$TEST_HOME/bin/mv"
+  cache_remote_version 9.9.9
+  run env HOME="$TEST_HOME" PATH="$TEST_HOME/bin:$PATH" STATUSLINE_REPO_RAW="$(file_url "$remote_dir")" bash "$STATUSLINE_SCRIPT" --update
+  [ "$status" != 0 ]
+  grep -q new "$d/statusline-command.sh"
+  [ "$(installed_version)" != 9.9.9 ]
+  [ -f "$d/.statusline-update-cache" ]
+  [ ! -d "$d/.statusline-autoupdate.lock" ]
+}
+
+@test "busy update lock blocks manual update and uninstall" {
+  local d="$TEST_HOME/.claude" flag
+  make_remote new
+  mkdir "$d/.statusline-autoupdate.lock"
+  for flag in --update --uninstall; do
+    run env HOME="$TEST_HOME" STATUSLINE_REPO_RAW="$(file_url "$remote_dir")" bash "$STATUSLINE_SCRIPT" "$flag" <<< y
+    [ "$status" != 0 ]
+    [[ "$output" == *"in progress"* ]] || return 1
+    [ -d "$d/.statusline-autoupdate.lock" ]
+    [ "$(installed_version)" != 9.9.9 ]
+  done
+}
+
+@test "queued auto update leaves an uninstalled profile alone" {
+  make_remote new
+  write_conf auto_update=true
+  cache_remote_version 9.9.9
+  run_statusline_env "$NOTICE_JSON" "STATUSLINE_REPO_RAW=$(file_url "$remote_dir")" STATUSLINE_AUTOUPDATE_SYNC=1
+  [ ! -e "$TEST_HOME/.claude/statusline-command.sh" ]
+  [ ! -d "$TEST_HOME/.claude/.statusline-autoupdate.lock" ]
 }
