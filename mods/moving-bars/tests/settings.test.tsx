@@ -47,7 +47,10 @@ test('a look and a theme are picked at once, and more picks add up in the one bl
     // By hand after the block, and it has the last word.
     expect(themeOf(changed(`${both}colour_theme=matrix\n`, { show_stash: false }))).toBe('matrix')
   }
-  expect(lookOf('')).toBe('own')
+  // As it comes is a look of its own, and a way back to it.
+  expect(lookOf('')).toBe('usual')
+  for (const conf of ['show_tokens=true\nshow_model=false\n', 'show_cost=false\n', changed('', picksOf('simple')), changed('', picksOf('full'))]) expect([conf, lookOf(changed(conf, picksOf('usual')))]).toEqual([conf, 'usual'])
+  expect(changed(changed('', picksOf('full')), picksOf('usual'))).toBe('')
   expect(themeOf(changed('', {}, 'nope'))).toBe('default')
   expect(valueIn("show_cost='false' # no\n", 'show_cost')).toBe('false')
 })

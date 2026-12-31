@@ -1,5 +1,7 @@
 # usage-bars
 
+<img src="../../docs/assets/moving-bars-demo.svg" alt="The moving bars above the message box in a terminal, filling while Claude works." width="880">
+
 Moving bars just above Claude Code's message box: how full the conversation is (`ctx`), your 5-hour limit (`5h`) and your weekly limit (`wk`). If your plan has a weekly limit for one model, that one gets a bar too (`fable`, `opus`), where there is room for four. They move when there is something to see.
 
 Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Everything:** have the status bar too, as the model, the folder, the git branch, pull requests and trouble at Claude come from there, in the terminal.
@@ -16,7 +18,10 @@ Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Eve
 - **Emojis, if you like them.** Off as it comes. Switch on **Emojis** in the settings tab and the row gets a small picture beside its words: `💭 Thinking`, `🔬 npm test`, `🔥 Warm 54m`, `📁 4 files changed`. They look different on each computer, and an old Windows console may show empty boxes. The words stay either way.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). The card of one model's weekly limit adds that what it uses also counts in your weekly limit. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone, and it goes by itself once the pointer has rested for 15 seconds.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
-- **Choose what you see in the panel's `Settings` tab.** Pick a look (`Simple` or `Full`) and a theme, or switch each part on and off yourself. The bars follow at once. See [Settings](#settings).
+
+  <img src="../../docs/assets/moving-bars-panel.svg" alt="The side panel with its three tabs: Usage, Agents and Settings." width="720">
+
+- **Choose what you see in the panel's `Settings` tab.** Pick a look (`Usual`, `Simple` or `Full`) and a theme, or switch each part on and off yourself. The bars follow at once. See [Settings](#settings).
 - **One message when a limit gets close.** At 90% a small box in the top right corner says when the limit runs out at this speed and when it resets. You get it once for each limit until that limit resets, not in every window you have open. If your terminal says which window is in front, it waits until you look.
 - **They rest when nothing happens.** Once Claude is done a warning pulses for a few seconds more and then stands still.
 
@@ -145,7 +150,7 @@ Click a bar and then `Settings`, or type `/bars settings`. The first page has wh
 Good to know:
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
-- `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows every part. Neither look touches **Claude status**, **Emojis** or **Update by itself**: those are off until you switch them on yourself.
+- `Usual` is how it comes. `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows every part. No look touches **Claude status**, **Emojis** or **Update by itself**: those are off until you switch them on yourself.
 - **Claude status** warns you of trouble at Claude, and shows nothing while all is well. The status bar then asks the public page `status.claude.com` every few minutes, and sends nothing about you. It is off until you switch it on.
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.

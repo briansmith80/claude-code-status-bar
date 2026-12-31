@@ -160,21 +160,22 @@ grep -s '^show_mod_hint=' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf" 
 ```
 
 Otherwise ask one AskUserQuestion: "Want to try the moving bars?" with the
-options **Show me how**, **Not now**, and **Don't mention it again**.
+options **Yes, add them**, **Not now**, and **Don't mention it again**.
 
-- **Show me how**: you cannot run slash commands for the user, so print this
-  one line for them to type in Claude Code:
+- **Yes, add them**: run this for them:
 
+  ```bash
+  claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
   ```
-  /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
-  ```
 
-  Right under it, say: "If Claude Code says it can't find the add-on, type
-  `/plugin marketplace update claude-code-status-bar` and try again." People
-  who added this marketplace earlier can hold an older list without the add-on.
+  If it says it can't find the plugin, run
+  `claude plugin marketplace update claude-code-status-bar` and then the same
+  line once more: people who added this marketplace earlier can hold an older
+  list without the add-on. If it still fails, give them the line to type in
+  Claude Code: `/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`
 
   Then tell them the rest, in these words or close to them:
-  - "Then type `/bars demo`. If nothing shows, start Claude Code again."
+  - "Start Claude Code again, then type `/bars demo` to see them move."
   - `/bars split`, `/bars above` and `/bars under` pick the place, and
     `/bars settings` opens its settings.
   - "To go back, type `/bars off`, or remove the add-on in `/plugin`. What you
@@ -216,7 +217,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 - `usage_forecast` (default true) — ▲time-to-limit warning when on track to hit a limit before reset; quiet otherwise.
 - `usage_scoped` (default true) — swap the weekly bar to a per-model weekly cap ("wk:Fable") when that cap is running higher than the all-models one. Reads the OAuth usage data in the background; fail-silent where unavailable.
 - `show_usage_promo` (default true) — "2x usage (9d4h)" while Anthropic runs a usage promotion for the account, nothing otherwise. Read from Claude Code's own `~/.claude.json`, no request. With custom `line1`/`line2`/`line3`, add the `usage_promo` token.
-- `show_mod_hint` (default true): "new: moving bars", a quiet pointer to the optional moving bars add-on. Shows for one week from the first render that really printed it, only on Claude Code 2.1.358 or newer, and never once the add-on was used. It is the first part to go in a narrow window and never shortens the folder path: it shows only when it fits beside the bar as the bar would have been without it. End of line 1 in `classic` and `three-line`, end of line 2 in `stacked`. With custom `line1`/`line2`/`line3`, add the `mod_hint` token. `false` = never.
+- `show_mod_hint` (default true): "new: moving bars", a quiet pointer to the optional moving bars add-on, at the end of the bar or on the row below it. Shows for one week from the first render that really printed it, only on Claude Code 2.1.358 or newer, and never once the add-on was used. It never shortens the folder path or costs another part: without room beside the bar it goes behind the activity line, or on a second row while the bar has only one. End of line 1 in `classic` and `three-line`, end of line 2 in `stacked`. With custom `line1`/`line2`/`line3`, add the `mod_hint` token. `false` = never.
 - `usage_cache_seconds` (default 600) — OAuth usage refresh (fallback 5h/7d numbers on old Claude Code; the scoped-weekly data on new ones).
 - `context_warn_threshold` — `auto` (within 20k tokens of auto-compact, default) or a raw % like 80.
 - `auto_hide` (default true) — hide zero/empty values.

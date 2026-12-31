@@ -131,10 +131,22 @@ Tell the user:
 - To update, run `bash ~/.claude/statusline-command.sh --update`
 - Full documentation at https://github.com/briansmith80/claude-code-status-bar
 
-One closing note, only on Claude Code 2.1.358 or newer (`claude --version`), and not when `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/usage-bars_*.json` finds a file (they use it already): there is a new optional add-on, the moving bars. It shows the context and the limits as bars above the message box that fill while Claude works. You cannot run slash commands for the user, so give them this line to type:
+## Last step: Offer the moving bars (only where they can run)
 
-```
-/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
-```
+Skip this step without a word when Claude Code is older than 2.1.358 (`claude --version`), or when `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/usage-bars_*.json` finds a file (they use it already).
 
-Say right under it: "If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again. Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars off` hides it again. With both add-ons, the moving bars write the agent rows while they are on."
+The moving bars are an add-on of the same project: the context and the limits as bars above the message box that fill while Claude works, with a side panel for usage, agents and settings. Ask one AskUserQuestion: "Add the moving bars too?" with the options **Yes, add them (Recommended)** and **Not now**.
+
+- **Yes, add them**: run this, and nothing else, for them:
+
+  ```bash
+  claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
+  ```
+
+  If it says it can't find the plugin, run `claude plugin marketplace update claude-code-status-bar` and then the same line once more. When it worked, say: "Start Claude Code again, then type `/bars demo` to see them move. `/bars settings` picks what you see, `/bars off` hides them." When it did not, give them this line to type in Claude Code:
+
+  ```
+  /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
+  ```
+
+- **Not now**: say that the line above adds them later. With the `status-bar-agent-rows` add-on too, the moving bars write the agent rows while they are on.

@@ -39,7 +39,7 @@ line3="activity"
 
 Reorder freely (e.g. activity on top), and set a line to `""` to hide that row. Tokens: `dir` `branch` `model` `context` `usage_5h` `usage_7d` `usage_promo` `lines_changed` `dirty` `ahead_behind` `stash` `pr` `duration` `worktree` `cost` `cost_rate` `vim` `agent` `effort` `fast_mode` `tokens` `claude_status` `update` `mod_hint` `activity`. A token still obeys its `show_*` toggle, unknown tokens are ignored, a segment lives on the first line that lists it, and segments you don't list anywhere won't show. With no `layout` or `line*` set you get the classic two lines.
 
-The `mod_hint` token is the one-week pointer to the moving bars. The presets place it for you: at the end of line 1 in `classic` and `three-line`, at the end of line 2 in `stacked` (or of the other line, where that one would hold nothing else: it never makes a row of its own). With a `line1`/`line2`/`line3` of your own it shows only if you add the token, and on a line that also holds `activity` only where the whole activity line fits beside it.
+The `mod_hint` token is the one-week pointer to the moving bars. The presets place it for you: at the end of line 1 in `classic` and `three-line`, at the end of line 2 in `stacked` (or of the other line, where that one would hold nothing else). Without room there it goes behind the activity line, or on a second row while the bar has only one. With a `line1`/`line2`/`line3` of your own it shows only if you add the token, and on a line that also holds `activity` only where the whole activity line fits beside it.
 
 ### Icons
 
@@ -73,7 +73,7 @@ All segments are on by default except token counts, cost rate, and the Claude AP
 | Cost | `$0.45` | `show_cost` | Green under $1, yellow $1-5, red $5+ |
 | Cost rate | `$2.10/hr` | `show_cost_rate` *(off)* | Burn rate; appears once the session is over a minute old |
 | Claude API status | `● Claude: major outage` | `show_claude_status` *(off)* | Opt-in early-warning badge; shows **only when Claude is degraded** (polls `status.claude.com` in the background, never on the render path). `claude_status_min=major` (default) shows major/critical, `minor` adds minor + maintenance; links to the status page when `pr_link=true` |
-| Moving bars hint | `✦ new: moving bars` | `show_mod_hint` | A pointer to the optional [moving bars](../README.md#moving-bars) add-on. Shows for one week, only on Claude Code 2.1.358 or newer, and never once you have used the add-on. The first part to go in a narrow window. More under [Configuration notes](#configuration-notes-worth-knowing) |
+| Moving bars hint | `✦ new: moving bars` | `show_mod_hint` | A pointer to the optional [moving bars](../README.md#moving-bars) add-on. Shows for one week, only on Claude Code 2.1.358 or newer, and never once you have used the add-on. Never costs another part its room. More under [Configuration notes](#configuration-notes-worth-knowing) |
 | Update notice | `↑ 2.18.1` | *(automatic)* | Background version check against GitHub every 6 hours; shows the new version, links to its release notes, and `--update` installs it |
 | Live activity | *(its own line by default; place anywhere via `layout`)* | `show_activity` | Running tools, tool counts, subagents, todo progress; `activity_colour=false` for the classic all-dim look |
 
@@ -171,7 +171,7 @@ On Windows the script takes ~285ms to run, so keep `refreshInterval` at `2` or h
 - **Narrow terminals**: with `enable_truncation=true` (default) low-priority segments drop tier by tier (the moving bars hint first, then the update notice, directory and branch last), after `dir_style=auto` has already collapsed the path to its basename.
 - **Groups**: `use_groups=true` brackets related segments: `[model + context]` `[usage bars]` `[git stats]` `[duration + cost]`.
 - **Trust level**: the config is sourced as bash, so treat it like your `.bashrc` and only put your own settings in it. (`show_usage_weekly` still works as an alias for `show_usage_7d`.)
-- **Moving bars hint** (`show_mod_hint`, on by default): `✦ new: moving bars` at the end of the bar tells people who already use the status bar about the optional [moving bars](../README.md#already-use-the-status-bar) add-on. It shows for one week, counted from the first render that really printed it, only on Claude Code 2.1.358 or newer, and never once the add-on was used. It is the first part to go when the window is narrow, and it never costs another part its room: it is left out of the sum that decides whether the folder path is shortened, and it shows only when it fits beside the bar as the bar would have been without it. `show_mod_hint=false` hides it.
+- **Moving bars hint** (`show_mod_hint`, on by default): `✦ new: moving bars` at the end of the bar tells people who already use the status bar about the optional [moving bars](../README.md#already-use-the-status-bar) add-on. It shows for one week, counted from the first render that really printed it, only on Claude Code 2.1.358 or newer, and never once the add-on was used. It never costs another part its room, and it is left out of the sum that decides whether the folder path is shortened. Where it does not fit beside the bar, it goes behind the activity line if that stays whole, or on a second row of its own while the bar has only one. `show_mod_hint=false` hides it.
 
 ## CLI flags
 

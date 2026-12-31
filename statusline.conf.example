@@ -97,12 +97,12 @@
 # "new: moving bars": one quiet word about the moving bars add-on, at the end
 # of the bar, on a Claude Code that can run it (2.1.358 or newer). It stays for
 # a week from the first time it was shown, and goes by itself once you have
-# used the add-on. It shows only where there is room for it beside everything
-# else: it is the first part to go in a narrow window, and it never shortens
-# the folder path. classic and three-line have it at the end of line 1,
-# stacked at the end of line 2 (or of the other line, where that one would
-# hold nothing else: it never makes a row of its own). With a line1/line2/line3
-# of your own, add the mod_hint token to see it. false = never show it.
+# used the add-on. It never costs another part its place or shortens the
+# folder path. classic and three-line have it at the end of line 1, stacked at
+# the end of line 2 (or of the other line, where that one would hold nothing
+# else). Without room there it goes behind the activity line, or on a second
+# row of its own while the bar has only one. With a line1/line2/line3 of your
+# own, add the mod_hint token to see it. false = never show it.
 # show_mod_hint=true
 
 # ── Claude API status (status.claude.com) ───────────────────

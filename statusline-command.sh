@@ -3432,6 +3432,10 @@ fi
 #     fits beside the bar as the bar is without it;
 #   - on a line of your own that also names the activity, it shows only
 #     where the whole activity line fits beside it too.
+# In a preset layout a hint that found no room there is not lost: it goes
+# behind the activity line where that is whole with it, or on a second row of
+# its own while the bar has only one (see "Render"). Without that a window of
+# a usual width never showed it.
 # It shows only on a Claude Code that can run the add-on, for MOD_HINT_SECONDS
 # from the first render that printed it (the stamp is written after the print
 # loop, further down), and never where the add-on was used: the add-on keeps a
@@ -3808,8 +3812,8 @@ fi
 # through __ALL__. The two other presets do not name it (their strings are
 # held equal to the add-on's and the website's copies), so it is added here,
 # at the end of the line that holds the update notice: line 1 in three-line,
-# line 2 in stacked. It never makes a row of its own: where that line has
-# nothing else, it goes to the other one.
+# line 2 in stacked. Where that line has nothing else, it goes to the other
+# one.
 if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "${seg_placed[$mod_hint_idx]:-}" ]; then
   mod_hint_line=1
   if [ "${layout:-classic}" = "stacked" ]; then mod_hint_line=2; fi
@@ -3900,7 +3904,7 @@ for ln in 1 2 3; do
   line_has_act=0
   if [ "$line_act" = "1" ] && [ -n "${activity_line:-}" ]; then line_has_act=1; fi
 
-  metric=""
+  metric="" act_hint=""
   [ -n "$line_plan" ] && { assemble_line "$line_plan" "$line_has_act"; metric="$REPLY"; }
 
   act_str=""
@@ -3910,6 +3914,14 @@ for ln in 1 2 3; do
       # COLUMNS less the row margin where Claude Code is the one that asks,
       # or a narrower max_width).
       trim_activity "$act_cols"; act_str="$REPLY"
+      # The moving bars hint, where its own line had no room: only behind an
+      # activity line that is whole with it.
+      if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "$mod_hint_shown" ] && [ "$act_str" = "$activity_line" ]; then
+        activity_visible_width "$act_str"
+        if [ $(( REPLY + 2 + ${seg_widths[$mod_hint_idx]:-0} )) -le "$act_cols" ] 2>/dev/null; then
+          act_hint="  ${seg_vals[$mod_hint_idx]}"; mod_hint_shown=1
+        fi
+      fi
     else
       # Activity sharing a line with metrics: trim to the leftover budget.
       case "$act_cols" in
@@ -3936,9 +3948,15 @@ for ln in 1 2 3; do
   [ -n "$metric" ] && printf '%s' "$metric"
   if [ -n "$act_str" ]; then
     [ -n "$metric" ] && printf '%s' "  "
-    printf '%s%s%s' "${CLR_DIM}" "${act_str}" "${CLR_RESET}"
+    printf '%s%s%s%s' "${CLR_DIM}" "${act_str}" "${CLR_RESET}" "$act_hint"
   fi
 done
+# The hint on a second row of its own, while the bar has only one. It never
+# makes a third.
+if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "$mod_hint_shown" ] && [ "$emitted" = "1" ] \
+  && [ "${seg_widths[$mod_hint_idx]:-0}" -le "$term_width" ] 2>/dev/null; then
+  printf '\n%s' "${seg_vals[$mod_hint_idx]}"; mod_hint_shown=1
+fi
 
 # ── Moving bars hint: its week starts once it was printed ────
 # mod_hint_new: there is no stamp with a time in it yet. mod_hint_shown: this

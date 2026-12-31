@@ -101,9 +101,9 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
             key="look"
             label="Look"
             value={look}
-            options={[{ value: 'simple', label: 'Simple' }, { value: 'full', label: 'Full' }, ...(look === 'own' ? [{ value: 'own', label: 'My own' }] : [])]}
+            options={[{ value: 'usual', label: 'Usual' }, { value: 'simple', label: 'Simple' }, { value: 'full', label: 'Full' }, ...(look === 'own' ? [{ value: 'own', label: 'My own' }] : [])]}
             onSelect={value => {
-              if (value === 'simple' || value === 'full') turns.pick(picksOf(value))
+              if (value === 'usual' || value === 'simple' || value === 'full') turns.pick(picksOf(value))
             }}
           />
         )}

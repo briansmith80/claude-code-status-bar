@@ -22,7 +22,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
   Click a bar, or type `/bars panel`, for a panel beside the chat: all of that at once, what fills your context, what the chat cost so far, and a button to compact it, which asks first.
 
-  The panel has a `Settings` tab, also with `/bars settings`: pick a look, a theme, how limit times are written and the colours of the bars. **More settings** opens the rest: a switch for each part of the bars and the status bar, the folder, the icons, the run-out warning and updates. It writes a few lines of its own at the end of `statusline.conf` and makes a copy first. **Put my old settings back** takes those lines out again.
+  The panel has a `Settings` tab, also with `/bars settings`: pick a look (**Usual**, **Simple** or **Full**), a theme, how limit times are written and the colours of the bars. **More settings** opens the rest: a switch for each part of the bars and the status bar, the folder, the icons, the run-out warning and updates. It writes a few lines of its own at the end of `statusline.conf` and makes a copy first. **Put my old settings back** takes those lines out again.
 
   The bars follow your `usage_label`, `usage_forecast` and `context_warn_threshold`, as the status bar does. The tab also has switches for Claude status, the worktree, the agent's name and the vim mode. Claude status stays off until you switch it on yourself.
 
@@ -46,17 +46,18 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
   `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
 
-- **A pointer to the moving bars** (`show_mod_hint`, on by default). People who have the status bar and not the add-on see `✦ new: moving bars` at the end of the bar, a link to the notes on how to try it. It is made to stay out of the way:
+- **A pointer to the moving bars** (`show_mod_hint`, on by default). People who have the status bar and not the add-on see `✦ new: moving bars` at the end of the bar or on the row below it, a link to the notes on how to try it. It is made to stay out of the way:
 
   - It shows for one week. The week starts with the first time it was really printed, and the pointer is gone for good after your first chat with the add-on.
   - It shows only on Claude Code 2.1.358 or newer, which can run the add-on.
-  - It never costs you another part of the bar. It is the first part to go in a narrow window, before the update notice. It never shortens the folder path either: it shows only when it fits beside the bar as the bar would have been without it.
+  - It never costs you another part of the bar. It is the first part to go in a narrow window, before the update notice. It never shortens the folder path either: it stands beside the bar only where it fits there as the bar would have been without it.
+  - Where it doesn't fit, it goes behind the activity line if that stays whole, or on a second row of its own while the bar has only one. It never makes a third.
   - In the `classic` and `three-line` layouts it stands at the end of line 1, in `stacked` at the end of line 2 (or of the other line, where that one would hold nothing else). With a `line1`, `line2` or `line3` of your own it shows only if you add the `mod_hint` token. On such a line that also holds `activity`, it shows only where the whole activity line fits beside it.
   - `show_mod_hint=false` switches it off.
 
-  The installers print the install line too, `/claude-code-status-bar:setup` names it at its end, and `/claude-code-status-bar:configure` asks whether you want to try it, until you pick **Don't mention it again**.
+- **The installers ask whether to add the moving bars too**, at their end, and add them on yes. They only ask on Claude Code 2.1.358 or newer, where a person can answer, and not when you have the add-on or set `show_mod_hint=false`. Otherwise they print the install line. `STATUSLINE_MOVING_BARS=yes` or `=no` answers beforehand. `/claude-code-status-bar:setup` and `/claude-code-status-bar:configure` ask the same, until you pick **Don't mention it again**.
 
-- **Already use the status bar?** Updating the status bar adds one thing: `✦ new: moving bars` at the end of the bar for a week. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. To try them, type the install line above in Claude Code. If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again. Then type `/bars demo` and pick a place. To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
+- **Already use the status bar?** Updating the status bar adds one thing: `✦ new: moving bars` for a week, at the end of the bar or on the row below it. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. To try them, type the install line above in Claude Code. If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again. Then type `/bars demo` and pick a place. To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
 
 ### Fixed
 
@@ -71,6 +72,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 ### Changed
 
+- **The README and the website show the moving bars first**, with a picture of the side panel.
 - **The README is shorter.** The details moved to `docs/install.md`, `docs/configuration.md`, `docs/themes.md`, `docs/how-it-works.md` and `docs/troubleshooting.md`.
 
 ### Good to know
@@ -86,7 +88,7 @@ Moving bars, an optional add-on for Claude Code. Two fixes for the status bar it
 
 ### Internal
 
-- The suite now has 242 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
+- The suite now has 247 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
 - `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well.
 - The moving bars have 253 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
 - Each add-on folder carries its own copy of the licence.

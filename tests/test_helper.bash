@@ -26,6 +26,8 @@ setup() {
   unset CLAUDE_CONFIG_DIR
   # The moving bars mod sets it in the session these tests may be run from.
   unset STATUSLINE_ABOVE
+  # install.sh ends with a question, and the tests may run in a terminal.
+  export STATUSLINE_MOVING_BARS=no
 
   # The script adopts a UTF-8 locale internally, so width assertions must
   # count characters too. A shell with no locale (Git Bash with LANG unset)

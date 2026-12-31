@@ -13,6 +13,7 @@ Non-interactive, and safe to re-run.
 3. An existing `statusLine` entry is left untouched, with one exception: a command this installer itself wrote in an older format (MSYS-style `/c/...` or unquoted paths, which fail under some spawn shells on Windows) is upgraded in place on re-run. On Claude Code 2.1.326+, a `subagentStatusLine` entry this installer wrote earlier is removed (the agent rows are a [mod](../README.md#subagent-status-line) now); a custom one is left alone. Migrating from another status line? Remove your old entry first, then re-run the installer.
 4. If the bash installer finds no JSON-capable interpreter, it prints the exact snippets to paste into `settings.json` yourself.
 5. Clear the update-check cache so the new version is picked up immediately.
+6. Ask `Add the moving bars too?` and on yes run `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar` for you. It asks only on Claude Code 2.1.358 or newer and where somebody can answer, so not in CI or when Claude runs the installer, and not when you have them or set `show_mod_hint=false`. No answer is a no. Set `STATUSLINE_MOVING_BARS=yes` or `no` before you start to answer beforehand.
 
 ## Windows notes
 

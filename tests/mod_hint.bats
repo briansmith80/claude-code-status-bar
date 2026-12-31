@@ -3,8 +3,9 @@
 # The hint for the moving bars add-on (show_mod_hint, part name mod_hint):
 # "new: moving bars" for one week on a Claude Code that can run the add-on, and
 # never where it was used. It may never cost another part its place: it is the
-# first part to go, it does not shorten the folder path, and its week starts
-# only with a render that printed it.
+# first part to go and it does not shorten the folder path. A row that has no
+# room for it gives it to the row below. Its week starts only with a render
+# that printed it.
 
 load test_helper
 
@@ -45,11 +46,11 @@ width_without_hint() {
 }
 
 @test "mod hint: shows on a capable Claude Code, noted when first printed, for one week" {
-  # A narrow window drops it, as the first part to go: nothing is written.
-  run_statusline_env "$NEW_JSON" "COLUMNS=30"
+  # A window narrower than the hint drops it: nothing is written.
+  run_statusline_env "$NEW_JSON" "COLUMNS=17"
   [ "$status" -eq 0 ]
   [[ "$(strip_ansi "$output")" != *"moving bars"* ]] || { echo "narrow: $output"; return 1; }
-  [[ "$(strip_ansi "$output")" == *"Opus"* ]] || { echo "narrow: $output"; return 1; }
+  [[ "$(strip_ansi "$output")" == *"tmp"* ]] || { echo "narrow: $output"; return 1; }
   [ ! -e "$(stamp)" ]
   # A wide one prints it, as a link to the notes: the week starts now.
   run_statusline_env "$NEW_JSON" "COLUMNS=200"
@@ -61,7 +62,7 @@ width_without_hint() {
   [ "$first" -le "$(date +%s)" ]
   [ "$first" -gt "$(( $(date +%s) - 120 ))" ]
   # Narrow again, then wide: the time stays as it is.
-  run_statusline_env "$NEW_JSON" "COLUMNS=30"
+  run_statusline_env "$NEW_JSON" "COLUMNS=17"
   [[ "$(strip_ansi "$output")" != *"moving bars"* ]] || { echo "narrow again: $output"; return 1; }
   [ "$(cat "$(stamp)")" = "$first" ]
   run_statusline "$NEW_JSON"
@@ -202,8 +203,9 @@ width_without_hint() {
   [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "* ]] || { echo "$(plain_line 1)"; return 1; }
   [[ "$(plain_line 1)" != *"moving bars"* ]] || { echo "$(plain_line 1)"; return 1; }
   line1_width; [ "$REPLY" -eq "$w" ]
-  # Nobody saw it, so the week has not started.
-  [ ! -e "$(stamp)" ]
+  # It has the row below then.
+  [ "$(plain_line 2)" = "$HINT" ] || { echo "$output"; return 1; }
+  [ -f "$(stamp)" ]
   # One cell more and both fit.
   write_conf "max_width=$(( w + 20 ))"
   run_statusline "$PATH_JSON"
@@ -222,7 +224,7 @@ width_without_hint() {
   [[ "$(plain_line 1)" == "/srv/www/clients/acme/app  "* ]] || { echo "$(plain_line 1)"; return 1; }
   [[ "$(plain_line 1)" != *"moving bars"* ]] || { echo "$(plain_line 1)"; return 1; }
   line1_width; [ "$REPLY" -eq "$w" ]
-  [ ! -e "$(stamp)" ]
+  [ "$(plain_line 2)" = "$HINT" ] || { echo "$output"; return 1; }
   # It is the only part that goes: a bar that is too wide by itself keeps all
   # its other parts, as enable_truncation=false asks. With dir_style=full no
   # other part needs the width, and the hint still goes by it.
@@ -245,7 +247,7 @@ width_without_hint() {
   run_statusline "$FULL_JSON"
   [[ "$(plain_line 1)" != *"moving bars"* ]] || { echo "one cell short: $(plain_line 1)"; return 1; }
   line1_width; [ "$REPLY" -eq "$w" ]
-  [ ! -e "$(stamp)" ]
+  [ "$(plain_line 2)" = "$HINT" ] || { echo "$output"; return 1; }
   write_conf "use_groups=true" "max_width=$(( w + 20 ))"
   run_statusline "$FULL_JSON"
   [[ "$(plain_line 1)" == *"$HINT" ]] || { echo "it fits: $(plain_line 1)"; return 1; }
@@ -266,7 +268,43 @@ width_without_hint() {
   [[ "$(plain_line 1)" != *"moving bars"* ]]
 }
 
-@test "mod hint: presets have it at the end of line 1 or 2, and give it no row of its own" {
+@test "mod hint: without room on line 1 it goes behind a whole activity line, or on a second row, never a third" {
+  command -v node > /dev/null 2>&1 || skip "node not available"
+  # An activity line of 50 cells that needs no helper run (as further down).
+  cp "${REPO_ROOT}/statusline-helper.js" "${TEST_HOME}/.claude/statusline-helper.js"
+  printf '{"x":1}\n' > "${TEST_HOME}/t.jsonl"
+  printf '%s {"activity":"%s"}\n' "$(date +%s)" '{w}Bash{d} npm test 12s  │  {i}→{d} Read main.ts 1s  │  {e}✗ Edit{d}' \
+    > "${TEST_HOME}/.claude/.statusline-activity-cache.abcd1234"
+  : > "${TEST_HOME}/.claude/.statusline-activity-cache.abcd1234.seen"
+  local act="Bash npm test 12s  │  → Read main.ts 1s  │  ✗ Edit" w
+  width_without_hint "$PATH_JSON"; w=$REPLY
+  local json="${PATH_JSON%?},\"transcript_path\":\"${TEST_HOME}/t.jsonl\"}" plain="$PATH_JSON"
+  # Line 1 is full (w is over 50), and the activity leaves room: behind it.
+  [ "$w" -ge 51 ] && [ "$w" -lt 70 ] || { echo "line 1 takes $w"; return 1; }
+  write_conf "max_width=70" 'dir_style=full'
+  run_statusline_env "$json" "COLUMNS=200"
+  [ "$(plain_line 1 | grep -c 'moving bars')" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(plain_line 2)" = "${act}  ${HINT}" ] || { echo "behind: $output"; return 1; }
+  [ -f "$(stamp)" ]
+  rm -f "$(stamp)"
+  # One cell less and it would cost the activity: it waits, and makes no
+  # third row.
+  write_conf "max_width=69" 'dir_style=full'
+  run_statusline_env "$json" "COLUMNS=200"
+  [ "$(plain_line 2)" = "$act" ] || { echo "no room: $output"; return 1; }
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 2 ]
+  [ ! -e "$(stamp)" ]
+  # No activity: the second row is its own.
+  run_statusline_env "$plain" "COLUMNS=200"
+  [ "$(plain_line 2)" = "$HINT" ] || { echo "own row: $output"; return 1; }
+  [ -f "$(stamp)" ]
+  # With lines of your own only the token's place counts.
+  write_conf "max_width=69" 'dir_style=full' 'line2=""'
+  run_statusline_env "$plain" "COLUMNS=200"
+  [[ "$output" != *"moving bars"* ]]
+}
+
+@test "mod hint: presets have it at the end of line 1 or 2" {
   local no_notice; no_notice="$(cat "${TEST_HOME}/.claude/.statusline-update-cache")"
 
   write_conf "layout=three-line"

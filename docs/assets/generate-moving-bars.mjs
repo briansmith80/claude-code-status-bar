@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Regenerates docs/assets/moving-bars-demo.svg: the usage-bars mod
-// playing its own `/bars demo` in its usual place (split), as an animated SVG.
+// Regenerates two animated SVGs of the usage-bars mod in docs/assets:
+//   moving-bars-demo.svg   its own `/bars demo` in its usual place (split)
+//   moving-bars-panel.svg  its side panel, one tab after the other
 //   node docs/assets/generate-moving-bars.mjs
 //
 // The numbers, colours, words and motion come from the mod's own code
@@ -10,14 +11,29 @@
 // line as the status bar writes it, and a few tool calls. Only the window around
 // them is drawn here, after a capture of Claude Code 2.1.358 in a terminal: the
 // "Working" line, the [-], the rules, the prompt and the caption.
-// Needs Node.js 22.18 or later (it reads TypeScript).
+// Needs Node.js 22.18 or later (it reads TypeScript), and TypeScript itself for
+// the panel's files (npm install -g typescript).
 
-import { writeFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire, registerHooks } from 'node:module'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-// The mod's files name each other without `.ts`, as Claude Code wants them.
-registerHooks({ resolve: (name, context, next) => next(/^\.\/[a-z]+$/.test(name) ? `${name}.ts` : name, context) })
-const from = name => import(`../../mods/moving-bars/hooks/${name}.ts`)
+const ts = createRequire(join(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'x.js'))('typescript')
+const HOOKS = new URL('../../mods/moving-bars/hooks/', import.meta.url)
+const fileOf = name => (existsSync(new URL(`${name}.ts`, HOOKS)) ? `${name}.ts` : `${name}.tsx`)
+registerHooks({
+  // The mod's files name each other without an ending, as Claude Code wants them.
+  resolve: (name, context, next) => next(/^\.\/[a-z]+$/.test(name) ? `./${fileOf(name.slice(2))}` : name, context),
+  // Node reads TypeScript, but no JSX.
+  load: (url, context, next) =>
+    url.endsWith('.tsx')
+      ? { format: 'module', shortCircuit: true, source: ts.transpileModule(readFileSync(fileURLToPath(url), 'utf8'), { compilerOptions: { module: 'esnext', target: 'esnext', jsx: 'react', jsxFactory: 'h' } }).outputText }
+      : next(url, context),
+})
+globalThis.h = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean') })
+const from = name => import(new URL(fileOf(name), HOOKS).href)
 const { begin, step } = await from('motion')
 const { DEMO_MS, demoAt } = await from('demo')
 const { DEFAULT_LOOK } = await from('theme')
@@ -299,3 +315,138 @@ ${once(texts(always(frame => frame.under), UNDER, INSET))}
 `
 writeFileSync(new URL('./moving-bars-demo.svg', import.meta.url), svg)
 console.log(`moving-bars-demo.svg: ${Math.round(Buffer.byteLength(svg) / 1024)} KB, ${WIDTH} x ${HEIGHT}`)
+
+// ---- The side panel ----
+
+const { panelOf, tabsOf } = await from('panel')
+const { crewOf } = await from('crew')
+const { settingsOf } = await from('settings')
+
+/** The panel's columns, with the line on its left and the blank after it, and for how long each tab stands. */
+const SIDE = 46
+const TAB_SECS = 5
+const [GREEN, RED, YELLOW] = [NAMED.green, NAMED.red, NAMED.yellow]
+const TOLD = { success: GREEN, error: RED, warning: YELLOW }
+
+/** As Claude Code 2.1.358 draws them in a terminal: `[ Button ]`, and `Label: Choice ▾`. */
+const nameOf = ({ options, value }) => { const one = options.find(some => some.value === value); return one.label ?? one.value }
+const inline = (node, style = {}) => {
+  if (typeof node !== 'object') return [{ text: String(node), ...style }]
+  const { props, children, type } = node
+  const own = { ...style, ...(props.color !== undefined && { color: TOLD[props.color] ?? props.color }), ...(props.backgroundColor !== undefined && { back: props.backgroundColor }), ...(props.dimColor && { dim: true }), ...(props.bold && { bold: true }) }
+  if (type === 'Select') return [{ text: `${props.label}: ${nameOf(props)} ▾`, ...style }]
+  const inside = children.flatMap(child => inline(child, own))
+  return type === 'Button' && !props.plain ? [{ text: '[ ', ...own }, ...inside, { text: ' ]', ...own }] : inside
+}
+const wide = runs => runs.reduce((sum, { text }) => sum + cellsIn(text), 0)
+const blank = n => ({ text: ' '.repeat(Math.max(0, n)) })
+/** One run of words over as many rows as it needs. */
+function wrapped(runs, width) {
+  if (wide(runs) <= width || runs.length > 1) return [runs]
+  const rows = ['']
+  for (const word of runs[0].text.split(' ')) {
+    const longer = rows.at(-1) === '' ? word : `${rows.at(-1)} ${word}`
+    if (cellsIn(longer) <= width) rows[rows.length - 1] = longer
+    else rows.push(word)
+  }
+  return rows.map(text => [{ ...runs[0], text }])
+}
+/** The rows of a tree, each a list of runs. Only what the panel uses of Claude Code's layout. */
+function rowsOf(node, width) {
+  if (node.type !== 'Box') return wrapped(inline(node), width)
+  const { props, children } = node
+  const own = Math.min(width, props.width ?? width)
+  const gap = props.gap ?? 0
+  const above = Array.from({ length: props.marginTop ?? 0 }, () => [])
+  if (props.flexDirection === 'column') return [...above, ...children.flatMap((child, i) => [...(i > 0 ? Array.from({ length: gap }, () => []) : []), ...rowsOf(child, own)])]
+  // Side by side: only the last one may take more than one row.
+  const cells = children.map(child => rowsOf(child, own)[0] ?? [])
+  const room = own - cells.reduce((sum, cell) => sum + wide(cell), 0)
+  return [...above, cells.flatMap((cell, i) => {
+    const fixed = children[i].type === 'Box' && children[i].props.width !== undefined ? [blank(children[i].props.width - wide(cell))] : []
+    const between = i === 0 ? [] : [blank(props.justifyContent === 'space-between' ? room / (cells.length - 1) : gap)]
+    return [...between, ...cell, ...fixed]
+  }).filter(({ text }) => text !== '')]
+}
+
+const at = start + 40_000
+const columns = SIDE - 2
+const COUNTS = [
+  { kind: 'context', tokens: 84_000, window: 200_000, compactAt: 167_000 },
+  { kind: 'five_hour', used: 34, resetAt: at + 9_900_000, at },
+  { kind: 'seven_day', used: 32, resetAt: at + 241_200_000, at },
+]
+const FILLING = { usd: 0.45, parts: [['Messages', 51_000, '#d2a8ff'], ['System tools', 17_000, '#8b949e'], ['Memory files', 9000, '#ffa657'], ['Skills', 4000, '#e3b341'], ['System prompt', 3000, '#8b949e']].map(([name, tokens, color]) => ({ name, tokens, color })) }
+const HELPERS = [
+  { id: 'a', about: 'Check the signup form', at: at - 72_000, isListed: true, status: 'running', doing: 'Reading SignupForm.tsx', type: 'Explore', model: 'Haiku', tokens: 75_000, window: 200_000, usd: 0.03 },
+  { id: 'b', about: 'Write the missing tests', at: at - 41_000, isListed: true, status: 'running', doing: 'Running npm test', type: 'builder', model: 'Sonnet', tokens: 48_000, window: 200_000, usd: 0.21 },
+  { id: 'c', about: 'Read the changelog', at: at - 95_000, isListed: true, status: 'completed', type: 'Explore', model: 'Haiku', tokens: 31_000, window: 200_000, usd: 0.01 },
+]
+const none = () => {}
+const KIT = { Box: 'Box', Text: 'Text', Button: 'Button', Select: 'Select' }
+const TABS = [
+  ['usage', panelOf(KIT, { gauges: COUNTS, promo: null, filling: FILLING, chat: { time: '12m', rate: null, out: null, cost: '$0.45' }, compacting: null, look: DEFAULT_LOOK, isPlain: false, now: at, columns, isTerminal: true, presses: { ask: none, go: none, leave: none } })],
+  ['agents', crewOf(KIT, { agents: HELPERS, viewed: null, now: at, columns, open: none, back: none })],
+  ['settings', settingsOf(KIT, { isMore: false, conf: CONF, hasBlock: false, hasWords: true, isTerminal: true, isMoving: true, isPlain: false, kinds: ['five_hour', 'seven_day'], modelName: null, saved: null, columns, turns: {} })],
+].map(([side, tree]) => [...rowsOf(tabsOf(KIT, side, none), columns), [], ...rowsOf(tree, columns)])
+
+// The chat beside it, and the rows of the mod under both, as they stand in the middle of a turn.
+const CHAT = [
+  [['❯ ', DIM], ['Check the signup form and add the missing tests', FORE]],
+  [],
+  [['● ', FORE], ['Three agents are on it: one reads the form, one', FORE]],
+  [['  writes the tests, one read the changelog.', FORE]],
+  [],
+  [['● ', GREEN], ['Edit', FORE], ['(src/SignupForm.tsx)', FORE]],
+  [['  ⎿  Added 14 lines, removed 3 lines', DIM]],
+  [],
+  [['✻ Working…', CLAUDE]],
+]
+const high = Math.max(...TABS.map(rows => rows.length)) + 2
+const leftWide = WINDOW - SIDE
+const told = readAll(COUNTS, at)
+const lead = sorted(withoutBars(said.words, COUNTS.map(({ kind }) => kind)), goneIn(CONF), true).lead
+const besideAt = leadFor(lead, told, BODY)
+const takenAt = wideOf(sideBySide(besideAt)) + GAP
+const settled = begin({ gauges: COUNTS, promo: null, demoFrom: 0, isWorking: true, columns: BODY - takenAt, look: DEFAULT_LOOK, isSmooth: false, isPlain: false, isStill: true }, at - 6000)
+// Long enough for the bars to have filled.
+for (let i = 1; i < 60; i += 1) step(settled, BODY - takenAt, false, at - 6000 + i * FRAME_MS)
+const barRuns = step(settled, BODY - takenAt, false, at).drawn.runs
+const workRow = busyRow({ busy: busyAt(start + 12_950), helpers: HELPERS.filter(({ status }) => status === 'running'), todo: '', warmth: null, columns: BODY, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }, start + 13_100)
+
+const plainText = (column, row, words, fill, isBold = false) => once([[textAt({ column, words, isBold }, row), fill, esc(words)]])
+/** Bars that stand still, in any row and from any column. */
+const stillBars = (runs, row, left) => barsIn(runs, left).map(({ track, width, marker, pace, colors, end }, n) => {
+  const id = `s${row}-${track}-${n}`
+  return `<clipPath id="${id}"><rect x="${x(track)}" y="${y(row)}" height="${ROW}" width="${num(end * CELL)}"/></clipPath><rect x="${x(track)}" y="${y(row) + 1}" width="${num(width * CELL)}" height="${ROW - 2}" fill="${TRACK}"/><g clip-path="url(#${id})">${colors.map((color, cell) => `<rect x="${x(track + cell)}" y="${y(row) + 1}" width="${num(CELL + 0.3)}" height="${ROW - 2}" fill="${color}"/>`).join('')}</g>${marker === null ? '' : `<rect x="${num(PAD + (track + marker + 0.5) * CELL - 1.5)}" y="${y(row)}" width="3" height="${ROW}" fill="${pace}"/>`}`
+}).join('')
+const tabDrawn = (rows, i) => {
+  const seen = TABS.map((_, k) => (k === i ? '1' : '0'))
+  const body = rows.map((runs, row) => {
+    // Lines of one weight in front of a number are lines here too.
+    const isStroke = runs.some(({ text }) => /^━+$/.test(text))
+    let column = leftWide + 2
+    const strokes = !isStroke ? '' : runs.map(run => { const from = column; column += cellsIn(run.text); return /^━+$/.test(run.text) ? `<rect x="${x(from)}" y="${num(y(row + 1) + ROW / 2 - 1)}" width="${num(cellsIn(run.text) * CELL)}" height="3" fill="${fillOf(run)}"/>` : '' }).join('')
+    return once(texts(runs.map(run => (/^━+$/.test(run.text) ? blank(run.text.length) : run)), row + 1, leftWide + 2)) + strokes + stillBars(runs, row + 1, leftWide + 2)
+  }).join('')
+  return `<g opacity="${seen[0]}">${body}<animate attributeName="opacity" dur="${TABS.length * TAB_SECS}s" repeatCount="indefinite" calcMode="discrete" values="${seen.join(';')};${seen.at(-1)}" keyTimes="${TABS.map((_, k) => num4(k / TABS.length)).join(';')};1"/></g>`
+}
+const chatDrawn = CHAT.map((pieces, row) => {
+  let column = 0
+  return pieces.map(([words, fill]) => { const drawn = plainText(column, row + 1, words.trimEnd(), fill); column += cellsIn(words); return drawn }).join('')
+}).join('')
+const panelHeight = high * ROW + (UNDER - HEAD + 1) * ROW + 2 * TOP
+const panelSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${panelHeight}" viewBox="0 0 ${WIDTH} ${panelHeight}" font-family="ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace" font-size="14" role="img" aria-label="The side panel of the moving bars, beside a chat in a terminal. It shows its three tabs in turn. Usage: the context and both limits with what fills the context and what the chat cost. Agents: what each agent does, its model, its context and its cost. Settings: a look, a theme and a switch for each part.">
+<rect width="${WIDTH}" height="${panelHeight}" rx="8" fill="${BACK}"/>
+${chatDrawn}
+<rect x="${num(PAD + (leftWide + 0.5) * CELL)}" y="${TOP}" width="1" height="${high * ROW - ROW / 2}" fill="${LINE}"/>${plainText(WINDOW - 1, 0, '✕', DIM)}
+${TABS.map(tabDrawn).join('\n')}
+<g transform="translate(0 ${(high - HEAD) * ROW})">${text(WINDOW - 4, HEAD, '[-]', DIM)}
+${once(texts(sideBySide(besideAt), BARS))}${stillBars(barRuns, BARS, takenAt)}${once(texts(barRuns, BARS, takenAt))}
+${once(texts(apart(workRow), BUSY))}${marksIn(apart(workRow)).map(([open, fill]) => `${open} fill="${fill}"/>`).join('')}
+${rule(RULE)}${text(0, PROMPT, '❯', FORE)}<rect x="${x(2)}" y="${y(PROMPT) + 2}" width="${CELL}" height="${ROW - 4}" fill="${DIM}"/>${rule(RULE_2)}
+${once(texts(always(frame => frame.under), UNDER, INSET))}</g>
+</svg>
+`
+writeFileSync(new URL('./moving-bars-panel.svg', import.meta.url), panelSvg)
+console.log(`moving-bars-panel.svg: ${Math.round(Buffer.byteLength(panelSvg) / 1024)} KB, ${WIDTH} x ${panelHeight}`)

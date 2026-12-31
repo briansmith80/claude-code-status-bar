@@ -142,14 +142,16 @@ export const goneIn = (text: string): RegExp[] => [
 
 // ---- What is picked ----
 
-export type Look = 'simple' | 'full' | 'own'
+/** `usual` is how it comes, before anybody picks anything. */
+type Ready = 'usual' | 'simple' | 'full'
+export type Look = Ready | 'own'
 /** The bars, and which model at which effort: one row. What the chat has used is then told in the panel alone, as much of it as before. */
 const SIMPLE: readonly string[] = ['show_context_bar', 'show_usage_5h', 'show_usage_7d', 'usage_scoped', 'show_model', 'show_effort']
 export type Picks = Readonly<Record<string, boolean>>
-export const picksOf = (look: 'simple' | 'full'): Picks => Object.fromEntries(SETTINGS.filter(({ where, token, isApart }) => where !== 'place' && isApart !== true && (look === 'full' || where !== 'chat' || token === undefined)).map(({ key }) => [key, look === 'full' || SIMPLE.includes(key)]))
+export const picksOf = (look: Ready): Picks => Object.fromEntries(SETTINGS.filter(({ where, token, isApart }) => where !== 'place' && isApart !== true && (look !== 'simple' || where !== 'chat' || token === undefined)).map(({ key, isUsual }) => [key, look === 'usual' ? isUsual : look === 'full' || SIMPLE.includes(key)]))
 export function lookOf(text: string): Look {
-  const isLike = (look: 'simple' | 'full'): boolean => Object.entries(picksOf(look)).every(([key, is]) => isSet(text, key) === is)
-  return isLike('simple') ? 'simple' : isLike('full') ? 'full' : 'own'
+  const isLike = (look: Ready): boolean => Object.entries(picksOf(look)).every(([key, is]) => isSet(text, key) === is)
+  return (['simple', 'usual', 'full'] as const).find(isLike) ?? 'own'
 }
 /** In the status bar under the message box, where only a terminal has one. Above it, unless somebody picked that. */
 export const isUnder = (text: string): boolean => isSet(text, 'bars_under')

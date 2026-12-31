@@ -20,7 +20,17 @@
 
 ---
 
-Claude Code warns you about your rate limit and your full context window only once it's already too late to act gracefully. This Claude Code status line keeps those numbers, plus your git state, session cost, and what Claude is doing right now, in a status bar under every response. [Install it](#install) with one line.
+Claude Code warns you about your rate limit and your full context window only once it's already too late to act gracefully. This project keeps those numbers in sight, plus your git state, session cost, and what Claude is doing right now. [Install it](#install) with one line.
+
+**The moving bars**, above the message box. They fill while Claude works and pulse when it is time to look. Click one for a side panel with your usage, your agents and all settings:
+
+<div align="center">
+
+<img src="docs/assets/moving-bars-demo.svg" alt="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead." width="880">
+
+</div>
+
+**The status bar**, under it, in any terminal:
 
 <div align="center">
 
@@ -35,14 +45,13 @@ Claude Code warns you about your rate limit and your full context window only on
 - **Live activity**: a second line of running tools, subagents, and todo progress.
 - **Git and cost**: branch, changed lines, dirty files, ahead and behind, session time and cost.
 - **Usage promotions**: when Claude runs one, such as 2x usage, a badge shows it with the time left, then goes away by itself.
-- **New: [moving bars](#moving-bars)**, an optional add-on. Your context and limits as bars that fill while Claude works, above the message box. It also works in the desktop app's Code tab.
 
 Pure bash (3.2 and up, so stock macOS works), no jq, no compiled binaries, one-line install, eight colour themes. Works on macOS, Linux, and Windows (Git Bash). Every network call runs in the background, so the bar itself never blocks. Backed by 240+ automated tests on all three platforms (plus ShellCheck) in CI.
 
 | | Where it shows |
 |---|---|
+| [Moving bars](#moving-bars) (Claude Code 2.1.358 or newer) | Terminal: moving in the fullscreen layout, still in the classic layout (for example inside tmux). Desktop app, Code tab: moving. VS Code panel: still bars. |
 | Status bar | Any terminal, also the one inside VS Code |
-| [Moving bars](#moving-bars) add-on | Terminal: moving in the fullscreen layout, still in the classic layout (for example inside tmux). Desktop app, Code tab: moving. VS Code panel: still bars. |
 | Neither | The desktop app's Chat and Cowork tabs, claude.ai. Phone apps show no bars. |
 
 ## Install
@@ -59,13 +68,11 @@ curl -fsSL https://raw.githubusercontent.com/briansmith80/claude-code-status-bar
 irm https://raw.githubusercontent.com/briansmith80/claude-code-status-bar/main/install.ps1 | iex
 ```
 
+**At the end it asks `Add the moving bars too?`** Press Enter for yes. Then start Claude Code again and type `/bars demo` to see them move. No question? Then [add them yourself](#moving-bars) with one line.
+
 **The status bar appears after the next Claude Code response** (not immediately). It needs only `bash` and `curl`, both already required by Claude Code on every OS; `git` and `Node.js` are optional and just light up extra segments. Re-running either installer is always safe, and it's also how you update.
 
-**If it helps you, please give it a ⭐.** Stars are how other people find it.
-
-**Pick a theme** (optional): set `colour_theme` in `~/.claude/statusline.conf` or run `/claude-code-status-bar:configure`, and preview all eight with `bash ~/.claude/statusline-command.sh --demo`.
-
-What the installer does, notes for Windows and a manual install: [docs/install.md](docs/install.md).
+**If it helps you, please give it a ⭐.** Stars are how other people find it. **Pick a theme** (optional): set `colour_theme` in `~/.claude/statusline.conf` or run `/claude-code-status-bar:configure`, and preview all eight with `bash ~/.claude/statusline-command.sh --demo`. What the installer does, notes for Windows and a manual install: [docs/install.md](docs/install.md).
 
 ### Plugin install
 
@@ -81,13 +88,11 @@ If you prefer the Claude Code plugin system:
 
 ## Moving bars
 
-An optional add-on: your context, 5-hour and weekly limits as bars that move, right above the message box.
-
-**Want just the bars?** Install the add-on alone. **Want everything?** Have the status bar too: then the terminal also shows the model, the folder, the git branch and pull requests, and can warn you when Claude has trouble.
+Your context, 5-hour and weekly limits as bars that move, right above the message box. They are an add-on for Claude Code of their own. **Want everything?** Have the status bar too: then the terminal also shows the model, the folder, the git branch and pull requests, and can warn you when Claude has trouble. **Just the bars?** Install the add-on alone.
 
 <div align="center">
 
-<img src="docs/assets/moving-bars-demo.svg" alt="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead." width="880">
+<img src="docs/assets/moving-bars-panel.svg" alt="The side panel beside a chat in a terminal, one tab after the other. Usage: the context and both limits, what fills the context and what the chat cost. Agents: what each agent does, its model, context and cost. Settings: a look, a theme and a switch for each part." width="720">
 
 </div>
 
@@ -95,11 +100,11 @@ An optional add-on: your context, 5-hour and weekly limits as bars that move, ri
 - **The upright line** is an even pace on the two limits, and the point where Claude Code compacts on the context.
 - **They pulse when it is time to look**: over an even pace, or within 20k tokens of a compact. The words change to `▲` and what is left.
 - **Point at a bar** for a small card: when the limit resets and whether it lasts at this speed. **Click a bar**, or type `/bars panel`, for a panel beside the chat with what fills your context, what the chat cost so far, your agents and the settings.
-- **No file to edit.** `/bars settings` opens a tab with what most people change on its first page and the rest under **More settings**: a switch for each part, a theme, emojis, and two ready looks, **Simple** (the model and the bars) or **Full**.
+- **No file to edit.** `/bars settings` opens a tab with what most people change on its first page and the rest under **More settings**: a switch for each part, a theme, emojis, and three ready looks: **Usual**, **Simple** (the model and the bars) or **Full**.
 - **One message when a limit reaches 90%**: when it runs out at this speed and when it resets.
 - **A row for Claude's work**: what runs and how far it is, a mark for each step, how many files changed and commands ran, where the time went, and how long the chat stays warm before the next message costs more. **Your agents** are counted there too: point at them to see what each one does, or click for all about them. The agent list under the message box gets the same look, or switch it off.
 
-Install it in Claude Code 2.1.358 or newer:
+The [installer](#install) offers it. To add it yourself, type this in Claude Code 2.1.358 or newer:
 
 ```
 /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
@@ -107,28 +112,25 @@ Install it in Claude Code 2.1.358 or newer:
 
 From a shell: `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
-Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars still` stops the motion, `/bars off` hides the bars and `/bars on` shows them again.
-
-In a terminal the bars move in Claude Code's fullscreen layout. In the classic layout (the usual one inside tmux, or after `/tui classic`) the same bars hold still, and `/tui fullscreen` switches to the layout where they move. They also move in the desktop app's Code tab, and show as still bars in the VS Code panel.
+Then type `/bars demo`. If nothing shows, start Claude Code again. `/bars still` stops the motion, `/bars off` hides the bars and `/bars on` shows them again. In the terminal's classic layout they hold still, and `/tui fullscreen` lets them move.
 
 With the status bar you also pick one of three places for it all, listed under [Already use the status bar?](#already-use-the-status-bar). The bars use your `colour_theme`. Everything else is in [its own notes](mods/moving-bars/README.md).
 
 ### Already use the status bar?
 
-Updating the status bar adds one thing: `✦ new: moving bars` at the end of the bar for a week, where the bar has room for it. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. They show your context and limits as bars that fill while Claude works, above the message box: see the picture above.
+Updating the status bar adds one thing: `✦ new: moving bars` for a week, at the end of the bar or on the row below it. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. They show your context and limits as bars that fill while Claude works, above the message box: see the pictures above.
 
-1. Update the status bar first: `bash ~/.claude/statusline-command.sh --update`.
-2. In a shell, check your Claude Code with `claude --version`. It has to be 2.1.358 or newer. If it is older, update Claude Code first.
-3. In Claude Code, type:
+1. Update the status bar first: `bash ~/.claude/statusline-command.sh --update`. Then check your Claude Code with `claude --version`. It has to be 2.1.358 or newer. If it is older, update Claude Code first.
+2. In Claude Code, type:
 
    ```
    /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
    ```
 
    If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again.
-4. If it asks `Add marketplace?`, answer `y`. It then shows the add-on and asks where to install it: the first choice, for all your projects, is the usual one. On that screen Claude Code warns that an add-on with code of its own may approve or rewrite what Claude's tools do, as it can't look inside. This one approves and rewrites nothing, and sends nothing: see [what it reads and changes](mods/moving-bars/README.md#what-it-reads-and-changes).
-5. When it says the plugin is active, type `/bars demo`: the bars play made-up numbers for about 20 seconds. If nothing shows, start Claude Code again.
-6. Pick where it goes:
+3. If it asks `Add marketplace?`, answer `y`. It then shows the add-on and asks where to install it: the first choice, for all your projects, is the usual one. On that screen Claude Code warns that an add-on with code of its own may approve or rewrite what Claude's tools do, as it can't look inside. This one approves and rewrites nothing, and sends nothing: see [what it reads and changes](mods/moving-bars/README.md#what-it-reads-and-changes).
+4. When it says the plugin is active, type `/bars demo`: the bars play made-up numbers for about 20 seconds. If nothing shows, start Claude Code again.
+5. Pick where it goes:
 
 | Type | What you get |
 |---|---|
@@ -138,9 +140,7 @@ Updating the status bar adds one thing: `✦ new: moving bars` at the end of the
 
 `/bars settings` opens a tab where you switch parts on and off and pick a look and a theme. These are the status bar's own settings: what you pick there, and the place you pick above, goes into a few lines at the end of `statusline.conf`. A copy of the file is made first. More in [its notes on the settings](mods/moving-bars/README.md#settings).
 
-While the bars are on, they also write the rows of Claude Code's agent list in their own look. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent list in my colours** off in the Settings tab gives them back to Claude Code.
-
-To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
+While the bars are on, they also write the rows of Claude Code's agent list in their own look. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent list in my colours** off in the Settings tab gives them back to Claude Code. To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
 
 ## What the status bar shows
 
