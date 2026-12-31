@@ -299,9 +299,11 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
 
   // ---- What the row says first, and what it ends with ----
 
-  /** Only while nobody works: each request makes it warm again. */
+  // An agent may ask too, when Claude's own turn is over.
+  const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [...sign('waiting for you', paint('? ', theme.med, true)), paint('Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
+  /** Only while nobody works: each request makes it warm again. With a question it comes when the row tells of that, so a quick yes makes nothing flash. */
   const warm = (): Run[] => {
-    if (warmth === null || warmth.tokens < WORTH || !(isOver || waits !== null)) return []
+    if (warmth === null || warmth.tokens < WORTH || !(isOver || wait.length > 0)) return []
     const left = warmth.until - now
     const ice = theme.ramp === null ? theme.pace : 'cyan'
     if (left <= 0) return [...sign('cold', paint('❄ ', ice, true)), paint('Cold', ice, true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }]
@@ -320,8 +322,6 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     ]
   }
 
-  // An agent may ask too, when Claude's own turn is over.
-  const wait: Part[] = waits === null || now - busy.since < SLOW_MS ? [] : [{ rank: 0, runs: [...sign('waiting for you', paint('? ', theme.med, true)), paint('Waiting for you', theme.med, true), dim(` ${lasted(now - busy.since)}`)] }]
   const head = wait[0] ?? (isOver ? done(turn)[0] : undefined)
   /** How long the chat stays warm has a place of its own, the last one, and gives way only to the first words. */
   const clock = warm()

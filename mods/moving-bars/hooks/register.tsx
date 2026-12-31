@@ -503,6 +503,9 @@ async function showChat($: EngineInterface, view: { agentId?: string }): Promise
 /** So many are kept when some of them are over. The ones at work all count. */
 const HELPERS = 20
 let looks = 0
+/** After so many times without an answer in a row it is no longer asked for nobody. */
+const MISSES = 3
+let misses = 0
 async function lookAtHelpers($: EngineInterface): Promise<void> {
   const mine = (looks += 1)
   const all = await $.agent.list().catch(() => null)
@@ -514,7 +517,10 @@ async function lookAtHelpers($: EngineInterface): Promise<void> {
     .map(({ id, description, label, type, status, startTime, hasRow, model, tokenCount, contextWindowSize, cost }): Helper => ({ id, about: clean(hushed(description || type)), at: startTime, isListed: hasRow, status, doing: clean(hushed(label ?? '')), type: clean(type), model: familyOf(model), tokens: tokenCount, window: contextWindowSize ?? 0, usd: cost?.usd ?? null }))
   const busyOnes = own?.filter(isAtWork) ?? []
   const at = own === undefined ? before : [...busyOnes, ...own.filter(one => !isAtWork(one)).sort((a, b) => b.at - a.at).slice(0, Math.max(0, HELPERS - busyOnes.length))]
-  const isWatched = at.some(isAtWork) || ((await read($, tab)) === 'agents' && (await isPanelOpen($)))
+  misses = own === undefined ? misses + 1 : 0
+  // Where nobody can say whether the panel is open, it may be.
+  const isTabOpen = async (): Promise<boolean> => (await read($, tab)) === 'agents' && (await $.ui.panes().catch(() => null))?.some(({ id, isPlaced }) => id === PANEL && isPlaced) !== false
+  const isWatched = at.some(isAtWork) || (misses > 0 && misses <= MISSES) || (await isTabOpen())
   const now = await $.clock.now()
   if (mine !== looks) return
   looking?.cancel()

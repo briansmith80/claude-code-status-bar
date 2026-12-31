@@ -1060,6 +1060,8 @@ test('once Claude is done the row tells how long the chat stays warm, and what a
   expect([warm(1, 150, { keeps: 300_000 }), warm(9999, 150, { tokens: 19_999 }), row(done, 9999)]).toEqual(['● Warm 4m', '', '✓ Done'])
   // Not while Claude works, as each request makes it warm again, but while it waits for the person.
   expect([warm(9999, 150, { is: begun(IDLE, T) }), warm(100, 150, { is: paused(begun(IDLE, T), 'permission prompt', T) })]).toEqual(['', '● Warm 58m'])
+  // A quick yes makes nothing flash.
+  expect(row(paused(begun(IDLE, T), 'permission prompt', T), 1, 150, { warmth: { until: T + HOUR, keeps: HOUR, tokens: 170_000 } })).toBe('')
   const last = (at: number): unknown => busyRow({ busy: done, helpers: [], todo: '', warmth: { until: T + HOUR, keeps: HOUR, tokens: 170_000 }, columns: 150, look: DEFAULT_LOOK, hasCounts: true, isPlain: false, isStill: true }, T + at * S).at(-1)
   expect([last(2999), last(3001)]).toEqual([{ text: '◔ Warm 10m', dim: true }, { text: '◔ Warm 9m', color: DEFAULT_LOOK.theme.med }])
 })

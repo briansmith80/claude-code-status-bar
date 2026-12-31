@@ -162,3 +162,39 @@ test('the agents are looked at again while their tab is open, and a list that co
   // All that work are told, however many.
   expect([(await says()).includes('Number 0.'), (await says()).includes('Number 22.')]).toEqual([true, true])
 })
+
+test('with no answer it asks again, though it knows of nobody yet, but not for ever', async ($, on) => {
+  const { clock } = paned(on)
+  let asked = 0
+  let isBroken = true
+  on('agent.list', (() => {
+    asked += 1
+    if (isBroken) throw new Error('no')
+    return { value: [listed('a1', { startTime: Date.now(), description: 'A late one' })] }
+  }) as never)
+  on('agent.spawn', () => ({ model: 'x' }) as never)
+  await $.session.start(start)
+  await clock.settle()
+  const spawn = async (): Promise<void> => {
+    await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'x' } as never)
+    await clock.settle()
+  }
+  const pass = async (times: number): Promise<void> => {
+    for (let i = 0; i < times; i += 1) {
+      await clock.advance(5000)
+      await clock.settle()
+    }
+  }
+  await spawn()
+  await pass(8)
+  const after = asked
+  await pass(4)
+  expect([asked - after, asked < 9]).toEqual([0, true])
+  isBroken = false
+  await spawn()
+  const panel = (await $.ui.mount(pane('terminal'))) as never as Panel
+  await $.command.run({ command: 'bars', args: 'agents' } as never)
+  await clock.settle()
+  expect((await wordsIn(panel)).includes('A late one')).toBe(true)
+  await panel.unmount()
+})
