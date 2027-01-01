@@ -92,15 +92,15 @@ test('a later version that is installed already only waits for a start', async (
       return folders[name!]?.includes(file.join('/')) ?? false
     })
   const [IS, LEFT] = ['.claude-plugin/plugin.json', '.orphaned_at']
-  expect(await look({ '2.32.0': [IS, LEFT], '2.33.0': [IS] })).toEqual({ later: '2.33.0', isLeft: true })
-  expect(await look({ '2.32.0': [IS, LEFT], '2.33.0': [IS] }, `${beside}\\2.32.0\\`)).toEqual({ later: '2.33.0', isLeft: true })
+  expect(await look({ '2.32.0': [IS, LEFT], '2.33.0': [IS] })).toBe('2.33.0')
+  expect(await look({ '2.32.0': [IS, LEFT], '2.33.0': [IS] }, `${beside}\\2.32.0\\`)).toBe('2.33.0')
   // The newest counts, in any order, and by its numbers.
-  expect((await look({ '2.100.0': [IS], '2.32.0': [IS, LEFT], '2.99.0': [IS] })).later).toBe('2.100.0')
+  expect(await look({ '2.100.0': [IS], '2.32.0': [IS, LEFT], '2.99.0': [IS] })).toBe('2.100.0')
   // This one is installed too, for another project: no start would change that.
-  expect(await look({ '2.32.0': [IS], '2.33.0': [IS] })).toEqual({ later: '2.33.0', isLeft: false })
+  expect(await look({ '2.32.0': [IS], '2.33.0': [IS] })).toBe(null)
   // One that is half there, taken away again, older, or no version.
   const others: Record<string, string[]>[] = [{ '2.33.0': [] }, { '2.33.0': [IS, LEFT] }, { '2.31.0': [IS] }, { main: [IS] }, {}]
-  for (const other of others) expect(await look({ '2.32.0': [IS, LEFT], ...other })).toEqual({ later: null, isLeft: false })
+  for (const other of others) expect(await look({ '2.32.0': [IS, LEFT], ...other })).toBe(null)
 })
 
 /** What a drawing says, and the keys of its buttons. */
@@ -128,10 +128,12 @@ test('the word for it says to start again, shorter where there is less room, and
 
 test('the panel says what to do for it and has no button, and what has still to be brought goes first', () => {
   const panel = (news: object | null, ready: string | null, is: object | null = null): string => toldOf(newsOf(ELEMENTS, { news, ready, own: '2.32.0' } as never, { is, mod: null, to: null } as never, () => undefined))
-  expect(panel(null, '2.33.0')).toBe('Version 2.33.0 is ready|This chat still has the moving bars 2.32.0.|Start Claude Code again to get the new ones.|What is new')
+  expect(panel(null, '2.33.0')).toBe('Version 2.33.0 is ready|This chat still runs 2.32.0.|Start Claude Code again to get it.|What is new')
   expect(panel({ to: '2.34.0', bar: '2.33.0', mod: '2.33.0' }, '2.33.0')).toMatch(/^Version 2\.34\.0 is here.*\[update\]/)
   // Right after an update its own words say it, and once is enough.
   expect(panel(null, '2.33.0', { text: 'Done, you have 2.33.0 now.', isAlarm: false })).toBe('Done, you have 2.33.0 now.')
+  // What went wrong before it came from elsewhere is over.
+  expect(panel(null, '2.33.0', { text: 'Moving bars not updated: no', isAlarm: true })).toMatch(/^Version 2\.33\.0 is ready/)
   expect(newsOf(ELEMENTS, { news: null, ready: null, own: '2.32.0' }, { is: null, mod: null, to: null }, () => undefined)).toBe(null)
 })
 

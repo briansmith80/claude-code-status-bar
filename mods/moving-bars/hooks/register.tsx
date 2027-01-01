@@ -131,10 +131,10 @@ const ownVersion = ($: EngineInterface): Promise<string | null> =>
 async function readDress($: EngineInterface): Promise<Dress> {
   const [noColor, ...off] = await Promise.all([$.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
   const [[text, kept, version, found], own, { mod, to }, now] = await Promise.all([readKept($, 'statusline.conf', '.statusline-promo-cache', '.statusline-version', '.statusline-update-cache'), ownVersion($), read($, updating), $.clock.now()])
-  const { later, isLeft } = own === null ? { later: null, isLeft: false } : await laterHere($.plugin.root, own, path => $.fs.list(path).then(all => all.map(({ name }) => name)).catch(() => []), path => $.fs.exists(path).catch(() => false))
-  const news = newsFrom(found!, version!, own && (later ?? mod ?? own), now, to)
+  const ready = own === null ? null : await laterHere($.plugin.root, own, path => $.fs.list(path).then(all => all.map(({ name }) => name)).catch(() => []), path => $.fs.exists(path).catch(() => false))
+  const news = newsFrom(found!, version!, own && (ready ?? mod ?? own), now, to)
   const look: Look = noColor ? { ...parseConf(text!), theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
-  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '', bar: version!.trim(), news, ready: isLeft ? later : null, own }
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '', bar: version!.trim(), news, ready, own }
 }
 
 /** One change after the other, each on the file as it is by then. */
