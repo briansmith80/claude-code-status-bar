@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache } from 'claude-code'
+import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache, SessionRateLimit } from 'claude-code'
 
 import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Keeping, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Updating, Warmth } from '../types'
 import { agentRow, familyOf, isOver, levelOf, namesWide, parentsIn } from './agents'
@@ -77,6 +77,8 @@ const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape:
 const warmth = atom({ plugin: 'usage-bars', key: 'warmth' } as const, null, { shape: 'warmth-1' })
 /** Null until the chat was nudged. */
 const keeping = atom({ plugin: 'usage-bars', key: 'keeping' } as const, null, { shape: 'keeping-1' })
+/** The model of the last turn. Another one picked since has nothing to keep warm. */
+const usedModel = atom({ plugin: 'usage-bars', key: 'usedModel' } as const, null)
 const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-3' })
 /** When the agents were last looked at. Their times in the panel go on with it. */
 const looked = atom({ plugin: 'usage-bars', key: 'looked' } as const, 0)
@@ -298,38 +300,42 @@ let isAttended = false
 let isNudging = false
 /** Goes up with each turn and each other chat in this window: what was found out before that no longer counts. */
 let uses = 0
-/** The model of the last turn. Another one picked since has nothing to keep warm. */
-let usedModel: string | undefined
+/** Whether any limit is nearly used up, also one that has no bar here. One whose window is over says nothing any more. */
+const isFull = (all: readonly SessionRateLimit[], now: number): boolean => all.some(({ percentUsed, resetsAt }) => percentUsed >= HIGH && !(resetsAt !== undefined && Date.parse(resetsAt) <= now))
+let rates: readonly SessionRateLimit[] = []
 /** What the row tells of it, as far as it is known here. */
 async function keepNow($: EngineInterface, now: number): Promise<Known> {
-  const [{ conf }, warm, was, some, ofModel, picked] = await Promise.all([dressNow($, now), read($, warmth), read($, keeping), read($, limits), read($, modelLimit), modeNow($)])
-  return { warm, keeping: was, ms: isAttended && picked !== 'off' ? keepMsIn(conf) : 0, limits: ofModel === null ? some : [...some, ofModel] }
+  const [{ conf }, warm, was, some, ofModel, picked, used] = await Promise.all([dressNow($, now), read($, warmth), read($, keeping), read($, limits), read($, modelLimit), modeNow($), read($, usedModel)])
+  const ms = isAttended && picked !== 'off' && !isFull(rates, now) ? keepMsIn(conf) : 0
+  const isOther = ms > 0 && used !== null && (await $.session.model()) !== used
+  return { warm, keeping: was, ms: isOther ? 0 : ms, limits: ofModel === null ? some : [...some, ofModel] }
 }
 /** Once a minute, between two turns. In the middle of one the question reads most of the chat at the full price (measured with a question open: 81k tokens in full, in a chat of 64k), so a chat that waits for an answer goes cold. */
 async function keepWarm($: EngineInterface): Promise<void> {
-  if (isNudging) return
+  // Switched off, as it mostly is, it must cost nothing. The minute's look has just read the settings.
+  if (isNudging || !isAttended || keepMsIn((await dressNow($, await $.clock.now())).conf) === 0) return
   isNudging = true
   try {
     if (!isDue(await keepNow($, await $.clock.now()), await $.clock.now())) return
     // It spends, so all is asked anew: another chat may have switched it off, or used up a limit. What changes fastest comes last.
     const before = uses
     dress = undefined
-    const [[, cached], mode, shares, model] = await Promise.all([readKept($, 'statusline.conf', '.statusline-usage-cache'), $.store.get('mode'), $.store.get('limits'), $.session.model()])
-    if (modeOf(mode) === 'off' || (usedModel !== undefined && model !== usedModel)) return
+    const [[, cached], kept, shares] = await Promise.all([readKept($, 'statusline.conf', '.statusline-usage-cache'), $.store.get('mode'), $.store.get('limits')])
+    if (modeOf(kept) === 'off') return
     const known = await keepNow($, await $.clock.now())
     const now = await $.clock.now()
     const ofModel = modelLimitFrom(cached!, '', now)
     const status = (await $.session.info()).state?.status
     const { promptCache, rateLimits } = await $.session.usage()
     const warm = warmthOf(promptCache)
-    // Any limit at all, also one that has no bar here. One whose window is over says nothing any more.
-    const isFull = rateLimits.some(({ percentUsed, resetsAt }) => percentUsed >= HIGH && !(resetsAt !== undefined && Date.parse(resetsAt) <= now))
-    if (uses !== before || watching !== undefined || status !== 'idle' || isFull || warm === null || promptCache?.isWarm !== true) return
+    rates = rateLimits
+    if (uses !== before || watching !== undefined || status !== 'idle' || isFull(rates, now) || warm === null || promptCache?.isWarm !== true) return
     if (!isDue({ ...known, warm, limits: [...known.limits, ...shared(shares), ...(ofModel === null ? [] : [ofModel])] }, now)) return
     const reply = await $.model.fork({ prompt: ASKS })
     const after = (await $.session.usage().catch(() => undefined))?.promptCache
+    const then = await $.clock.now()
     // Used meanwhile, by the person or with another chat: then the hours start anew from there.
-    await update($, keeping, (was): Keeping | null => (uses !== before ? null : nudged(warm, was, reply, warmthOf(after))))
+    await update($, keeping, (was): Keeping | null => (uses !== before ? null : nudged(warm, was, reply, warmthOf(after), then)))
     if (after !== undefined) await feel($, after)
   } finally {
     isNudging = false
@@ -422,6 +428,7 @@ async function takeStock($: EngineInterface): Promise<void> {
   // The end of a turn is not heard during a reload.
   if ((await $.session.info().catch(() => undefined))?.state?.status === 'idle') change($, (is, now) => stopped(resumed(is, now), now), false)
   const { rateLimits, promptCache } = await $.session.usage()
+  rates = rateLimits
   await feel($, promptCache)
   // How old these are is not said: they may be from before a reload.
   await learn($, limitsFrom(rateLimits, 0))
@@ -891,7 +898,6 @@ export const register: Register = on => {
     uses += 1
     const done = await next(e)
     uses += 1
-    usedModel = undefined
     written = undefined
     raisedAs = undefined
     loweredAs = undefined
@@ -944,7 +950,7 @@ export const register: Register = on => {
     // By Esc, or by an error.
     const isCut = e.reason !== 'answer'
     if (e.agentId === undefined) change($, (is, now) => stopped(is, now, isCut), false)
-    if (e.agentId === undefined) void $.session.model().then(is => (usedModel = is)).catch(() => undefined)
+    if (e.agentId === undefined) void $.session.model().then(is => update($, usedModel, () => is)).catch(() => undefined)
     if (e.agentId === undefined && !isCut) void learnFromAnswer($).catch(() => undefined)
     return next(e)
   })
@@ -970,6 +976,7 @@ export const register: Register = on => {
 
   // Pushed after each turn, and when a window moves a whole point.
   on('session.measure', async ($, e, next) => {
+    rates = e.rateLimits
     if (e.changed.includes('context')) weigh($)
     if (e.changed.includes('promptCache')) await feel($, e.promptCache)
     await learn($, limitsFrom(e.rateLimits, 0))

@@ -38,14 +38,14 @@ test('it goes on for as long as was picked after the chat was used last, and a m
     for (let now = T; now < T + 24 * HOUR; now += MIN) {
       if (!isDue(known({ warm, keeping, hours }), now)) continue
       const after = { ...warm, until: now + HOUR }
-      keeping = nudged(warm, keeping, cheap, after)
+      keeping = nudged(warm, keeping, cheap, after, now)
       warm = after
       count += 1
     }
     return [count, (warm.until - T) / MIN]
   }
   expect([2, 4, 8].map(nudges)).toEqual([[2, 170], [4, 280], [8, 500]])
-  const once = nudged(WARM, null, cheap, { ...WARM, until: T + 115 * MIN })
+  const once = nudged(WARM, null, cheap, { ...WARM, until: T + 115 * MIN }, T + 55 * MIN)
   expect(once).toEqual({ from: T, until: T + 115 * MIN, fails: 0, isOver: false })
   const later = { ...WARM, until: T + 3 * HOUR }
   expect([keptTill(known({ warm: { ...WARM, until: T + 115 * MIN }, keeping: once }), T + HOUR), keptTill(known({ warm: later, keeping: once }), T + 2 * HOUR), followed(later, { ...once, isOver: true }).isOver]).toEqual([T + 2 * HOUR, T + 4 * HOUR, false])
@@ -53,16 +53,19 @@ test('it goes on for as long as was picked after the chat was used last, and a m
 
 test('a nudge that did not help is the last one, and one that failed is tried three times', () => {
   const after = { ...WARM, until: T + 115 * MIN }
-  const over = (reply: Parameters<typeof nudged>[2], is: Warmth | null = after): boolean => nudged(WARM, null, reply, is).isOver
+  const over = (reply: Parameters<typeof nudged>[2], is: Warmth | null = after): boolean => nudged(WARM, null, reply, is, T + 55 * MIN).isOver
   expect([over(cheap), over({ isAnswered: true, usage: { cache_read_input_tokens: 26_000 } }), over({ isAnswered: true, usage: { input_tokens: 46_298, cache_read_input_tokens: 159_488, cache_creation_input_tokens: 34_468 } }), over(cheap, WARM), over(cheap, null), over({ isAnswered: false, reason: 'nothing-to-fork' }, WARM)]).toEqual([false, true, true, true, true, true])
   // Without an answer: paid for in full is the last one too, and an end that moved is no use of the chat.
   expect(over({ isAnswered: false, reason: 'empty-reply', usage: { cache_read_input_tokens: 9 } })).toBe(true)
-  expect(nudged(WARM, null, { isAnswered: false, reason: 'empty-reply', usage: cheap.usage }, after)).toEqual({ from: T, until: after.until, fails: 1, isOver: false })
+  expect(nudged(WARM, null, { isAnswered: false, reason: 'empty-reply', usage: cheap.usage }, after, T + 55 * MIN)).toEqual({ from: T, until: after.until, fails: 1, isOver: false })
+  // Where nobody says what became of the end, what is heard of it later is still that nudge's.
+  const blind = nudged(WARM, null, cheap, null, T + 55 * MIN + 900)
+  expect([blind.isOver, followed(after, blind).isOver, followed({ ...WARM, until: T + 120 * MIN }, blind).isOver]).toEqual([true, true, false])
   let keeping: Keeping | null = null
   const tried: boolean[] = []
-  for (let i = 0; i < TRIES; i += 1) tried.push((keeping = nudged(WARM, keeping, { isAnswered: false, reason: 'api-error' }, WARM)).isOver)
+  for (let i = 0; i < TRIES; i += 1) tried.push((keeping = nudged(WARM, keeping, { isAnswered: false, reason: 'api-error' }, WARM, T + 55 * MIN)).isOver)
   expect([tried, keptTill(known({ keeping }), T)]).toEqual([[false, false, true], null])
-  expect(nudged(WARM, { from: T, until: WARM.until, fails: 2, isOver: false }, cheap, after).fails).toBe(0)
+  expect(nudged(WARM, { from: T, until: WARM.until, fails: 2, isOver: false }, cheap, after, T + 55 * MIN).fails).toBe(0)
 })
 
 test('the row tells until when the chat is kept warm, and then a short time left is no alarm', () => {
@@ -113,7 +116,16 @@ async function chat($: Engine, on: On, { conf = 'bars_keep_warm=2\n', status = (
     }
     return asked.length
   }
-  return { asked, cache, wait, now }
+  /** What the row is told of it. */
+  const told = async (): Promise<Warmth | undefined> => {
+    await append($, 'response', [call('a', 'Bash', { command: 'ls' })])
+    const ui = (await $.ui.mount(band('terminal'))) as never as Ui & { unmount: () => Promise<void> }
+    await clock.settle()
+    const is = ((await ui.findAll({ type: 'Client' })) as unknown as { props: { props: { warmth?: Warmth } } }[]).map(({ props }) => props.props.warmth).find(one => one !== undefined)
+    await ui.unmount()
+    return is ?? undefined
+  }
+  return { asked, cache, wait, now, told }
 }
 
 test('an open chat is nudged about once an hour, for as long as was picked', async ($, on) => {
@@ -153,8 +165,9 @@ test('not when another chat has switched the bars off just now', async ($, on) =
   expect(await wait(7)).toBe(0)
 })
 test('not with a limit that has no bar here and is nearly used up', async ($, on) => {
-  const { wait } = await chat($, on, { limit: { kind: 'spend_limit', percentUsed: 99 } })
-  expect(await wait(8)).toBe(0)
+  const { wait, told } = await chat($, on, { limit: { kind: 'spend_limit', percentUsed: 99 } })
+  // And the row promises nothing.
+  expect([(await told())?.kept, await wait(8)]).toEqual([undefined, 0])
 })
 test('a limit whose window is over holds nothing back', async ($, on) => {
   const { wait } = await chat($, on, { limit: { kind: 'five_hour', percentUsed: 99, resetsAt: new Date(Date.now() - MIN).toISOString() } })
@@ -163,10 +176,11 @@ test('a limit whose window is over holds nothing back', async ($, on) => {
 test('not after another model was picked', async ($, on) => {
   let model = 'opus'
   on('turn.complete', () => ({ text: '' }) as never)
-  const { wait } = await chat($, on, { model: () => model })
+  const { wait, told } = await chat($, on, { model: () => model })
   await $.turn.complete({ turnId: 't', reason: 'answer', text: '' } as never)
-  expect(await wait(1)).toBe(0)
+  expect([await wait(1), (await told())?.kept !== undefined]).toEqual([0, true])
   model = 'haiku'
+  expect((await told())?.kept).toBe(undefined)
   expect(await wait(7)).toBe(0)
 })
 test('a message that comes during a nudge starts the hours anew', async ($, on) => {
