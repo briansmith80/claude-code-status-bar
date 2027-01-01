@@ -61,7 +61,7 @@ render_and_settle() {
   render_after_job
   assert_plain_contains "3x usage ("
   # only dates and label are kept: nothing else from that file
-  [[ "$(cat "$(promo_cache)")" =~ ^[0-9]{10}\ 1577836800\ 4070908800\ 3x$ ]]
+  [[ "$(cat "$(promo_cache)")" =~ ^[0-9]{10}\ 1577836800\ 4070908800\ 3x$ ]] || return 1
   [ ! -e "$(promo_cache).tmp" ]
 }
 
@@ -170,7 +170,7 @@ render_and_settle() {
   seed_promo 0 -3600 90000 2x
   write_conf 'line1="usage_promo model"'
   run_statusline "$PROMO_JSON"
-  [[ "$(strip_ansi "$output" | head -1)" == "2x usage (1d"* ]]
+  [[ "$(strip_ansi "$output" | head -1)" == "2x usage (1d"* ]] || return 1
   local l
   for l in three-line stacked; do
     write_conf "layout=$l"

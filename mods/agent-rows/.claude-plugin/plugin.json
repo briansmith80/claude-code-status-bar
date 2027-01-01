@@ -1,6 +1,6 @@
 {
   "name": "status-bar-agent-rows",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The status bar's agent panel rows as a Claude Code mod: status icon, elapsed time, tokens and a live tok/s rate for every subagent. Replaces the deprecated subagentStatusLine setting.",
   "author": {
     "name": "briansmith80",

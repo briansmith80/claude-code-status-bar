@@ -9,18 +9,25 @@
 # Tests are expected to be run from the repo root: `bats tests/`.
 
 # Resolve repo root (parent of tests/) once.
-REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+REPO_ROOT="${BATS_TEST_DIRNAME%/*}"
 STATUSLINE_SCRIPT="${REPO_ROOT}/statusline-command.sh"
 
-# Per-test sandbox HOME. Each test gets a fresh dir under $BATS_TMPDIR so
+# Per-test sandbox HOME. Each test gets a fresh dir in the folder of this bats
+# run, which bats removes at the end, so
 # - the developer's real ~/.claude/statusline.conf can never leak in
 # - tests can drop their own statusline.conf without affecting siblings
+# This runs before every test and a started program costs up to 100 ms on
+# Windows, so it starts one (mkdir) and nothing else.
 setup() {
-  TEST_HOME="$(mktemp -d "${BATS_TMPDIR:-/tmp}/cc-statusline-XXXXXX")"
+  TEST_HOME="${BATS_RUN_TMPDIR}/home-${BATS_SUITE_TEST_NUMBER}"
   mkdir -p "${TEST_HOME}/.claude"
   # The script prefers CLAUDE_CONFIG_DIR over $HOME/.claude; a value in the
   # developer's shell would point every test at their real config.
   unset CLAUDE_CONFIG_DIR
+  # The moving bars mod sets it in the session these tests may be run from.
+  unset STATUSLINE_ABOVE
+  # install.sh ends with a question, and the tests may run in a terminal.
+  export STATUSLINE_MOVING_BARS=no
 
   # The script adopts a UTF-8 locale internally, so width assertions must
   # count characters too. A shell with no locale (Git Bash with LANG unset)
@@ -37,30 +44,16 @@ setup() {
   # script from showing "update available" or hitting the network.
   local pinned_version="test"
   if [ -f "${REPO_ROOT}/VERSION" ]; then
-    pinned_version="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
+    read -r pinned_version < "${REPO_ROOT}/VERSION" || true
+    pinned_version="${pinned_version%$'\r'}"
   fi
   printf '%s\n' "${pinned_version}" > "${TEST_HOME}/.claude/.statusline-version"
-  printf '%s %s\n' "$(date +%s)" "${pinned_version}" \
+  printf '%s %s\n' "${EPOCHSECONDS:-$(date +%s)}" "${pinned_version}" \
     > "${TEST_HOME}/.claude/.statusline-update-cache"
 
   # NO_COLOR is honoured by the script as a "mono" trigger. Make sure we don't
   # accidentally inherit it from the host environment for the colour tests.
   unset NO_COLOR
-}
-
-teardown() {
-  if [ -n "${TEST_HOME:-}" ] && [ -d "${TEST_HOME}" ]; then
-    # A detached job (git probe, Node helper) may still be writing its cache
-    # under the sandbox for a moment after the render returns; on Windows the
-    # delete fails while a file is open, so retry briefly before giving up.
-    local tries=10
-    while [ "$tries" -gt 0 ]; do
-      rm -rf "${TEST_HOME}" 2>/dev/null && break
-      sleep 0.3
-      tries=$(( tries - 1 ))
-    done
-    rm -rf "${TEST_HOME}" 2>/dev/null || true
-  fi
 }
 
 # Pipe a JSON blob to the statusline script under the sandbox HOME.
@@ -84,6 +77,12 @@ run_statusline_env() {
   output="$(printf '%s' "$json" | env "$@" HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" 2>/dev/null)"
   # shellcheck disable=SC2034  # consumed by the .bats tests, not this file
   status=$?
+}
+
+# The address of a local file or folder for curl: Windows' own curl wants
+# file:///C:/..., not the path Git Bash knows it by.
+file_url() {
+  if command -v cygpath > /dev/null 2>&1; then printf 'file:///%s' "$(cygpath -m "$1")"; else printf 'file://%s' "$1"; fi
 }
 
 # Strip ANSI escape sequences (CSI, OSC) from input.

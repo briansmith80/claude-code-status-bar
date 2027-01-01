@@ -2,6 +2,106 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.32.0] - 2027-01-01
+
+Moving bars, an optional add-on for Claude Code. The status bar itself has fixes too: its end is no longer cut at some window widths, and tools that had finished no longer show as running.
+
+### Added
+
+- **Moving bars** (`usage-bars`), an optional add-on for Claude Code. Context, 5-hour limit and weekly limit as bars above the message box, which fill smoothly while Claude works and pulse when you go too fast or a compact is close. In the terminal and in the desktop app's Code tab, and as still bars in VS Code. It is a separate install:
+
+  ```
+  /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
+  ```
+
+  From a shell: `claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`. In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**.
+
+  Then type `/bars demo`. If nothing shows, start Claude Code again.
+
+  Point at a bar for a small card with more: when the limit resets, where an even pace would be and whether it lasts, or how much room is left before a compact. The card of one model's weekly limit says that it also counts in your weekly limit.
+
+  Click a bar, or type `/bars panel`, for a panel beside the chat: all of that at once, what fills your context, what the chat cost so far, and a button to compact it, which asks first.
+
+  The panel has a `Settings` tab, also with `/bars settings`: pick a look (**Usual**, **Simple** or **Full**), a theme, how limit times are written and the colours of the bars. **More settings** opens the rest: a switch for each part of the bars and the status bar, the folder, the icons, the run-out warning and updates. It writes a few lines of its own at the end of `statusline.conf` and makes a copy first. **Put my old settings back** takes those lines out again.
+
+  The bars follow your `usage_label`, `usage_forecast` and `context_warn_threshold`, as the status bar does. The tab also has switches for Claude status, the worktree, the agent's name and the vim mode. Claude status stays off until you switch it on yourself.
+
+  When a bar moves, a shine runs along that bar once, so you see which one went up. **Shine on change** in the `Settings` tab (`bars_shine=false`) switches it off.
+
+  Once Claude is done, the row tells how long the chat stays warm (`◔ Warm 9m`), and when it is cold how much the next message has to read again (`❄ Cold: your next message re-reads 170k`). **Warm or cold** in the `Settings` tab (`bars_warm=false`) switches it off.
+
+  **Emojis** in the same tab (`bars_emoji=true`) puts a small picture beside the row's words (`💭 Thinking`, `🔥 Warm 54m`, `📁 4 files changed`). Off as it comes, as not every terminal draws them well.
+
+  At 90% of a limit you get one message in the corner: when it runs out at this speed and when it resets.
+
+  If you have the status bar too, the bars that show above the message box are left out of it, so you don't see them twice. Its other words (model, effort, folder, branch, time, cost) stand beside and under the bars, and a row under them tells what Claude does: what runs and how far it is, going by how long the same command took last time (`npm test ▰▰▱▱▱ 12s of about 30s`), what keeps failing, a mark for each step (point at one to see which it was), and what came of them (`4 files changed · 27 commands · 1 failed`). Once Claude is done it tells where the time went (`✓ Done in 4m12s: tests 2m5s, thinking 1m40s, commands 27s`). The `2x usage` badge moves to the card of the two limits where there is room for it.
+
+  When there is a new version, `↑ <version> update` stands at the right, on top of the bars. Click it for the panel, where **Update now** updates the status bar and the moving bars in one go. Both have the same version number from here on.
+
+  You pick where it all goes, with `/bars above`, `/bars split` or `/bars under`, or with **Where** in the settings tab:
+
+  - **Split**, which is what you start with: the bars above the message box, the folder and the chat's numbers under it, in the status bar's own row.
+  - **Above**: everything above the message box.
+  - **Under**: the status bar stays where it always was, and its bars move there. No card and no click in that place, as Claude Code gives an add-on plain text there. `/bars split` or `/bars above` brings the bars back above the message box.
+
+  With the moving bars on, they also write the rows of Claude Code's agent list, under the message box, in their own look: the name, the model, how long it has run, how much is in its context and what it cost (`Count files slowly  Haiku  25s  75k ctx  $0.03`). These rows have no tok/s and no sparkline. The row above the message box counts them (`⚒ 2 agents`), and says when they are done until your next message. **Agent list** off in the settings tab (`bars_agent_list=false`) hides the list under the message box. Point there for a card with what each one is doing, or click for the panel's `Agents` tab (`/bars agents`), which also opens an agent's own chat. `/bars off` gives the rows back to the `status-bar-agent-rows` add-on if you have it, and **Agent list in my colours** off in the settings tab gives them back to Claude Code. Both add-ons can be installed together.
+
+  `/bars off` hides the bars in every open chat, within a minute, and `/bars on` brings them back. Claude Code's own `[-]` beside the bars only puts them out of sight.
+
+- **A pointer to the moving bars** (`show_mod_hint`, on by default). People who have the status bar and not the add-on see `✦ new: moving bars` at the end of the bar or on the row below it, a link to the notes on how to try it. It is made to stay out of the way:
+
+  - It shows for one week. The week starts with the first time it was really printed, and the pointer is gone for good after your first chat with the add-on.
+  - It shows only on Claude Code 2.1.358 or newer, which can run the add-on.
+  - It never costs you another part of the bar. It is the first part to go in a narrow window, before the update notice. It never shortens the folder path either: it stands beside the bar only where it fits there as the bar would have been without it.
+  - Where it doesn't fit, it goes behind the activity line if that stays whole, or on a second row of its own while the bar has only one. It never makes a third.
+  - In the `classic` and `three-line` layouts it stands at the end of line 1, in `stacked` at the end of line 2 (or of the other line, where that one would hold nothing else). With a `line1`, `line2` or `line3` of your own it shows only if you add the `mod_hint` token. On such a line that also holds `activity`, it shows only where the whole activity line fits beside it.
+  - `show_mod_hint=false` switches it off.
+
+- **The installers ask whether to add the moving bars too**, at their end, and add them on yes. They only ask on Claude Code 2.1.358 or newer, where a person can answer, and not when you have the add-on or set `show_mod_hint=false`. Otherwise they print the install line. `STATUSLINE_MOVING_BARS=yes` or `=no` answers beforehand. `/claude-code-status-bar:setup` and `/claude-code-status-bar:configure` ask the same, until you pick **Don't mention it again**.
+
+- **Already use the status bar?** Updating the status bar adds one thing: `✦ new: moving bars` for a week, at the end of the bar or on the row below it. `show_mod_hint=false` in `statusline.conf` hides it. The moving bars themselves are a separate install. To try them, type the install line above in Claude Code. If Claude Code says it can't find the add-on, type `/plugin marketplace update claude-code-status-bar` and try again. Then type `/bars demo` and pick a place. To go back, type `/bars off`, or remove the add-on in `/plugin`. What you picked in its Settings tab stays in `statusline.conf`: press **Put my old settings back** there first.
+
+### Fixed
+
+- **At some window widths Claude Code cut the end of the bar with `…`.** Claude Code tells the bar the window's whole width, and its row is 4 cells narrower. The bar now counts with that. It does so in each of its lines, and a `max_width` of your own still counts as you wrote it.
+- **With `use_groups=true` a line could run a few cells past the window's width**, as the brackets were not counted.
+- **A line of your own that holds the activity next to other parts** printed the whole activity line, far past the window's width, when the other parts filled the row. The activity is now left out of that line there.
+- **A `max_width` smaller than the row now makes the activity line narrower too.** It used to bound lines 1 to 3 only. A larger one never makes the activity line wider than the row.
+- **On a line of your own with a part between `dir` and `branch`**, a part could be dropped two cells too early.
+- **`/claude-code-status-bar:setup` could put an older version back.** It copies the plugin's own copy of the script, which is older than a status bar that was updated with `--update`. It now takes the newest copy, leaves a newer install alone, and names `--update` as the way to update.
+- **The agent rows add-on (0.1.1) read `statusline.conf` from the wrong folder on a second profile** (`CLAUDE_CONFIG_DIR` set, the status bar installed in `~/.claude`), so `subagent_rows=false` did not reach it there. It now uses the status bar's own rule for that folder.
+- **The activity line showed tools that had long finished as still running**, with a timer that kept counting (`Bash … 46m57s`), and counted too few finished ones. Claude Code now also writes copies of earlier messages into the transcript, and the activity helper took those for new work. It reads only the conversation itself now, and forgets what it had wrongly remembered. After an update it runs again at once, so an old line does not stay on screen.
+- **An update that was cut off could leave the new version number on old files.** The number is now written last. When it can't be written the update says so, and the notice stays.
+- **Two updates at the same time could get in each other's way.** `--update`, `auto_update` and `--uninstall` now wait their turn: the second one stops and says why.
+- **Cleaning up after a broken update could delete files that are not ours.** It took anything in `~/.claude` with `.update.` in its name that was older than an hour. It now takes only its own files, by their exact names.
+- **`shopt -s failglob` or `set -f` in `statusline.conf` could break the bar.** Both are switched off again after your file is read.
+- **The installers could leave an old helper beside a new script** when one download failed. They now stop before anything is changed. They also no longer make a `statusline.conf` from an old template when the new one could not be fetched.
+- **`install.sh` skipped the setup when `"statusLine"` stood anywhere in `settings.json`**, for example inside another setting. It now looks at the right place (with Node or Python).
+- **The setup and configure commands used `~/.claude` in some steps** when `CLAUDE_CONFIG_DIR` points elsewhere.
+
+### Changed
+
+- **The README and the website show the moving bars first**, with a picture of the side panel.
+- **The README is shorter.** The details moved to `docs/install.md`, `docs/configuration.md`, `docs/themes.md`, `docs/how-it-works.md` and `docs/troubleshooting.md`.
+
+### Good to know
+
+- The moving bars hold still in the terminal's classic layout (the usual one inside tmux, or after `/tui classic`). `/tui fullscreen` switches to the layout where they move. Nothing shows in the desktop app's Chat and Cowork tabs or on claude.ai, and phone apps show no bars.
+- They need Claude Code 2.1.358 or newer. That is the version they were tried on by hand, in the terminal, the desktop app's Code tab and VS Code, on Windows.
+- If you added this repository as a marketplace before, Claude Code may still hold an older list without the moving bars. `/plugin marketplace update claude-code-status-bar` fetches the new one.
+- The add-ons update through Claude Code, not through `--update`. From a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars` (or `status-bar-agent-rows`), and start Claude Code again.
+- With the moving bars on, the status bar asks Anthropic for the weekly limit of one model even when both usage bars are switched off, as the add-on has a bar of its own for it. `usage_scoped=false` stops that.
+- A `padding` of your own in the `statusLine` setting makes Claude Code's row two cells narrower for each step. The bar can't see that setting: set `max_width` (the window's width, less 4, less twice the padding).
+- `--uninstall` now takes the copy of your settings that the moving bars made (`statusline.conf.before-settings`) along with `statusline.conf`, or keeps both.
+- One small new file in `~/.claude`, removed by `--uninstall`: `.statusline-mod-hint`, which holds when the pointer was first shown.
+
+### Internal
+
+- The suite now has 268 tests, down from 341 in 2.31.1: tests that drew the same bar again and again to check one word each are now one test with all of those checks. The update tests run on Windows too, and checks that old bash skipped now count.
+- `scripts/test.sh` runs the tests four files at once and shows only what failed. `scripts/test.sh quick` leaves out the slow ones. CI uses it as well. A test program that stops with an error now counts as failed, also when its last lines look fine.
+- The moving bars have 281 tests of their own and the agent rows 18, run with `claude plugin test mods/moving-bars` and `claude plugin test mods/agent-rows`.
+- Each add-on folder carries its own copy of the licence.
+
 ## [2.31.1] - 2026-12-27
 
 The context bar counts right again with current Claude Code.

@@ -112,6 +112,9 @@
   /* ── Deep-dive split layout ── */
   /* Stacked deep-dive: full-width visual, then points in two columns */
   .deep-vis { width: 100%; max-width: 920px; margin: 0 auto 28px; display: block; border-radius: 10px; border: 1px solid var(--border); background: #010409; }
+  /* A wide picture in a box of its own: under about 700px the box scrolls sideways, not the page, so the words in the picture stay readable. */
+  .vis-scroll { max-width: 920px; margin: 0 auto 28px; overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); background: #010409; }
+  .vis-scroll .deep-vis { min-width: 680px; margin: 0; border: 0; border-radius: 0; background: none; }
   .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: 1fr; }
   .points li { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; color: var(--muted); font-size: 14.5px; }
   .points li b { color: var(--text); }
@@ -202,13 +205,15 @@
     .reqs { grid-template-columns: 1fr 1fr; }
     .points { grid-template-columns: 1fr 1fr; }
   }
+  /* The section links need 706px beside the name, and 758px to stay on one line each. Below that they ran off the side of the page, so they show from the two-column width up. */
+  @media (max-width: 759px) { .nav nav a.hide-sm { display: none; } }
   @media (max-width: 640px) {
     .nav nav a.hide-sm { display: none; }
     .nav .wrap { gap: 12px; }
     .nav nav { gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
     .brand { font-size: 14px; }
     .nav .gh { padding: 6px 11px; }
-    .codeblock pre { white-space: pre-wrap; word-break: break-all; padding-right: 16px; }
+    .codeblock pre { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; padding-right: 16px; }
     .copy { position: static; display: block; width: 100%; margin: 0; border-radius: 0 0 8px 8px; border-left: 0; border-right: 0; border-bottom: 0; padding: 10px 12px; font-size: 13px; }
     .tabbar { gap: 6px; }
     .tabbar button { flex: 1 1 auto; }
@@ -286,6 +291,7 @@
   <div class="wrap">
     <span class="brand"><span class="dot"></span>claude-code-status-bar</span>
     <nav>
+      <a class="hide-sm" href="#moving-bars">Moving bars</a>
       <a class="hide-sm" href="#features">Features</a>
       <a class="hide-sm" href="#live">Live</a>
       <a class="hide-sm" href="#themes">Themes</a>
@@ -309,6 +315,7 @@
         <a class="btn primary" href="#install">Install</a>
         <a class="btn ghost" href="https://github.com/briansmith80/claude-code-status-bar">View on GitHub</a>
       </div>
+      <p class="note" style="margin:0 auto 14px"><em>New:</em> <a href="#moving-bars">moving bars</a> above the message box, with a side panel for your usage, your agents and all settings. In the terminal and in the desktop app's Code tab.</p>
       <div class="terminal" role="img" aria-label="The status bar inside a Claude Code session: a subagent panel showing running, completed, and queued agents with elapsed time and a live tokens-per-second rate, above the two-line status bar with directory, branch, model, context fill, 5-hour and weekly quota, git changes, duration, cost, and a live activity line with tool counts, a running subagent, and todo progress">
         <div class="term-bar">
           <span class="dots"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i></span>
@@ -318,7 +325,7 @@
           <div class="bar"><span class="mo">&#10043;</span> Wrangled the signup flow for 2m 14s</div>
           <div class="bar msg">&#9679; Added form validation to SignupForm.tsx and wired up the API. Two subagents reviewed it; the test suite is running now.</div>
           <div class="term-prompt"><span class="ok">&#10095;</span> <span class="cursor">&#9612;</span></div>
-          <div class="bar" id="hero-l1"><span class="d">~/my-app</span> <span class="br">on &#8625; main</span>  <span class="mo">&#9670; Opus 4.8 (1M)</span>  <span class="r0">&#9608;</span><span class="r1">&#9608;</span><span class="r2">&#9608;</span><span class="r3">&#9608;</span><span class="r4">&#9608;</span><span class="r5">&#9608;</span><span class="r6">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span> <span class="lb">78% of 1M</span>  <span class="lb">5hr (2h20m)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span><span class="em">&#9617;&#9617;&#9617;&#9617;</span> <span class="lb">37%</span>  <span class="lb">wk (3d4h)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="r6">&#9608;</span><span class="r7">&#9608;</span><span class="r7">&#9608;</span><span class="r7">&#9608;</span><span class="em">&#9617;</span><span class="mk">&#9474;</span> <span class="lb">72%</span>  <span class="ad">+42</span> <span class="de">-7</span>  <span class="lb">&#9679; 3 dirty</span>  <span class="em">&#8595;2 &#8593;1</span>  <span class="em">12m</span>  <span class="lb">$0.45</span></div>
+          <div class="bar" id="hero-l1"><span class="d">~/my-app</span> <span class="br">on &#8625; main</span>  <span class="mo">&#9670; Opus 5.6 (1M)</span>  <span class="r0">&#9608;</span><span class="r1">&#9608;</span><span class="r2">&#9608;</span><span class="r3">&#9608;</span><span class="r4">&#9608;</span><span class="r5">&#9608;</span><span class="r6">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span> <span class="lb">78% of 1M</span>  <span class="lb">5hr (2h20m)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span><span class="em">&#9617;&#9617;&#9617;&#9617;</span> <span class="lb">37%</span>  <span class="lb">wk (3d4h)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="r6">&#9608;</span><span class="r7">&#9608;</span><span class="r7">&#9608;</span><span class="r7">&#9608;</span><span class="em">&#9617;</span><span class="mk">&#9474;</span> <span class="lb">72%</span>  <span class="ad">+42</span> <span class="de">-7</span>  <span class="lb">&#9679; 3 dirty</span>  <span class="em">&#8595;2 &#8593;1</span>  <span class="em">12m</span>  <span class="lb">$0.45</span></div>
           <div class="bar" id="hero-l2"><span class="in">&#8594;</span> Edit SignupForm.tsx  <span class="em">[Edit 5 &#183; Read 4 &#183; Bash 2]</span>  <span class="em">&#9474;</span>  <span class="lb">&#9874; research 12s</span>  <span class="em">&#9474;</span>  <span class="r0">&#9608;</span><span class="r4">&#9608;</span><span class="em">&#9617;&#9617;&#9617;</span> <span class="em">2/5 Add tests</span></div>
           <div class="bar"><span class="d">&#9205;&#9205; auto mode on</span> <span class="em">(shift+tab to cycle) &#183; &#8592; for agents</span></div>
           <div class="bar"><span class="lb">&#9874;</span> research auth patterns   <span class="em">52s &#183; 13.5k tok &#183; 275 tok/s &#9606;&#9608;&#9606;&#9608;</span></div>
@@ -337,6 +344,53 @@
     </div>
   </section>
 
+  <!-- ── Moving bars ── -->
+  <section id="moving-bars" class="reveal">
+    <div class="wrap">
+      <p class="kicker">New: moving bars</p>
+      <h2>Bars that move while Claude works</h2>
+      <p class="sub">Your context, 5-hour limit and weekly limit as bars right above the message box. They move in the terminal and in the desktop app's Code tab, and show as still bars in the VS Code panel.</p>
+      <p class="sub"><b>Want everything?</b> Have the status bar too: then the terminal also shows the model, the folder, the git branch and pull requests, and can warn you when Claude has trouble. <b>Just the bars?</b> They are an add-on of their own, so install them alone.</p>
+      <div class="vis-scroll"><img class="deep-vis" src="assets/moving-bars-demo.svg" loading="lazy" style="aspect-ratio:968/216" alt="The moving bars in a terminal. Above the message box: the model and its effort, three bars for context, 5-hour limit and weekly limit, and a line of what Claude is doing. Under the message box: the folder, the branch and what the chat used. The bars fill while Claude works and turn red when one runs ahead."></div>
+      <h3 style="margin:26px 0 10px;text-align:center">Click a bar, and a side panel opens</h3>
+      <div class="vis-scroll"><img class="deep-vis" src="assets/moving-bars-panel.svg" loading="lazy" style="aspect-ratio:968/856" alt="The side panel beside a chat in a terminal, one tab after the other. Usage: the context and both limits, what fills the context and what the chat cost. Agents: what each agent does, its model, context and cost. Settings: a look, a theme and a switch for each part."></div>
+      <ul class="points">
+        <li><b>They fill smoothly</b> while Claude works, and rest when nothing happens. <b>The upright line</b> is an even pace on the two limits, and the point where Claude Code compacts on the context. Go past the pace, or come within 20k tokens of a compact, and the bar pulses and the words say what is left.</li>
+        <li><b>Point at a bar</b> and a small card says when the limit resets, where an even pace would be and whether it lasts. <b>Click a bar</b>, or type <code>/bars panel</code>, for a panel with all of it, what fills your context and what the chat cost so far.</li>
+        <li><b>No file to edit:</b> <code>/bars settings</code> opens a tab with a switch for each part, a theme, emojis if you like them, and three ready looks, <b>Usual</b>, <b>Simple</b> or <b>Full</b>. It writes a few lines at the end of <code>statusline.conf</code> and makes a copy first.</li>
+        <li><b>A line for Claude's work:</b> what runs and how far it is, going by the last time, a mark for each step, what came of them, and where the time went once it is done.</li>
+        <li><b>Warm or cold:</b> Claude keeps a chat ready for a while, mostly an hour. A small clock shows how long is left, and after that how much your next message has to read again.</li>
+        <li><b>One message at 90% of a limit:</b> when it runs out at this speed and when it resets. Once for each limit, not in every window you have open.</li>
+        <li><b>The agent list in the same look:</b> each agent's name, model, time, context and cost. Point at the agents in the line above the message box to see what they are doing, or click for all about them. <code>/bars off</code> gives the rows back to the <code>status-bar-agent-rows</code> add-on if you have it, and <b>Agent list in my colours</b> off in the Settings tab gives them back to Claude Code.</li>
+      </ul>
+      <div class="two" style="margin-top:14px;gap:14px">
+        <div class="card">
+          <h3>Try it</h3>
+          <p>You need Claude Code 2.1.358 or newer. Type this at the Claude Code prompt:</p>
+          <div class="codeblock" style="margin-top:12px"><button type="button" class="copy" data-clip="/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install usage-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <p style="margin-top:12px">If it asks <code>Add marketplace?</code>, answer <code>y</code>. It then asks where to install it: the first choice, for all your projects, is the usual one. Claude Code warns there that an add-on with code of its own may approve or rewrite what Claude's tools do. This one approves and rewrites nothing, and sends nothing.</p>
+          <p style="margin-top:12px">Then type <code>/bars demo</code>. If nothing shows, start Claude Code again.</p>
+          <p style="margin-top:12px">From a shell it is the same line with <code>claude plugin install</code> in place of <code>/plugin install</code>.</p>
+          <p style="margin-top:12px">In the desktop app <code>/plugin</code> does not run: click <b>+</b> next to the message box, then <b>Plugins</b>, <b>Add marketplace</b> with <code>briansmith80/claude-code-status-bar</code>, then <b>Add plugin</b>. An install from a terminal or a shell shows in the desktop app too.</p>
+        </div>
+        <div class="card">
+          <h3>Already use the status bar?</h3>
+          <p>Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> for a week, at the end of the bar or on the row below it. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install.</p>
+          <p style="margin-top:12px"><a href="#updating">Update the status bar</a> first, then install the add-on. If Claude Code says it can't find the add-on, type <code>/plugin marketplace update claude-code-status-bar</code> and try again.</p>
+          <p style="margin-top:12px">With both, you pick where it all goes:</p>
+          <ul style="margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:14.5px">
+            <li><code>/bars split</code>: the bars above the message box, the folder and the chat's numbers under it. You start with this one.</li>
+            <li><code>/bars above</code>: everything above the message box.</li>
+            <li><code>/bars under</code>: your status bar where it always was, with its bars moving. Terminal only, and no card and no click there.</li>
+          </ul>
+          <p style="margin-top:12px"><code>/bars still</code> stops the motion, <code>/bars off</code> hides the bars and <code>/bars on</code> shows them again.</p>
+          <p style="margin-top:12px">To go back, type <code>/bars off</code>, or remove the add-on in <code>/plugin</code>. What you picked in its Settings tab stays in <code>statusline.conf</code>: press <b>Put my old settings back</b> there first.</p>
+        </div>
+      </div>
+      <p class="note" style="text-align:left;margin-left:0">In a terminal the bars move in the fullscreen layout and hold still in the classic layout (the usual one inside tmux, or after <code>/tui classic</code>); <code>/tui fullscreen</code> switches to the layout where they move. They also hold still when your computer asks for less motion. Nothing shows in the desktop app's Chat and Cowork tabs, on claude.ai or in the phone apps. Nothing is sent anywhere. <a href="https://github.com/briansmith80/claude-code-status-bar/tree/main/mods/moving-bars#readme">All of it in the add-on's own notes</a>.</p>
+    </div>
+  </section>
+
   <!-- ── Problem ── -->
   <section id="problem" class="reveal">
     <div class="wrap">
@@ -345,12 +399,12 @@
       <div class="before-after">
         <div class="ba-card bad">
           <div class="lab">Built-in line, after the fact</div>
-          <div class="barbox" aria-hidden="true"><div class="bar"><span class="em">~/my-app  Opus 4.8  60% context</span></div></div>
+          <div class="barbox" aria-hidden="true"><div class="bar"><span class="em">~/my-app  Opus 5.6  60% context</span></div></div>
           <p class="note" style="margin-top:12px;text-align:left">You find out the window is full once it compacts mid-task, and that you are rate limited once you are throttled. No pacing, no cost trend, no view of what Claude is doing.</p>
         </div>
         <div class="ba-card good">
           <div class="lab">This bar, in time to act</div>
-          <div class="barbox" aria-hidden="true"><div class="bar"><span class="d">~/my-app</span> <span class="br">on &#8625; main</span>  <span class="mo">&#9670; Opus 4.8</span>  <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="r6">&#9608;</span><span class="r7">&#9608;</span><span class="em">&#9617;</span><span class="mk">&#9474;</span> <span class="mk">&#9650;</span> <span class="lb">88%</span>  <span class="ad">37%</span><span class="mk">&#9474;</span> <span class="lb">5h</span>  <span class="lb">$0.45</span></div></div>
+          <div class="barbox" aria-hidden="true"><div class="bar"><span class="d">~/my-app</span> <span class="br">on &#8625; main</span>  <span class="mo">&#9670; Opus 5.6</span>  <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="r6">&#9608;</span><span class="r7">&#9608;</span><span class="em">&#9617;</span><span class="mk">&#9474;</span> <span class="mk">&#9650;</span> <span class="lb">88%</span>  <span class="ad">37%</span><span class="mk">&#9474;</span> <span class="lb">5h</span>  <span class="lb">$0.45</span></div></div>
           <p class="note" style="margin-top:12px;text-align:left">The climbing context bar, the auto-compact marker, the pacing markers, and the pre-compact triangle give you runway.</p>
         </div>
       </div>
@@ -363,7 +417,7 @@
       <h2>Every character earns its place</h2>
       <p class="sub">This is the real two-line bar, nothing mocked up. Every segment is there for a reason.</p>
       <div class="barbox anatomy">
-        <div class="bar" id="anatomy-bar"><span class="seg d" data-tip="Working directory. Responsive: full path when it fits, basename when it does not.">~/my-app</span> <span class="seg br" data-tip="Current git branch.">on &#8625; main</span>  <span class="seg mo" data-tip="Model name, coloured by tier (Haiku green, Sonnet yellow, Opus orange, Fable purple).">&#9670; Opus 4.8 (1M)</span>  <span class="seg" data-tip="Context fill. The bar is colour-coded and the | marks the point where Claude Code will auto-compact."><span class="r0">&#9608;</span><span class="r1">&#9608;</span><span class="r2">&#9608;</span><span class="r3">&#9608;</span><span class="r4">&#9608;</span><span class="r5">&#9608;</span><span class="r6">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span> <span class="lb">78% of 1M</span></span>  <span class="seg" data-tip="5-hour quota. The | is your pacing target: where usage should be for even consumption across the window."><span class="lb">5hr (2h20m)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span><span class="em">&#9617;&#9617;&#9617;&#9617;</span> <span class="lb">37%</span></span>  <span class="seg" data-tip="Weekly quota, also with a pacing marker."><span class="lb">wk (3d4h)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="r6">&#9608;</span><span class="r7">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span> <span class="lb">72%</span></span>  <span class="seg" data-tip="Lines added and removed this session."><span class="ad">+42</span> <span class="de">-7</span></span>  <span class="seg" data-tip="Uncommitted changes in the working tree."><span class="lb">&#9679; 3 dirty</span></span>  <span class="seg" data-tip="Commits behind and ahead of the upstream branch."><span class="em">&#8595;2 &#8593;1</span></span>  <span class="seg em" data-tip="Session duration.">12m</span>  <span class="seg lb" data-tip="Session cost in USD, colour-coded.">$0.45</span>
+        <div class="bar" id="anatomy-bar"><span class="seg d" data-tip="Working directory. Responsive: full path when it fits, basename when it does not.">~/my-app</span> <span class="seg br" data-tip="Current git branch.">on &#8625; main</span>  <span class="seg mo" data-tip="Model name, coloured by tier (Haiku green, Sonnet yellow, Opus orange, Fable purple).">&#9670; Opus 5.6 (1M)</span>  <span class="seg" data-tip="Context fill. The bar is colour-coded and the | marks the point where Claude Code will auto-compact."><span class="r0">&#9608;</span><span class="r1">&#9608;</span><span class="r2">&#9608;</span><span class="r3">&#9608;</span><span class="r4">&#9608;</span><span class="r5">&#9608;</span><span class="r6">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span> <span class="lb">78% of 1M</span></span>  <span class="seg" data-tip="5-hour quota. The | is your pacing target: where usage should be for even consumption across the window."><span class="lb">5hr (2h20m)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span><span class="em">&#9617;&#9617;&#9617;&#9617;</span> <span class="lb">37%</span></span>  <span class="seg" data-tip="Weekly quota, also with a pacing marker."><span class="lb">wk (3d4h)</span> <span class="r0">&#9608;</span><span class="r2">&#9608;</span><span class="r4">&#9608;</span><span class="r6">&#9608;</span><span class="r7">&#9608;</span><span class="em">&#9617;&#9617;</span><span class="mk">&#9474;</span> <span class="lb">72%</span></span>  <span class="seg" data-tip="Lines added and removed this session."><span class="ad">+42</span> <span class="de">-7</span></span>  <span class="seg" data-tip="Uncommitted changes in the working tree."><span class="lb">&#9679; 3 dirty</span></span>  <span class="seg" data-tip="Commits behind and ahead of the upstream branch."><span class="em">&#8595;2 &#8593;1</span></span>  <span class="seg em" data-tip="Session duration.">12m</span>  <span class="seg lb" data-tip="Session cost in USD, colour-coded.">$0.45</span>
 <span class="seg in" data-tip="The most recent or currently running tool.">&#8594; Edit SignupForm.tsx</span>  <span class="seg em" data-tip="Top tool counts for the whole session.">[Edit 5 &#183; Read 4 &#183; Bash 2]</span>  <span class="em">&#9474;</span>  <span class="seg lb" data-tip="A running subagent and its elapsed time.">&#9874; research 12s</span>  <span class="em">&#9474;</span>  <span class="seg" data-tip="Todo progress and the current step."><span class="r0">&#9608;</span><span class="r4">&#9608;</span><span class="em">&#9617;&#9617;&#9617;</span> <span class="em">2/5 Add tests</span></span></div>
       </div>
       <div class="readout" id="readout">Hover or tap any segment to see what it means. Zero-valued and missing segments auto-hide, so your real bar is usually shorter than this.</div>
@@ -382,7 +436,7 @@
         <div class="card"><h3><span class="ic">&#128181;</span> Cost</h3><p>Session cost and an optional burn rate, colour-coded.</p></div>
         <div class="card"><h3><span class="ic">&#127919;</span> Pacing markers</h3><p>Each quota bar gains a marker for where you should be, so 37% reads as on track or running hot at a glance.</p></div>
         <div class="card"><h3><span class="ic">&#9650;</span> Auto-compact aware</h3><p>Marks the token point Claude Code will compact at and warns 20k tokens early, also when that is far below the model's full window.</p></div>
-        <div class="card"><h3><span class="ic">&#9874;</span> Subagent panel</h3><p>A status icon, elapsed, token cost, and a live tok/s rate per Task subagent.</p></div>
+        <div class="card"><h3><span class="ic">&#9874;</span> Subagent panel</h3><p>An add-on gives each row of Claude Code's agent list a status icon, elapsed time, token cost, and a live tok/s rate.</p></div>
         <div class="card"><h3><span class="ic">&#127793;</span> Git state</h3><p>Branch, lines changed, dirty count, ahead and behind, stash, and a clickable PR segment coloured by review state.</p></div>
       </div>
     </div>
@@ -409,13 +463,13 @@
     <div class="wrap">
       <p class="kicker">Deep dive &#183; Subagent panel</p>
       <h2>A subagent panel with a live burn rate</h2>
-      <p class="sub">It restyles Claude Code's Task-subagent rows to match your theme and adds live numbers, including a tok/s rate and a sparkline computed from the per-tick token samples.</p>
+      <p class="sub">An add-on restyles the rows of Claude Code's agent list to match your theme and adds live numbers, including a tok/s rate and a sparkline.</p>
       <img class="deep-vis" src="assets/subagent-panel-demo.svg" loading="lazy" style="aspect-ratio:528/104;max-width:600px" alt="Subagent panel rows: a running agent with elapsed time, tokens, and a tok/s rate plus sparkline; a completed agent; a failed agent; a queued agent">
       <ul class="points">
         <li>Each row gets a <b>status icon</b> (<span class="bar" style="color:var(--c-label)">&#9874;</span> running, <span class="bar" style="color:var(--green)">&#10003;</span> done, <span class="bar" style="color:var(--red)">&#10007;</span> failed, <span class="bar" style="color:var(--c-empty)">&#9676;</span> queued), elapsed time, token cost, and a <b>live tok/s rate</b> with a sparkline, so a runaway agent is visible before it finishes.</li>
         <li>Rows are padded into an aligned column and <b>trimmed to the panel width</b>, dropping the sparkline first, then the rate, so they never wrap.</li>
-        <li>On any error it <b>prints nothing</b> and Claude Code falls back to its default rows, so it can never break your panel. Set <code>subagent_rows=false</code> to keep the defaults.</li>
-        <li><b>Scope:</b> Claude Code 2.1.170 delegates only Task-tool subagent rows; workflow and background-task rows keep its built-in style.</li>
+        <li>On any error it <b>leaves Claude Code's own row in place</b>, so it can never break your panel. Set <code>subagent_rows=false</code> to keep the defaults.</li>
+        <li><b>How to get it:</b> on Claude Code 2.1.326 or newer the rows are an add-on of their own, <code>status-bar-agent-rows</code>, in the same marketplace as the status bar (<a href="https://github.com/briansmith80/claude-code-status-bar#subagent-status-line">install lines</a>). With the moving bars on, those write the rows in their own look: name, model, time, context and cost, with no tok/s and no sparkline. <code>/bars off</code> gives the rows back to this add-on. The two can be installed together.</li>
       </ul>
     </div>
   </section>
@@ -466,7 +520,7 @@
   <section id="configure" class="reveal">
     <div class="wrap">
       <h2>Build exactly the bar you want</h2>
-      <p class="sub">Pick a theme, drag segments onto up to three lines, and watch a live, true-to-terminal preview. Then copy the config, copy a one-paste install command, or download your <code>statusline.conf</code>.</p>
+      <p class="sub">Pick a theme, drag segments onto up to three lines, and watch a live, true-to-terminal preview. Then copy the config, copy a one-paste install command, or download your <code>statusline.conf</code>. With the <a href="#moving-bars">moving bars</a> you can also switch parts on and off inside Claude Code: type <code>/bars settings</code>.</p>
       <div id="cfg" class="cfg">
         <div class="cfg-term" id="cfg-term">
           <div class="term-bar">
@@ -483,7 +537,7 @@
           <button type="button" class="cfg-btn" id="cfg-import">Import&#8230;</button>
           <button type="button" class="cfg-btn ghost" id="cfg-reset">Reset</button>
         </div>
-        <p class="cfg-hint">The <em>apply command</em> writes <code>~/.claude/statusline.conf</code> in one paste. The preview fills every placed segment with sample data so you can see it; in a real session, empty segments (vim, agent, an absent PR) hide on their own, and line 2 (activity) is driven live by a Node helper.</p>
+        <p class="cfg-hint">The <em>apply command</em> writes <code>~/.claude/statusline.conf</code> in one paste, in place of the file that is there. If you use the moving bars, that also takes out what you picked in their Settings tab and the place you chose with <code>/bars</code>: import your file first to keep them, or pick again there afterwards. The preview fills every placed segment with sample data so you can see it; in a real session, empty segments (vim, agent, an absent PR) hide on their own, and line 2 (activity) is driven live by a Node helper.</p>
         <div class="cfg-controls" id="cfg-controls"></div>
         <details class="cfg-disc"><summary>Resolved settings</summary><pre id="cfg-dump" class="cfg-dump"></pre></details>
       </div>
@@ -496,7 +550,7 @@
     <div id="cfg-import-modal" class="cfg-modal" hidden>
       <div class="cfg-modal-box">
         <h3>Import an existing statusline.conf</h3>
-        <p class="cfg-hint" style="margin-top:0">Paste your current <code>~/.claude/statusline.conf</code> to load it into the configurator, edit, then re-export.</p>
+        <p class="cfg-hint" style="margin-top:0">Paste your current <code>~/.claude/statusline.conf</code> to load it into the configurator, edit, then re-export. Settings the configurator has no control for are kept and written at the end of the export, if they are plain <code>key=value</code> lines. What the moving bars' Settings tab wrote is kept as plain lines too, so <b>Put my old settings back</b> in that tab can no longer take it out.</p>
         <textarea id="cfg-import-text" placeholder="# paste your statusline.conf here"></textarea>
         <div class="cfg-modal-actions">
           <button type="button" class="cfg-btn ghost" id="cfg-import-cancel">Cancel</button>
@@ -510,11 +564,12 @@
   <section id="comparison" class="reveal">
     <div class="wrap">
       <h2>A richer layer on top of the built-in line</h2>
-      <p class="sub">A strict superset of Claude Code's status line, not a competitor. Built on its own statusLine and subagentStatusLine hooks, and it degrades gracefully.</p>
+      <p class="sub">A strict superset of Claude Code's status line, not a competitor. Built on Claude Code's own status line setting and its add-ons, and it degrades gracefully.</p>
       <div class="checklist">
         <div class="check"><span class="tick">&#10003;</span><span>A <b>pre-compact marker and warning</b> instead of a post-compact surprise.</span></div>
         <div class="check"><span class="tick">&#10003;</span><span><b>Pacing markers</b> on the quota bars instead of a bare number.</span></div>
-        <div class="check"><span class="tick">&#10003;</span><span>A colourful <b>live activity line</b> and a <b>subagent panel with a tok/s rate</b>.</span></div>
+        <div class="check"><span class="tick">&#10003;</span><span>A colourful <b>live activity line</b>, and an add-on for <b>agent rows with a tok/s rate</b>.</span></div>
+        <div class="check"><span class="tick">&#10003;</span><span>Optional <b>moving bars</b> above the message box, in the terminal and in the desktop app's Code tab.</span></div>
         <div class="check"><span class="tick">&#10003;</span><span><b>Cost</b> with an optional burn rate, and a <b>clickable PR segment</b> coloured by review state.</span></div>
         <div class="check"><span class="tick">&#10003;</span><span><b>Eight truecolour themes</b> with a 256-colour and NO_COLOR fallback.</span></div>
         <div class="check"><span class="tick">&#10003;</span><span><b>Stdin-native rate limits</b> with an OAuth fallback for older Claude Code.</span></div>
@@ -532,7 +587,7 @@
       <div class="trust">
         <div class="card"><h3>Pure bash, no jq, no binaries</h3><p>Core runs on bash 3.2+, so it works on stock macOS. JSON is parsed with bash regex; there is nothing compiled to audit.</p></div>
         <div class="card"><h3>Never blocks the bar</h3><p>Every network call, the version check, the OAuth usage fallback, and transcript parsing, runs in a background subshell. The bar only reads caches, even offline.</p></div>
-        <div class="card"><h3>341 tests on 3 platforms in CI</h3><p>341 automated BATS tests across 27 files run on Linux, macOS, and Windows on every change, plus ShellCheck linting. MIT licensed.</p></div>
+        <div class="card"><h3>240+ tests on 3 platforms in CI</h3><p>240+ automated tests run on Linux, macOS, and Windows on every change, plus ShellCheck linting. MIT licensed.</p></div>
         <div class="card"><h3>Security-hardened</h3><p>Cache and temp files use <code>umask 077</code>, the OAuth token is passed to curl on stdin so it never appears in the process list, and all branch names, paths, and transcript text are stripped of control characters before printing.</p></div>
       </div>
     </div>
@@ -545,7 +600,7 @@
       <p class="sub">Only bash and curl, both already required by Claude Code on every OS.</p>
       <div class="reqs">
         <div class="card"><h3>Required</h3><ul><li><b>bash</b> and <b>curl</b> (already required by Claude Code)</li><li><b>Claude Code 2.1+</b> for stdin-native rate limits</li></ul></div>
-        <div class="card"><h3>Optional</h3><ul><li><b>git</b> for the git segments</li><li><b>Node.js</b> for the live activity line and subagent panel</li></ul></div>
+        <div class="card"><h3>Optional</h3><ul><li><b>git</b> for the git segments</li><li><b>Node.js</b> for the live activity line</li><li><b>Claude Code 2.1.358+</b> for the moving bars add-on (2.1.326+ for the agent rows add-on)</li></ul></div>
       </div>
       <div class="platforms"><span>macOS</span><span>Linux</span><span>Windows (Git Bash)</span></div>
       <p class="note">One honest caveat: on Windows the script takes around 285ms, so keep <code>refreshInterval</code> at 2 or higher there. A value below the script's own runtime can blank the bar.</p>
@@ -556,11 +611,12 @@
   <section id="install" class="reveal">
     <div class="wrap">
       <h2>Install</h2>
-      <p class="sub">The status bar appears after the next Claude Code response, not immediately.</p>
+      <p class="sub">On Claude Code 2.1.358 or newer the installer asks <b>Add the moving bars too?</b> Press Enter for yes, or type <code>n</code> for no. After a yes, start Claude Code again. The status bar appears after the next Claude Code response, not immediately.</p>
       <div class="tabbar" role="tablist">
         <button type="button" role="tab" id="tab-mac" aria-controls="panel-mac" data-tab="mac" aria-selected="true">macOS / Linux</button>
         <button type="button" role="tab" id="tab-win" aria-controls="panel-win" data-tab="win" aria-selected="false">Windows</button>
         <button type="button" role="tab" id="tab-plugin" aria-controls="panel-plugin" data-tab="plugin" aria-selected="false">Plugin</button>
+        <button type="button" role="tab" id="tab-bars" aria-controls="panel-bars" data-tab="bars" aria-selected="false">Moving bars</button>
       </div>
       <div class="tabpanels">
         <div class="tabpanel active" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac" tabindex="0" data-panel="mac">
@@ -577,8 +633,16 @@
 /plugin install claude-code-status-bar
 /claude-code-status-bar:setup</pre></div>
         </div>
+        <div class="tabpanel" id="panel-bars" role="tabpanel" aria-labelledby="tab-bars" tabindex="0" data-panel="bars">
+          <h3>Only the moving bars, or add them later (Claude Code 2.1.358 or newer)</h3>
+          <div class="codeblock"><button type="button" class="copy" data-clip="/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">/plugin install usage-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <p class="note" style="margin-top:12px;text-align:left">Type it at the Claude Code prompt. Then type <code>/bars demo</code>. If nothing shows, start Claude Code again. It works with or without the status bar. <a href="#moving-bars">What it does</a>.</p>
+          <h3 style="margin-top:18px">From a shell</h3>
+          <div class="codeblock"><button type="button" class="copy" data-clip="claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar">Copy</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal">claude plugin install usage-bars <span style="white-space:nowrap">--marketplace</span> briansmith80/claude-code-status-bar</pre></div>
+          <p class="note" style="margin-top:12px;text-align:left">In the desktop app <code>/plugin</code> does not run: click <b>+</b> next to the message box, then <b>Plugins</b>, <b>Add marketplace</b> with <code>briansmith80/claude-code-status-bar</code>, then <b>Add plugin</b>. An install from a terminal or a shell shows in the desktop app too.</p>
+        </div>
       </div>
-      <p class="note">Re-running either installer is always safe, and it is also how you update. After installing, preview a theme with <code>bash ~/.claude/statusline-command.sh --demo</code>.</p>
+      <p class="note">Re-running either installer is safe, and it is also how you update the status bar. It keeps your <code>statusline.conf</code>. The add-ons <a href="#updating">update in Claude Code itself</a>. After installing, preview a theme with <code>bash ~/.claude/statusline-command.sh <span style="white-space:nowrap">--demo</span></code>.</p>
     </div>
   </section>
 
@@ -586,7 +650,7 @@
   <section id="updating" class="reveal">
     <div class="wrap">
       <h2>Updates take one command, or none</h2>
-      <p class="sub">A background check every 6 hours, a clickable update notice, and an atomic self-update that never touches your config.</p>
+      <p class="sub">A background check every 6 hours, a clickable update notice, and a self-update that checks the files against the release's SHA256 list, says so when it can't, and keeps your config.</p>
       <div class="two">
         <div>
           <div class="barbox" aria-hidden="true"><div class="bar"><span class="em">... &#9474; 12m &#9474; $0.45</span>  <span class="ad">&#8593; 2.18.1</span></div></div>
@@ -597,6 +661,7 @@
           <p style="color:var(--muted);font-size:14px;margin:12px 0 0">It swaps files in only once every download succeeds, and leaves your <code>settings.json</code> and <code>statusline.conf</code> alone. Prefer hands-off? Set <code>auto_update=true</code>. Off by default, so the tool never replaces itself unasked.</p>
         </div>
       </div>
+      <p class="note" style="text-align:left;margin-left:0">Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> for a week, at the end of the bar or on the row below it. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. The moving bars themselves are a separate install. With the moving bars, click the notice on top of them and then <b>Update now</b>: that updates both. By hand, run <code>claude plugin marketplace update claude-code-status-bar</code>, then <code>claude plugin update usage-bars</code>, and start Claude Code again.</p>
     </div>
   </section>
 
@@ -608,8 +673,11 @@
       <div class="faq">
         <details><summary>How do I see my Claude Code usage limits?</summary><p>Type <code>/usage</code> for a quick look, or put them in the status line to keep them on screen. <a href="usage-limits.html">This guide</a> shows both, with or without this bar.</p></details>
         <details><summary>Does it slow Claude Code down?</summary><p>No. Around 285ms per render on Windows under MSYS bash and well under 100ms on macOS and Linux, and every network call runs in the background so the bar only reads caches.</p></details>
-        <details><summary>Do I need jq or Node.js?</summary><p>No jq, ever. Node.js is needed only for the optional activity line and subagent panel; without it, everything else works.</p></details>
+        <details><summary>Do I need jq or Node.js?</summary><p>No jq, ever. Node.js is needed only for the optional activity line. Without it, everything else works.</p></details>
         <details><summary>Will an update overwrite my config?</summary><p>No. <code>statusline.conf</code> is never overwritten by updates.</p></details>
+        <details><summary>What are the moving bars?</summary><p>An optional add-on. It shows your context, 5-hour limit and weekly limit as bars above the message box that fill while Claude works. They move in the terminal's fullscreen layout and in the desktop app's Code tab, and hold still in the terminal's classic layout and in the VS Code panel. It needs Claude Code 2.1.358 or newer. <a href="#moving-bars">See it move</a>.</p></details>
+        <details><summary>I already use the status bar. What changes when I update?</summary><p>Updating the status bar adds one thing: <code>&#10022; new: moving bars</code> for a week, at the end of the bar or on the row below it, on Claude Code 2.1.358 or newer. <code>show_mod_hint=false</code> in <code>statusline.conf</code> hides it. It is the first part to go when the window is narrow, it never shortens your folder path, and it is gone once you have used the add-on. The moving bars themselves are a separate install.</p></details>
+        <details><summary>How do I go back from the moving bars?</summary><p>To go back, type <code>/bars off</code>, or remove the add-on in <code>/plugin</code>. What you picked in its Settings tab stays in <code>statusline.conf</code>: press <b>Put my old settings back</b> there first.</p></details>
         <details><summary>Why does the bar say "Starting" or not appear yet?</summary><p>It renders after the next Claude Code response, not on launch, and shows a dim "Starting" placeholder until Claude Code sends model and context data.</p></details>
         <details><summary>Does it work on Windows?</summary><p>Yes, through Git for Windows, which Claude Code on Windows already requires, with a native PowerShell installer.</p></details>
         <details><summary>Where does usage data come from, and is my token safe?</summary><p>Stdin-native on Claude Code 2.1+ with zero network cost. The OAuth fallback for older versions reads your existing Claude Code token and passes it to curl on stdin, so it never appears in the process list. That token needs the <code>user:profile</code> scope a browser sign-in grants.</p></details>
@@ -627,7 +695,7 @@
         <a class="btn primary" href="#install">Other install options</a>
         <a class="btn ghost" href="https://github.com/briansmith80/claude-code-status-bar">View on GitHub</a>
       </div>
-      <p class="note">Pure bash, eight truecolour themes, 341 tests across three platforms, and it never blocks the bar.</p>
+      <p class="note">Pure bash, eight truecolour themes, 240+ automated tests across three platforms, and it never blocks the bar.</p>
       <p class="note">Already using it? <a href="https://github.com/briansmith80/claude-code-status-bar">Give it a star on GitHub</a>. Stars are how other people find it.</p>
     </div>
   </section>
@@ -796,7 +864,7 @@
     }
     function l1html(f) {
       var warn = f.ctx >= 85 ? '<span class="mk">▲</span> ' : '';
-      return '<span class="d">~/my-app</span> <span class="br">on ↱ main</span>  <span class="mo">◆ Opus 4.8 (1M)</span>  '
+      return '<span class="d">~/my-app</span> <span class="br">on ↱ main</span>  <span class="mo">◆ Opus 5.6 (1M)</span>  '
         + warn + bar(f.ctx, 9, 8) + ' <span class="lb">' + f.ctx + '% of 1M</span>  '
         + '<span class="lb">5hr (2h20m)</span> ' + bar(f.h5, 9, 4) + ' <span class="lb">' + f.h5 + '%</span>  '
         + '<span class="lb">wk (3d4h)</span> ' + bar(f.wk, 9, 7) + ' <span class="lb">' + f.wk + '%</span>  '
@@ -834,7 +902,7 @@
     // Segment model — mirrors statusline-command.sh add-order, priorities, groups.
     var ALL = ['dir','branch','vim','model','agent','effort','fast_mode','context','tokens',
                'usage_5h','usage_7d','usage_promo','lines_changed','dirty','ahead_behind','stash','pr','claude_status',
-               'duration','worktree','cost','cost_rate','update'];
+               'duration','worktree','cost','cost_rate','update','mod_hint'];
     var TOKENS = ALL.concat(['activity']);
     var SEG = {
       dir:          {pri:1, grp:'',        show:'show_directory',     label:'directory',    role:'dir'},
@@ -860,6 +928,7 @@
       cost:         {pri:4, grp:'session', show:'show_cost',          label:'cost',         role:'warn'},
       cost_rate:    {pri:4, grp:'session', show:'show_cost_rate',     label:'cost rate',    role:'warn'},
       update:       {pri:9, grp:'',        show:null,                 label:'update',       role:'add'},
+      mod_hint:     {pri:10,grp:'',        show:'show_mod_hint',      label:'moving bars hint', role:'info'},
       activity:     {pri:0, grp:'',        show:'show_activity',      label:'activity',     role:'info'}
     };
 
@@ -884,7 +953,7 @@
     var DEFAULTS = {
       colour_theme:'default', bar_gradient:'true', icon_set:'classic', use_icons:'true',
       layout:'classic', dir_style:'auto', bar_width:'10', enable_truncation:'true', use_groups:'false',
-      usage_label:'countdown', usage_forecast:'true', usage_scoped:'true', show_usage_promo:'true',
+      usage_label:'countdown', usage_forecast:'true', usage_scoped:'true', show_usage_promo:'true', show_mod_hint:'true',
       show_claude_status:'false', claude_status_min:'major', claude_status_cache_seconds:'300',
       show_directory:'true', show_branch:'true', show_model:'true', show_context_bar:'true',
       show_usage_5h:'true', show_usage_7d:'true', show_cost:'true', show_cost_rate:'false',
@@ -1047,6 +1116,7 @@
         case 'cost': text='$'+SAMPLE.cost; html=span(text,costRole(SAMPLE.cost)); break;
         case 'cost_rate': text='$'+SAMPLE.rate+'/hr'; html=span(text,costRole(SAMPLE.rate)); break;
         case 'update': text=(state.use_icons==='true'?'↑ ':'update ')+SAMPLE.update; html=span(text,'add'); break;
+        case 'mod_hint': text=(state.use_icons==='true'?'✦ ':'')+'new: moving bars'; html=span(text,'info'); break;
         case 'claude_status': {
           var ci=state.cstatus, crole, cg;
           if(ci==='critical'){ crole='del'; cg='●'; text='Claude: critical outage'; }
@@ -1064,20 +1134,35 @@
     // ----- assembly: dir auto-collapse, priority truncation, separators, dir->branch join, groups -----
     function branchAttachedW(){ return (' on '+ico('branch')+SAMPLE.branch).length; }
     function branchAttachedHtml(){ return span(' on '+ico('branch')+SAMPLE.branch,'branch'); }
+    // totalWidth counts what emit draws, cell for cell, as line_width does for step (3) of
+    // assemble_line in the script. With "Bracket groups" on that is one cell for each bracket
+    // and one space, not two, between the parts of a group. A null in the list stands for a
+    // part that is out of the line (dropped, or the hint left out of the sum): the branch after
+    // it is no longer joined to its folder, so it is drawn and counted as a part of its own.
     function totalWidth(list){
-      var total=0, first=true, prev='';
+      var total=0, first=true, curG='', prev='', groups=state.use_groups==='true';
       for(var i=0;i<list.length;i++){
         var s=list[i];
-        if(s.name==='branch' && prev==='dir'){ total+=branchAttachedW(); }
-        else { if(first) first=false; else total+=2; total+=s.w; }
-        prev=s.name;
+        if(!s){ prev=''; continue; }
+        if(s.name==='branch' && prev==='dir'){ total+=branchAttachedW(); prev='branch'; continue; }
+        var g=groups?SEG[s.tok].grp:'';
+        if(g){
+          if(g!==curG){ if(curG) total+=1; if(first) first=false; else total+=2; total+=1; curG=g; }
+          else total+=1;
+        } else {
+          if(curG){ total+=1; curG=''; }
+          if(first) first=false; else total+=2;
+        }
+        total+=s.w; prev=s.name;
       }
+      if(curG) total+=1;
       return total;
     }
     function emit(segs){
       var out='', first=true, curG='', gHas=false, prev='', groups=state.use_groups==='true';
       for(var i=0;i<segs.length;i++){
         var s=segs[i];
+        if(!s){ prev=''; continue; }
         if(s.name==='branch' && prev==='dir'){ out+=branchAttachedHtml(); prev='branch'; continue; }
         var g=SEG[s.tok].grp;
         if(groups && g){
@@ -1092,24 +1177,34 @@
       if(groups && curG && gHas) out+=']';
       return out;
     }
-    function assembleNormal(tokens){
+    function assembleNormal(tokens, actW){
       var dirMode=state.dir_style, useBase=(dirMode==='basename'), width=+state.width;
       function buildAll(ub){ var a=[]; for(var i=0;i<tokens.length;i++) a.push(buildSeg(tokens[i],ub)); return a; }
       var segs=buildAll(useBase);
-      if(dirMode==='auto' && tokens.indexOf('dir')>=0 && totalWidth(segs)>width){ segs=buildAll(true); }
+      // The moving bars hint never costs another part, as in the script: it is left out of the
+      // sum that decides whether the folder is shortened, it is the first part to go (priority 10),
+      // and it only shows when it fits beside the line as the line would be without it.
+      // A part that is out keeps its place as a null, so the sum and the drawing both see the gap.
+      function noHint(list){ var a=[]; for(var h=0;h<list.length;h++) a.push(list[h].tok==='mod_hint'?null:list[h]); return a; }
+      if(dirMode==='auto' && tokens.indexOf('dir')>=0 && totalWidth(noHint(segs))>width){ segs=buildAll(true); }
       var active=[]; for(var i=0;i<segs.length;i++) active.push(true);
+      function shown(){ var a=[]; for(var s=0;s<segs.length;s++) a.push(active[s]?segs[s]:null); return a; }
+      // Beside the activity on one line the hint goes first, unless the parts, the hint, two blanks
+      // and the whole activity line fit the row (the script's rule; actW is the activity's width).
+      if(actW && totalWidth(shown())+2+actW>width){ for(var k5=0;k5<segs.length;k5++) if(segs[k5].tok==='mod_hint') active[k5]=false; }
       if(state.enable_truncation==='true'){
         var guard=0;
         while(guard++<300){
-          var cur=[]; for(var k=0;k<segs.length;k++) if(active[k]) cur.push(segs[k]);
+          var cur=shown();
           if(totalWidth(cur)<=width) break;
           var worst=-1, wp=0;
           for(var k2=0;k2<segs.length;k2++){ if(!active[k2]) continue; var pr=SEG[segs[k2].tok].pri; if(pr>wp){ wp=pr; worst=k2; } }
           if(worst<0) break; active[worst]=false;
         }
       }
-      var keep=[]; for(var k3=0;k3<segs.length;k3++) if(active[k3]) keep.push(segs[k3]);
-      return emit(keep);
+      // With "Drop segments when narrow" off nothing else is cut, and the hint still goes when it does not fit.
+      if(totalWidth(shown())>width){ for(var k4=0;k4<segs.length;k4++) if(segs[k4].tok==='mod_hint') active[k4]=false; }
+      return emit(shown());
     }
     function activitySample(){
       var colour=state.activity_colour==='true' && state.colour_theme!=='mono';
@@ -1120,6 +1215,7 @@
       for(var i=0;i<5;i++){ if(i<2){ if(ramp){ var cc=cellColor(i,5,ramp); todo+='<span style="color:rgb('+cc[0]+','+cc[1]+','+cc[2]+')">█</span>'; } else todo+=dspan('█'); } else todo+=dspan('░'); }
       return spin+' '+c('Edit api.ts','info')+'  '+dspan('[Edit 5 · Read 4 · Bash 2]')+'  '+dspan('│')+'  '+c('⚒ review 12s','warn')+'  '+dspan('│')+'  '+todo+' '+dspan('2/5 write tests');
     }
+    function plainLen(h){ return h.replace(/<[^>]*>/g,'').length; }
     function renderOneLine(tokens){
       var normal=[], hasAct=false;
       for(var i=0;i<tokens.length;i++){
@@ -1128,11 +1224,13 @@
         var sh=SEG[t].show; if(sh && state[sh]!=='true') continue;
         if(t==='claude_status' && !claudeStatusVisible()) continue;
         if(t==='usage_promo' && state.promo==='none') continue;
+        if(t==='mod_hint' && state.modhint!=='shown') continue;
         normal.push(t);
       }
       if(!normal.length && !hasAct) return null;
-      var nh = normal.length ? assembleNormal(normal) : '';
-      if(hasAct){ var a=activitySample(); return normal.length ? nh+'  '+a : a; }
+      var a = hasAct ? activitySample() : '';
+      var nh = normal.length ? assembleNormal(normal, hasAct ? plainLen(a) : 0) : '';
+      if(hasAct){ return nh ? nh+'  '+a : a; }
       return nh;
     }
 
@@ -1143,6 +1241,12 @@
       else if(name==='stacked') p={l1:['dir','branch','model','context','usage_5h','usage_7d','usage_promo','claude_status','cost'], l2:['lines_changed','dirty','ahead_behind','stash','pr','duration','worktree','update'], l3:['activity']};
       else p={l1:ALL.slice(), l2:['activity'], l3:[]};
       var placed={}; [].concat(p.l1,p.l2,p.l3).forEach(function(t){ placed[t]=1; });
+      // The moving bars hint is in no preset string (the lists above stay equal to the script's).
+      // The script puts it at the end of the line that holds the update notice: line 1 in
+      // three-line, line 2 in stacked. Classic has it already, as the last part of line 1.
+      if(!placed.mod_hint){
+        ['l1','l2','l3'].some(function(z){ if(p[z].indexOf('update')<0) return false; p[z].push('mod_hint'); placed.mod_hint=1; return true; });
+      }
       p.off=TOKENS.filter(function(t){ return !placed[t]; });
       return p;
     }
@@ -1198,7 +1302,9 @@
         '',
         '# ── Segments (set =false to hide) ──',
         b('show_directory'), b('show_branch'), b('show_model'), b('show_context_bar'),
-        b('show_usage_5h'), b('show_usage_7d'), b('show_usage_promo'), b('show_cost'), b('show_cost_rate'),
+        b('show_usage_5h'), b('show_usage_7d'), b('show_usage_promo'),
+        bc('show_mod_hint','"new: moving bars" at the end of the bar, for one week'),
+        b('show_cost'), b('show_cost_rate'),
         b('show_lines_changed'), b('show_dirty_count'), b('show_ahead_behind'), b('show_stash'),
         b('show_pr'), b('show_duration'), b('show_worktree'),
         b('show_vim_mode'), b('show_agent'), b('show_effort'), b('show_fast_mode'), b('show_tokens'),
@@ -1212,11 +1318,16 @@
         bc('git_cache_seconds','seconds to reuse a git result per folder (0 = git every render)'),
         b('auto_update')
       );
+      if(state.extra && state.extra.length){
+        push('', '# ── Kept from the file you imported (the configurator has no control for these) ──');
+        for(var x=0;x<state.extra.length;x++) push(state.extra[x]);
+      }
       return L.join('\n')+'\n';
     }
     function gsummary(){
       var o=[]; for(var k in DEFAULTS) o.push(k+' = '+state[k]);
       if(composerOverrides()){ o.push('line1 = '+state.comp.l1.join(' ')); o.push('line2 = '+state.comp.l2.join(' ')); o.push('line3 = '+state.comp.l3.join(' ')); }
+      if(state.extra) for(var x=0;x<state.extra.length;x++) o.push('kept: '+state.extra[x]);
       return o.join('\n');
     }
     function applyCmd(){ return "mkdir -p ~/.claude && cat > ~/.claude/statusline.conf <<'EOF'\n"+gconf()+"EOF"; }
@@ -1230,11 +1341,18 @@
         else if(location.hash.indexOf('cfg=')>=0) history.replaceState(null,'',location.pathname+location.search);
       }catch(_){}
     }
+    // What a link or a pasted file says ends up in a file that bash reads. So a value is taken
+    // only when it is a plain word or number, a part only when the bar has one of that name,
+    // and a line of somebody's own only when it is a plain key=value.
+    var PLAIN_VALUE=/^[A-Za-z0-9_.-]{1,40}$/;
+    var PLAIN_LINE=/^([a-z][a-z0-9_]*)=("[^"'`$\\!]*"|'[^"'`$\\!]*'|[A-Za-z0-9_.,:\/@%+~-]*)(?:\s+#.*)?$/;
+    function known(k){ return Object.prototype.hasOwnProperty.call(DEFAULTS,k); }
     function applyDiff(d){
-      for(var k in d){ if(k in DEFAULTS) state[k]=d[k]; }
+      for(var k in d){ if(known(k) && typeof d[k]==='string' && PLAIN_VALUE.test(d[k])) state[k]=d[k]; }
       if(d._l1){
-        state.comp={l1:(d._l1||[]).slice(), l2:(d._l2||[]).slice(), l3:(d._l3||[]).slice(), off:[]};
-        var placed={}; ['l1','l2','l3'].forEach(function(z){ state.comp[z].forEach(function(t){ placed[t]=1; }); });
+        var placed={};
+        var line=function(a){ return (Array.isArray(a)?a:[]).filter(function(t){ if(typeof t!=='string' || TOKENS.indexOf(t)<0 || placed[t]) return false; placed[t]=1; return true; }); };
+        state.comp={l1:line(d._l1), l2:line(d._l2), l3:line(d._l3), off:[]};
         state.comp.off=TOKENS.filter(function(t){ return !placed[t]; });
       } else if(d.layout){
         // layout preset restored without explicit lines — re-seed the composer to match.
@@ -1242,14 +1360,21 @@
       }
     }
     function importConf(text){
-      var d={}, l1=null, l2=null, l3=null;
+      var d={}, l1=null, l2=null, l3=null, kept=[], keptAt=Object.create(null);
       text.split(/\r?\n/).forEach(function(ln){
         ln=ln.replace(/^\s+/,''); if(!ln || ln.charAt(0)==='#') return;
         var eq=ln.indexOf('='); if(eq<0) return;
         var k=ln.slice(0,eq).trim();
         var v=ln.slice(eq+1).replace(/\s+#.*$/,'').trim().replace(/^["']|["']$/g,'');
-        if(k==='line1') l1=v; else if(k==='line2') l2=v; else if(k==='line3') l3=v; else if(k in DEFAULTS) d[k]=v;
+        if(k==='line1') l1=v; else if(k==='line2') l2=v; else if(k==='line3') l3=v; else if(known(k)) d[k]=v;
+        else {
+          // A setting with no control here (max_width, pr_link, the place the moving bars are in):
+          // kept as it is written and put at the end of the export. The last line of a key counts.
+          var m=PLAIN_LINE.exec(ln.replace(/\s+$/,''));
+          if(m){ if(keptAt[m[1]]!==undefined) kept[keptAt[m[1]]]=null; keptAt[m[1]]=kept.length; kept.push(m[1]+'='+m[2]); }
+        }
       });
+      state.extra=kept.filter(function(one){ return one!==null; });
       // Clean round-trip: keys absent from the pasted file revert to default
       // (a commented line in the conf means "default"). Sample-state is preserved.
       for(var dk in DEFAULTS) state[dk]=DEFAULTS[dk];
@@ -1257,7 +1382,11 @@
       applyDiff(d);
       if(l1!==null || l2!==null || l3!==null){
         function toks(s){ return s ? s.split(/\s+/).filter(function(t){ return t && TOKENS.indexOf(t)>=0; }) : []; }
-        var c={l1:toks(l1||''), l2:toks(l2||''), l3:toks(l3||'')}, placed={};
+        // A line the file does not set stays the layout's own, as in the script. The hint is
+        // left out of those: with a line of your own it shows only where mod_hint is named.
+        var p=expandPreset(state.layout);
+        var own=function(z){ return p[z].filter(function(t){ return t!=='mod_hint'; }); };
+        var c={l1:l1===null?own('l1'):toks(l1), l2:l2===null?own('l2'):toks(l2), l3:l3===null?own('l3'):toks(l3)}, placed={};
         ['l1','l2','l3'].forEach(function(z){ c[z]=c[z].filter(function(t){ if(placed[t]) return false; placed[t]=1; return true; }); });
         c.off=TOKENS.filter(function(t){ return !placed[t]; });
         state.comp=c;
@@ -1329,6 +1458,8 @@
       g.appendChild(togRow('Count untracked files','git_untracked'));
       g.appendChild(selRow('Git cache','git_cache_seconds',['0','2','5','10','30'],{'0':'off (git every render)','2':'2 s','5':'5 s (default)','10':'10 s','30':'30 s'}));
       g.appendChild(togRow('Auto-update in background','auto_update'));
+      g.appendChild(togRow('Moving bars hint (one week)','show_mod_hint'));
+      g.appendChild(el('p','cfg-hint','The hint is "✦ new: moving bars" at the end of the bar: for one week, on Claude Code 2.1.358 or newer, and gone once you have used the add-on. It never shortens the folder or costs another part: without room beside them it goes behind the activity line, or on a row below a bar of one row. To preview it, set the "Moving bars hint" sample to "shown".'));
       host.appendChild(g);
 
       // Left column: Segments stacked directly above Claude API status, beside Layout.
@@ -1336,7 +1467,7 @@
 
       g=grp('Segments');
       var tg=el('div','cfg-toggles');
-      ALL.filter(function(t){ return SEG[t].show && t!=='claude_status'; }).forEach(function(t){ tg.appendChild(segTog(t)); });
+      ALL.filter(function(t){ return SEG[t].show && t!=='claude_status' && t!=='mod_hint'; }).forEach(function(t){ tg.appendChild(segTog(t)); });
       g.appendChild(tg);
       leftCol.appendChild(g);
 
@@ -1370,10 +1501,12 @@
       host.appendChild(rngRow('5-hour %','h5',0,100));
       host.appendChild(rngRow('Weekly %','wk',0,100));
       host.appendChild(rngRow('Scoped weekly %','wksc',0,100));
-      host.appendChild(selRow('Model','model',['Opus 4.8','Sonnet 4.6','Haiku 4.5','Fable 5']));
+      host.appendChild(selRow('Model','model',['Opus 5.6','Sonnet 5.6','Haiku 5.5','Fable 5.2']));
       host.appendChild(selRow('Claude status','cstatus',['none','minor','major','critical','maintenance']));
       host.appendChild(selRow('Usage promotion','promo',['none','2x']));
-      host.appendChild(rngRow('Width (cols)','width',40,180));
+      host.appendChild(selRow('Moving bars hint','modhint',['none','shown']));
+      host.appendChild(rngRow('Row width (cols)','width',40,260));
+      host.appendChild(el('p','cfg-hint','The row Claude Code draws the bar in is 4 cells narrower than the window.'));
     }
 
     function chip(tok,zone){
@@ -1420,7 +1553,16 @@
 
     function render(){
       var bars=document.getElementById('cfg-bars'), html='';
-      [state.comp.l1,state.comp.l2,state.comp.l3].forEach(function(toks){ var h=renderOneLine(toks); if(h!==null) html+='<div class="bar">'+h+'</div>'; });
+      var rows=[];
+      [state.comp.l1,state.comp.l2,state.comp.l3].forEach(function(toks){ var h=renderOneLine(toks); if(h!==null && h!=='') rows.push({h:h, act:toks.length===1 && toks[0]==='activity'}); });
+      // The moving bars hint that found no room on its line, as in the script: behind an activity
+      // line that is whole with it, or on a second row of its own while there is only one.
+      if(state.show_mod_hint==='true' && state.modhint==='shown' && !composerOverrides() && !rows.some(function(r){ return r.h.indexOf('new: moving bars')>=0; })){
+        var hint=buildSeg('mod_hint',false).html, hintW=plainLen(hint), actRow=rows.filter(function(r){ return r.act; })[0];
+        if(actRow){ if(plainLen(actRow.h)+2+hintW<=+state.width) actRow.h+='  '+hint; }
+        else if(rows.length===1 && hintW<=+state.width) rows.push({h:hint});
+      }
+      rows.forEach(function(r){ html+='<div class="bar">'+r.h+'</div>'; });
       if(!html) html='<div class="bar"><span style="color:var(--muted)">(every segment is off)</span></div>';
       bars.innerHTML=html;
       document.getElementById('cfg-conf').textContent=gconf();
@@ -1437,7 +1579,7 @@
     }
     function openImport(){ var m=document.getElementById('cfg-import-modal'); if(m) m.hidden=false; }
     function closeImport(){ var m=document.getElementById('cfg-import-modal'); if(m) m.hidden=true; }
-    function reset(){ for(var k in DEFAULTS) state[k]=DEFAULTS[k]; state.comp=expandPreset('classic'); buildControls(); buildStateControls(); render(); }
+    function reset(){ for(var k in DEFAULTS) state[k]=DEFAULTS[k]; state.extra=[]; state.comp=expandPreset('classic'); buildControls(); buildStateControls(); render(); }
 
     function wire(){
       var b;
@@ -1455,7 +1597,7 @@
 
     // ----- init -----
     state=clone(DEFAULTS);
-    state.ctx='64'; state.h5='42'; state.wk='71'; state.wksc='0'; state.model='Opus 4.8'; state.width='150'; state.cstatus='major'; state.promo='none';
+    state.ctx='64'; state.h5='42'; state.wk='71'; state.wksc='0'; state.model='Opus 5.6'; state.width='150'; state.cstatus='major'; state.promo='none'; state.modhint='none'; state.extra=[];
     state.comp=expandPreset('classic');
     var hm=location.hash.match(/cfg=([^&]+)/);
     if(hm){ try{ applyDiff(JSON.parse(decodeURIComponent(hm[1]))); }catch(_){} }

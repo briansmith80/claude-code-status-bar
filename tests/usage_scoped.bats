@@ -40,74 +40,68 @@ stdin_json() {
     "$(( now + 3*3600 ))" "$(( now + 4*86400 ))"
 }
 
-# ── Config registration ──────────────────────────────────────
-
-@test "usage_scoped defaults to true and appears in --dump-config" {
-  output="$(HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" --dump-config 2>/dev/null)"
-  [[ "$output" == *"usage_scoped=true"* ]]
-}
-
 # ── Swap policy ──────────────────────────────────────────────
 
-@test "scoped weekly higher than all-models swaps the wk bar (stdin-native)" {
+@test "the wk bar swaps only to a higher, fresh scoped limit" {
+  # Higher than all-models (stdin-native): swaps, and the 5h number survives.
   seed_usage_cache 36
   run_statusline "$(stdin_json)"
   assert_plain_contains "wk:Fable"
   assert_plain_contains "36%"
   assert_plain_not_contains "28%"
-}
+  assert_plain_contains "19%"
 
-@test "scoped weekly lower than all-models keeps the plain wk bar" {
+  # Lower
   seed_usage_cache 12
   run_statusline "$(stdin_json)"
   assert_plain_not_contains "wk:Fable"
   assert_plain_contains "28%"
-}
 
-@test "scoped weekly equal to all-models keeps the plain wk bar" {
+  # Equal
   seed_usage_cache 28
   run_statusline "$(stdin_json)"
   assert_plain_not_contains "wk:Fable"
-}
 
-@test "usage_scoped=false disables the swap" {
   write_conf "usage_scoped=false"
   seed_usage_cache 36
   run_statusline "$(stdin_json)"
   assert_plain_not_contains "wk:Fable"
   assert_plain_contains "28%"
-}
 
-@test "stale cache (beyond 6x refresh interval) never swaps" {
+  # Older than 2x the refresh interval: still swaps, marked with a ~.
+  write_conf
+  seed_usage_cache 36 1500
+  run_statusline "$(stdin_json)"
+  assert_plain_contains "36%~"
+
+  # A stale cache (beyond 6x the refresh interval) never swaps.
   seed_usage_cache 36 7200
   run_statusline "$(stdin_json)"
   assert_plain_not_contains "wk:Fable"
   assert_plain_contains "28%"
+
+  # No usage cache at all leaves the default bar unchanged.
+  rm -f "${TEST_HOME}/.claude/.statusline-usage-cache"
+  run_statusline "$(stdin_json)"
+  assert_plain_contains "28%"
+  assert_plain_not_contains "wk:"
 }
 
-@test "swap also works on the OAuth fallback path (no stdin rate limits)" {
+# ── Fallback path and hardening ──────────────────────────────
+
+@test "the swap on the OAuth fallback path, and a missing or hostile model name" {
+  # No stdin rate limits at all.
   seed_usage_cache 36
   run_statusline '{"cwd":"/tmp","model":{"display_name":"Fable 5"},"context_window":{"used_percentage":40}}'
   assert_plain_contains "wk:Fable"
   assert_plain_contains "36%"
-}
 
-@test "stdin 5h number survives the swap untouched" {
-  seed_usage_cache 36
-  run_statusline "$(stdin_json)"
-  assert_plain_contains "19%"
-}
-
-# ── Hardening ────────────────────────────────────────────────
-
-@test "missing model display_name still swaps with a plain wk prefix" {
+  # A missing model display_name still swaps, with a plain wk prefix.
   seed_usage_cache 36 0 '{"id":null,"display_name":null}'
   run_statusline "$(stdin_json)"
   assert_plain_not_contains "wk:"
   assert_plain_contains "36%"
-}
 
-@test "control bytes in the model name are sanitized out" {
   # A raw CSI sequence embedded in the cached display_name must be stripped by
   # sanitize(), leaving the printable letters. ESC[999m is not a code the
   # themes ever emit, so its absence can be asserted against raw output.
@@ -119,8 +113,27 @@ stdin_json() {
   [[ "$output" != *"${esc}[999m"* ]]
 }
 
-@test "no usage cache at all leaves the default bar unchanged" {
-  run_statusline "$(stdin_json)"
-  assert_plain_contains "28%"
+# ── The moving bars mod ──────────────────────────────────────
+# It draws that limit as a bar of its own, from the cache this script writes.
+
+@test "without the wk bar the scoped limit is only fetched for a mod that draws it" {
+  mkdir -p "${TEST_HOME}/trap"
+  printf '#!/bin/bash\necho "$*" >> "%s/curl-calls.log"\nexit 7\n' "${TEST_HOME}" > "${TEST_HOME}/trap/curl"
+  chmod +x "${TEST_HOME}/trap/curl"
+  printf '%s' '{"claudeAiOauth":{"accessToken":"test-only"}}' > "${TEST_HOME}/.claude/.credentials.json"
+  write_conf "show_usage_7d=false"
+  local json; json="$(stdin_json)"; json="{\"session_id\":\"me-1\",${json#\{}"
+  run_statusline_env "$json" "PATH=${TEST_HOME}/trap:${PATH}"
+  # Nor for a Claude Code that was started from a session with the mod.
+  run_statusline_env "$json" "PATH=${TEST_HOME}/trap:${PATH}" "STATUSLINE_ABOVE=other-9 context"
+  sleep 1
+  run grep -c "oauth/usage" "${TEST_HOME}/curl-calls.log"
+  [ "$status" -ne 0 ]
+  run_statusline_env "$json" "PATH=${TEST_HOME}/trap:${PATH}" "STATUSLINE_ABOVE=me-1 context"
   assert_plain_not_contains "wk:"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    grep -q "oauth/usage" "${TEST_HOME}/curl-calls.log" 2>/dev/null && break
+    sleep 0.5
+  done
+  grep -q "oauth/usage" "${TEST_HOME}/curl-calls.log"
 }

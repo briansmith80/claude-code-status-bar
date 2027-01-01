@@ -77,12 +77,12 @@ fi
 runtime_files="${SCRIPT_NAME} statusline-helper.js statusline-subagent.js"
 
 for f in $runtime_files; do
-  if ! fetch "${REPO_RAW}/${f}" "${stage_dir}/${f}" 2>/dev/null; then
-    if [ "$f" = "$SCRIPT_NAME" ]; then
+  if ! fetch "${REPO_RAW}/${f}" "${stage_dir}/${f}" 2>/dev/null || [ ! -s "${stage_dir}/${f}" ]; then
+    rm -f "${stage_dir}/${f}"
+    if [ "$f" = "$SCRIPT_NAME" ] || [ -f "$target_dir/$f" ]; then
       echo "Error: failed to download ${f} — aborting (nothing installed)." >&2
       exit 1
     fi
-    rm -f "${stage_dir}/${f}"   # the two .js helpers are optional
   fi
 done
 
@@ -130,17 +130,19 @@ echo "  Version: ${VERSION}"
 # one (user config survives updates). Every line in it is commented, so a fresh
 # copy changes nothing; it just makes the options discoverable and editable.
 # Checked like the other files: seeded as statusline.conf, it is run as shell.
+template_installed=false
 conf_example="${target_dir}/statusline.conf.example"
 conf_file="${target_dir}/statusline.conf"
 if fetch "${REPO_RAW}/statusline.conf.example" "${stage_dir}/statusline.conf.example" 2>/dev/null \
    && [ -s "${stage_dir}/statusline.conf.example" ]; then
   if [ "$have_sums" = "false" ] || sums_match statusline.conf.example; then
     mv -f "${stage_dir}/statusline.conf.example" "$conf_example"
+    template_installed=true
   else
     echo "  Config template skipped (it does not match SHA256SUMS)."
   fi
 fi
-if [ -f "$conf_example" ] && [ ! -f "$conf_file" ]; then
+if [ "$template_installed" = true ] && [ ! -f "$conf_file" ]; then
   cp "$conf_example" "$conf_file"
   echo "  Config created: ${conf_file} (commented — edit to customise)"
 elif [ -f "$conf_file" ]; then
@@ -188,7 +190,7 @@ node_read="const fs = require('fs');
 settings_by_hand() {
   echo ""
   echo "  Could not update settings automatically.${1:-}"
-  echo "  Add this to ${settings_file} manually:"
+  echo "  Unless it has a \"statusLine\" already, add this to ${settings_file} manually:"
   echo ""
   echo "    \"statusLine\": { \"type\": \"command\", \"command\": \"${command_value_json}\", \"refreshInterval\": 60 }"
 }
@@ -205,11 +207,13 @@ if [ ! -f "$settings_file" ]; then
 }
 EOF
   echo "  Created settings: ${settings_file}"
-elif grep -q '"statusLine"' "$settings_file"; then
-  echo "  settings.json already configured — skipped."
 elif command -v node > /dev/null 2>&1; then
   node -e "$node_read
     const data = readSettings(process.argv[1]);
+    if (Object.prototype.hasOwnProperty.call(data, 'statusLine')) {
+      console.log('  settings.json already configured, skipped.');
+      process.exit(0);
+    }
     data.statusLine = { type: 'command', command: process.argv[2], refreshInterval: 60 };
     fs.writeFileSync(process.argv[1], JSON.stringify(data, null, 2) + '\n');
     console.log('  Updated settings (statusLine): ' + process.argv[1]);
@@ -221,19 +225,27 @@ elif command -v python3 > /dev/null 2>&1; then
 import io, json, sys
 path, cmd = sys.argv[1], sys.argv[2]
 with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
-data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
+if 'statusLine' in data:
+    print('  settings.json already configured, skipped.')
+    sys.exit(0)
+data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': 60}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
-" "$settings_file" "$command_value" 2>/dev/null \
-    && echo "  Updated settings: ${settings_file}" || settings_by_hand "$unreadable"
+print('  Updated settings: ' + path)
+" "$settings_file" "$command_value" 2>/dev/null || settings_by_hand "$unreadable"
 elif command -v python > /dev/null 2>&1; then
   python -c "
 import io, json, sys
 path, cmd = sys.argv[1], sys.argv[2]
 with io.open(path, encoding='utf-8-sig') as f: data = json.load(f)
-data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': (data.get('statusLine') or {}).get('refreshInterval', 60)}
+if 'statusLine' in data:
+    print('  settings.json already configured, skipped.')
+    sys.exit(0)
+data['statusLine'] = {'type': 'command', 'command': cmd, 'refreshInterval': 60}
 with open(path, 'w') as f: json.dump(data, f, indent=2); f.write('\n')
-" "$settings_file" "$command_value" 2>/dev/null \
-    && echo "  Updated settings: ${settings_file}" || settings_by_hand "$unreadable"
+print('  Updated settings: ' + path)
+" "$settings_file" "$command_value" 2>/dev/null || settings_by_hand "$unreadable"
+elif grep -q '"statusLine"' "$settings_file"; then
+  echo "  settings.json already configured, skipped."
 else
   settings_by_hand
 fi
@@ -349,11 +361,97 @@ rm -f "${target_dir}/.statusline-update-cache"
 
 echo ""
 echo "Done! Your status bar should appear automatically."
+
+# ── The moving bars (an add-on for Claude Code) ──────────────
+# Asked once at the end, and only where a person can answer: there is a
+# terminal, no CI and no Claude Code that runs this. `curl | bash` has the
+# script on stdin, so the answer comes from the terminal itself. No answer in
+# a minute counts as no. STATUSLINE_MOVING_BARS=yes or =no answers beforehand.
+# STATUSLINE_TTY is for the tests.
+bars_min="2.1.358"
+bars_source="briansmith80/claude-code-status-bar"
+bars_state="tell"   # tell | there | added | failed | quiet
+
+oldest=$(printf '%s\n%s\n' "$bars_min" "${cc_version:-0.0.0}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
+if [ "$oldest" = "$bars_min" ]; then
+  for f in "${target_dir}"/plugins/store/usage-bars_*.json; do
+    if [ -e "$f" ]; then bars_state="there"; fi
+    break
+  done
+  bars_answer="${STATUSLINE_MOVING_BARS:-}"
+  # show_mod_hint=false: they asked not to hear of it. The last one counts, as
+  # the file is sourced, and a yes given beforehand is a yes.
+  if [ "$bars_state" = "tell" ]; then
+    hint_line=$(grep -sE '^[[:space:]]*show_mod_hint=' "${target_dir}/statusline.conf" | tail -n 1) || hint_line=""
+    case "$bars_answer:${hint_line#*=}" in
+      [yY]*) ;;
+      *:false*|*:\"false\"*|*:\'false\'*) bars_state="quiet" ;;
+    esac
+  fi
+  bars_tty="${STATUSLINE_TTY:-/dev/tty}"
+  if [ "$bars_state" = "tell" ] && [ -z "$bars_answer" ] && [ -z "${CI:-}" ] && [ -z "${CLAUDECODE:-}" ] \
+     && { exec 3< "$bars_tty"; } 2>/dev/null; then
+    {
+      echo ""
+      echo "  There is more: the moving bars. Your context and limits as bars that fill"
+      echo "  while Claude works, above the message box. Click one for a side panel with"
+      echo "  your usage, your agents and all settings."
+      echo "  It is an add-on from this same project: code of its own that runs inside"
+      echo "  Claude Code. It sends nothing anywhere, and /bars off hides it."
+      printf '  Add the moving bars too? [Y/n] '
+    } >> "$bars_tty" 2>/dev/null || true
+    # In the background a read from the terminal would stop this script for
+    # good. With the signal ignored it fails, and that is a no.
+    trap '' TTIN TTOU
+    if IFS= read -r -t 60 bars_answer <&3; then
+      bars_answer="${bars_answer:-yes}"
+    else
+      bars_answer="no"
+      echo ""
+    fi
+    exec 3<&-
+  fi
+  case "$bars_state:$bars_answer" in
+    tell:[yY]*)
+      echo ""
+      echo "  Adding the moving bars..."
+      bars_state="failed"
+      # A marketplace that was added earlier can be an older list without the
+      # add-on: fetch the new one and try once more.
+      if claude plugin install usage-bars --marketplace "$bars_source" < /dev/null; then
+        bars_state="added"
+      elif claude plugin marketplace update claude-code-status-bar < /dev/null \
+        && claude plugin install usage-bars --marketplace "$bars_source" < /dev/null; then
+        bars_state="added"
+      fi ;;
+  esac
+fi
+
 echo ""
-echo "  The agent panel rows (status, elapsed, tokens and tok/s for each subagent)"
-echo "  are a Claude Code mod now. To add them, run in Claude Code 2.1.326 or later:"
-echo "    /plugin marketplace add briansmith80/claude-code-status-bar"
-echo "    /plugin install status-bar-agent-rows@claude-code-status-bar"
-echo ""
+case "$bars_state" in
+  added)
+    echo "  The moving bars are in. Start Claude Code again, then type:"
+    echo "    /bars demo       see them move"
+    echo "    /bars settings   pick what you see"
+    echo "    /bars off        hide them" ;;
+  tell|failed)
+    if [ "$bars_state" = "failed" ]; then
+      echo "  The moving bars could not be added from here. The status bar works without them."
+      echo "  To try again, run in Claude Code:"
+    else
+      echo "  The moving bars: your context and limits as bars that fill while Claude works,"
+      echo "  above the message box, with a side panel. For Claude Code ${bars_min} or later."
+      echo "  To add them, run in Claude Code:"
+    fi
+    echo "    /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar"
+    echo "  If Claude Code does not find the add-on, type this and try again:"
+    echo "    /plugin marketplace update claude-code-status-bar"
+    echo "  Then type /bars demo. If it shows nothing, start Claude Code again."
+    echo ""
+    echo "  Only want the rows of the agent list in the status bar's look (2.1.326 or later)?"
+    echo "    /plugin marketplace add briansmith80/claude-code-status-bar"
+    echo "    /plugin install status-bar-agent-rows@claude-code-status-bar" ;;
+esac
+case "$bars_state" in quiet|there) ;; *) echo "" ;; esac
 echo "  If it helps you, a star on GitHub helps other people find it:"
 echo "    https://github.com/briansmith80/claude-code-status-bar"

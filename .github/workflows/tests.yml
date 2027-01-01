@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y bats
       - name: Run tests
-        run: bats tests/
+        run: bash scripts/test.sh
 
   macos:
     name: BATS (macos-26-intel)
@@ -37,7 +37,7 @@ jobs:
       - name: Install BATS
         run: brew install bats-core
       - name: Run tests
-        run: bats tests/
+        run: bash scripts/test.sh
 
   windows:
     name: BATS (windows-latest, MSYS2)
@@ -65,7 +65,7 @@ jobs:
       - name: Run tests
         # The runner's preinstalled node lives outside the MSYS PATH; expose
         # it so the helper/subagent tests run instead of silently skipping
-        run: 'PATH="$PATH:/c/Program Files/nodejs" "$HOME/bats-core/bin/bats" tests/'
+        run: 'PATH="$PATH:/c/Program Files/nodejs" BATS="$HOME/bats-core/bin/bats" bash scripts/test.sh'
       - name: Validate install.ps1
         shell: pwsh
         run: |

@@ -21,25 +21,29 @@ git_sandbox() {
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' SSH_ASKPASS=''
   unset XDG_CONFIG_HOME GIT_CONFIG_GLOBAL
   exec < /dev/null
-  git config --global user.name t
-  git config --global user.email t@example.invalid
-  git config --global core.autocrlf false
-  git config --global protocol.file.allow always
+  printf '[user]\n\tname = t\n\temail = t@example.invalid\n[core]\n\tautocrlf = false\n[protocol "file"]\n\tallow = always\n' > "${HOME}/.gitconfig"
   MARK="${TEST_HOME}/mark"
   REPO="${TEST_HOME}/repo"
   make_repo "$REPO"
 }
 
 # A repo with one committed file that has a filter attribute, and a file time
-# git does not know, so `git status` has to compare the contents.
+# git does not know, so `git status` has to compare the contents. Git makes it
+# once for the whole file; each test gets a copy, which takes no programs' time.
 make_repo() {
+  local first="${BATS_FILE_TMPDIR}/first"
+  if [ ! -f "${first}.done" ]; then
+    mkdir -p "$first"
+    git -C "$first" init -q
+    git -C "$first" symbolic-ref HEAD refs/heads/main
+    printf 'aaaa\n' > "$first/f.x"
+    printf '*.x filter=own\n' > "$first/.gitattributes"
+    git -C "$first" add -A
+    git -C "$first" commit -q -m one
+    : > "${first}.done"
+  fi
   mkdir -p "$1"
-  git -C "$1" init -q
-  git -C "$1" symbolic-ref HEAD refs/heads/main
-  printf 'aaaa\n' > "$1/f.x"
-  printf '*.x filter=own\n' > "$1/.gitattributes"
-  git -C "$1" add -A
-  git -C "$1" commit -q -m one
+  cp -R "$first/." "$1/"
   touch -t 202001010000 "$1/f.x"
 }
 

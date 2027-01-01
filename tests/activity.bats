@@ -32,7 +32,7 @@ run_helper() {
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/src/a.ts"}}]}}\n{"timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\n' "$now_iso" "$now_iso" > "$tr_file"
   run_helper "$tr_file"
-  [[ "$activity" == *"→ Read a.ts"* ]]
+  [[ "$activity" == *"→ Read a.ts"* ]] || return 1
   [[ "$activity" == *"[Read 1]"* ]]
 }
 
@@ -42,8 +42,8 @@ run_helper() {
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"a1","name":"Task","input":{"description":"old research"}}]}}\n{"timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"a1"}]}}\n{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/src/b.ts"}}]}}\n{"timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\n' "$old_iso" "$old_iso" "$old_iso" "$old_iso" > "$tr_file"
   run_helper "$tr_file"
-  [[ "$activity" != *"⚒"* ]]
-  [[ "$activity" != *"old research"* ]]
+  [[ "$activity" != *"⚒"* ]] || return 1
+  [[ "$activity" != *"old research"* ]] || return 1
   [[ "$activity" == *"[Edit 1]"* ]]
 }
 
@@ -77,8 +77,8 @@ run_helper() {
   run_helper "$tr_file"
   off2="$(grep -o '"offset":[0-9]*' "$cache_file" | cut -d: -f2)"
   [ "$off2" -gt "$off1" ]
-  [[ "$activity" == *"→ Edit uniq.ts"* ]]
-  [[ "$activity" == *"Edit 1"* ]]
+  [[ "$activity" == *"→ Edit uniq.ts"* ]] || return 1
+  [[ "$activity" == *"Edit 1"* ]] || return 1
   [[ "$activity" == *"Read 1"* ]]
 }
 
@@ -135,7 +135,7 @@ mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
   # a running tool is time-sensitive (elapsed ticks) -> next is a real epoch
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sleep"}}]}}\n' "$now_iso" > "$tr_file"
   run_helper "$tr_file"
-  [[ "$activity" == *'"next":'* ]]
+  [[ "$activity" == *'"next":'* ]] || return 1
   [[ "$activity" != *'"next":0'* ]]
 }
 
@@ -187,7 +187,7 @@ mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"td","name":"TodoWrite","input":{"todos":[{"content":"old task","status":"pending"}]}}]}}\n{"timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"td"}]}}\n' "$old_iso" "$old_iso" > "$tr_file"
   run_helper "$tr_file"
-  [[ "$activity" != *"0/1"* ]]   # the stale single-todo bar no longer lingers
+  [[ "$activity" != *"0/1"* ]] || return 1   # the stale single-todo bar no longer lingers
   [[ "$activity" != *"░"* ]]     # ...and no empty todo bar either
 }
 
@@ -197,7 +197,7 @@ mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"td","name":"TodoWrite","input":{"todos":[{"content":"do thing","status":"in_progress"}]}}]}}\n{"timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"td"}]}}\n' "$now_iso" "$now_iso" > "$tr_file"
   run_helper "$tr_file"
-  [[ "$activity" == *"0/1"* ]]
+  [[ "$activity" == *"0/1"* ]] || return 1
   [[ "$activity" == *"do thing"* ]]
 }
 
@@ -222,8 +222,8 @@ live_json() {
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm run build"}}]}}\n' "$start_iso" > "$tr_file"
   run_helper_live "$tr_file"
-  [[ "$activity" =~ \{T[0-9]+\} ]]
-  [[ "$activity" != *"1m0s"* ]]          # no fixed number from the helper
+  [[ "$activity" =~ \{T[0-9]+\} ]] || return 1
+  [[ "$activity" != *"1m0s"* ]] || return 1          # no fixed number from the helper
   [[ "$activity" == *'"next":0'* ]]
 }
 
@@ -233,7 +233,7 @@ live_json() {
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm run build"}}]}}\n' "$start_iso" > "$tr_file"
   run_helper "$tr_file"
-  [[ "$activity" != *"{T"* ]]
+  [[ "$activity" != *"{T"* ]] || return 1
   [[ "$activity" == *"▶ Bash npm run build 1m"* ]]
 }
 
@@ -250,8 +250,8 @@ live_json() {
   run_statusline "$(live_json "$tr_file")"
   # A few seconds may pass before the render on a slow runner, so allow drift
   plain="$(strip_ansi <<< "$output")"
-  [[ "$plain" =~ Bash\ build\ 1m1[5-9]s ]]
-  [[ "$plain" == *"Read a.ts..."* ]]      # under 5s: still "..."
+  [[ "$plain" =~ Bash\ build\ 1m1[5-9]s ]] || return 1
+  [[ "$plain" == *"Read a.ts..."* ]] || return 1      # under 5s: still "..."
   [[ "$plain" == *"reviewer 1h1m"* ]]
 }
 
@@ -294,7 +294,7 @@ live_json() {
   tr_file="${TEST_HOME}/t.jsonl"
   printf '{"timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"echo {T1700000000} {A5}"}}]}}\n' "$start_iso" > "$tr_file"
   run_helper_live "$tr_file"
-  [[ "$activity" == *"｛T1700000000}"* ]]
+  [[ "$activity" == *"｛T1700000000}"* ]] || return 1
   [[ "$activity" == *"｛A5}"* ]]
 }
 
@@ -328,8 +328,8 @@ parsed_cache_file() {
   cache="${TEST_HOME}/.claude/.statusline-activity-cache"
   STATUSLINE_COLD_PARSE_BYTES=1500 node "$HELPER" "$tr_file" "$cache" --live
   activity="$(cat "$cache")"
-  [[ "$activity" == *"Read new.ts"* ]]
-  [[ "$activity" != *"Edit 1"* ]]            # the old Edit sits before the cut
+  [[ "$activity" == *"Read new.ts"* ]] || return 1
+  [[ "$activity" != *"Edit 1"* ]] || return 1            # the old Edit sits before the cut
   size=$(wc -c < "$tr_file")
   node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(c.offset===+process.argv[2]?0:1)' \
     "$(parsed_cache_file)" "$size"           # the offset reached the end
@@ -345,7 +345,7 @@ parsed_cache_file() {
   cache="${TEST_HOME}/.claude/.statusline-activity-cache"
   node "$HELPER" "$tr_file" "$cache" --live
   activity="$(cat "$cache")"
-  [[ "$activity" == *"Read new.ts"* ]]
+  [[ "$activity" == *"Read new.ts"* ]] || return 1
   [[ "$activity" == *"Edit 1"* ]]
 }
 
@@ -356,12 +356,12 @@ parsed_cache_file() {
   printf '{"timestamp":"2026-11-06T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"t0"}]}}\n' >> "$tr_file"
   cache="${TEST_HOME}/.claude/.statusline-activity-cache"
   STATUSLINE_COLD_PARSE_BYTES=1500 node "$HELPER" "$tr_file" "$cache" --live
-  [[ "$(cat "$cache")" == *"Glob 1"* ]]
+  [[ "$(cat "$cache")" == *"Glob 1"* ]] || return 1
   padded_transcript "${TEST_HOME}/grow.jsonl"
   cat "${TEST_HOME}/grow.jsonl" >> "$tr_file"   # grows by far more than the cap
   STATUSLINE_COLD_PARSE_BYTES=1500 node "$HELPER" "$tr_file" "$cache" --live
   activity="$(cat "$cache")"
-  [[ "$activity" == *"Read new.ts"* ]]
+  [[ "$activity" == *"Read new.ts"* ]] || return 1
   [[ "$activity" != *"Glob 1"* ]]            # state restarted at the tail
 }
 
@@ -468,12 +468,64 @@ node_path_json() {
   tool_line t1 /src/first.ts > "${TEST_HOME}/t.jsonl"
   FAKE_NODE=/proj/node_modules/node/bin/node \
     node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
-  [[ "$(cat "$cache")" == *"first.ts"* ]]                       # the helper itself ran
+  [[ "$(cat "$cache")" == *"first.ts"* ]] || return 1                       # the helper itself ran
   [ ! -e "$record" ]
   FAKE_NODE=/opt/node/bin/node \
     node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
-  [[ "$(cat "$record")" == *"/opt/node/bin/node" ]]             # any other path is
+  [[ "$(cat "$record")" == *"/opt/node/bin/node" ]] || return 1             # any other path is
   FAKE_NODE=/proj/node_modules/node/bin/node \
     node -r "${TEST_HOME}/fake.js" "$HELPER" "${TEST_HOME}/t.jsonl" "$cache" --live
   [[ "$(cat "$record")" == *"/opt/node/bin/node" ]]             # and it is not replaced
+}
+
+# Claude Code also keeps copies of earlier messages in the transcript.
+copy_line() { # copy_line <id> <file>
+  printf '{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"assistant","content":[{"type":"tool_use","id":"%s","name":"Read","input":{"file_path":"%s"}}]}}\n' "$1" "$2"
+}
+
+@test "a copy of an earlier message is not a tool that runs" {
+  require_node
+  now_iso="$(iso_at "$(date +%s)")"
+  tr_file="${TEST_HOME}/t.jsonl"
+  {
+    printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/src/a.ts"}}]}}\n' "$now_iso"
+    printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\n' "$now_iso"
+    copy_line t1 /src/a.ts; copy_line t0 /src/long-gone.ts
+  } > "$tr_file"
+  run_helper "$tr_file"
+  [[ "$activity" == *"→ Read a.ts  [Read 1]"* ]] || { echo "$activity"; return 1; }
+  [[ "$activity" != *"▶"* && "$activity" != *"long-gone"* ]] || return 1
+  # The same when the copy is written later.
+  copy_line t1 /src/a.ts >> "$tr_file"
+  run_helper "$tr_file"
+  [[ "$activity" == *"→ Read a.ts  [Read 1]"* && "$activity" != *"▶"* ]] || { echo "$activity"; return 1; }
+}
+
+@test "what an older helper remembered of such copies is forgotten" {
+  require_node
+  now_iso="$(iso_at "$(date +%s)")"
+  tr_file="${TEST_HOME}/t.jsonl"
+  printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/src/a.ts"}}]}}\n{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\n' "$now_iso" "$now_iso" > "$tr_file"
+  run_helper "$tr_file"
+  cache_file="$(ls "${TEST_HOME}/.claude/.statusline-transcript-cache/"*.json)"
+  node -e '
+    const fs = require("fs"), f = process.argv[1], c = JSON.parse(fs.readFileSync(f));
+    delete c.version;
+    c.state.tools.push(["t0", { name: "Bash", target: "ghost", status: "running", startTime: c.state.sessionStart }]);
+    fs.writeFileSync(f, JSON.stringify(c));' "$cache_file"
+  run_helper "$tr_file"
+  [[ "$activity" == *"→ Edit a.ts  [Edit 1]"* && "$activity" != *"ghost"* ]] || { echo "$activity"; return 1; }
+}
+
+@test "a newer helper replaces idle activity without showing the old tool" {
+  require_node
+  local c="$TEST_HOME/.claude/.statusline-activity-cache.nodepath"
+  tool_line t1 /src/current.ts > "$TEST_HOME/t.jsonl"
+  touch -t 200001010000 "$TEST_HOME/t.jsonl" "$c.seen"
+  printf '%s {"activity":"ghost","next":0}\n' "$(date +%s)" > "$c"
+  cp "$HELPER" "$TEST_HOME/.claude/statusline-helper.js"
+  run_statusline "$(node_path_json)"
+  assert_plain_not_contains ghost
+  wait_for_helper
+  grep -q current.ts "$c"
 }

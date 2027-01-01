@@ -60,6 +60,10 @@ export LC_NUMERIC=C
 # when ~/.claude has no install; otherwise keep ~/.claude so that install's
 # conf, helpers and --update keep working. Fork-free ([ -f ] only).
 SCRIPT_DIR="${HOME}/.claude"
+# CLAUDE_CONFIG_DIR in the same clean form, or empty. It differs from
+# SCRIPT_DIR for such a second profile, and Claude Code keeps that profile's
+# own files (an add-on's store file, say) there.
+CC_PROFILE_DIR=""
 if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
   _ccd="$CLAUDE_CONFIG_DIR"
   case "${OSTYPE:-}" in msys*|cygwin*) _ccd="${_ccd//\\//}" ;; esac
@@ -68,6 +72,7 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
      || [ ! -f "${SCRIPT_DIR}/statusline-command.sh" ]; then
     SCRIPT_DIR="$_ccd"
   fi
+  CC_PROFILE_DIR="$_ccd"
   unset _ccd
 fi
 VERSION_FILE="${SCRIPT_DIR}/.statusline-version"
@@ -130,7 +135,13 @@ REPO_RAW="${_ENV_REPO_RAW:-$REPO_RAW_DEFAULT}"
 CLAUDE_STATE_FILE="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
 PROMO_FLAG="tengu_goofy_hippo"
 PROMO_CACHE_FILE="${SCRIPT_DIR}/.statusline-promo-cache"
+MOD_HINT_FILE="${SCRIPT_DIR}/.statusline-mod-hint"
 PROMO_CHECK_INTERVAL=300  # seconds between looks at the state file
+MOD_HINT_SECONDS=604800   # the hint for the moving bars add-on shows for a week
+# The hint links here. The part after # is GitHub's anchor for a heading in
+# README.md: installed copies keep this link, so the heading keeps its words
+# (tests/mod_hint.bats holds the two together).
+MOD_HINT_URL="https://github.com/briansmith80/claude-code-status-bar#already-use-the-status-bar"
 PROMO_RETRY_SECONDS=60    # minimum gap between looks that settle nothing
 PROMO_CACHE_RE='^([1-9][0-9]{9})( ([1-9][0-9]{9}) ([1-9][0-9]{9}) ([0-9A-Za-z.+%][0-9A-Za-z.+% ]{0,15}))?$'
 
@@ -377,11 +388,22 @@ sums_match() {
   [ -n "$actual" ] && [ "$actual" = "$expected" ]
 }
 
+clean_update_files() {
+  local name f
+  for name in statusline-command.sh statusline-helper.js statusline-subagent.js statusline.conf.example SHA256SUMS statusline-version; do
+    for f in "$SCRIPT_DIR/.$name.update."[0-9]*; do
+      case "${f#"$SCRIPT_DIR/.$name.update."}" in *[!0-9]*) continue ;; esac
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      find "$f" -maxdepth 0 -type f "$@" -delete 2>/dev/null || true
+    done
+  done
+}
+
 perform_self_update() {
   local new_ver="$1" f g failed="" sums_tmp have_sums=false
   local files="statusline-command.sh statusline-helper.js statusline-subagent.js"
   # Self-heal staging files left behind by a previously killed attempt.
-  find "$SCRIPT_DIR" -maxdepth 1 -name '*.update.*' -mmin +60 -delete 2>/dev/null || true
+  clean_update_files -mmin +60
   for f in $files; do
     if ! http_get "${REPO_RAW}/${f}" 20 > "${SCRIPT_DIR}/.${f}.update.$$" 2>/dev/null \
        || [ ! -s "${SCRIPT_DIR}/.${f}.update.$$" ]; then
@@ -424,8 +446,6 @@ perform_self_update() {
     fi
   done
   chmod +x "${SCRIPT_DIR}/statusline-command.sh" 2>/dev/null || true
-  printf '%s\n' "$new_ver" > "${SCRIPT_DIR}/.statusline-version"
-  echo "  ✓ .statusline-version -> ${new_ver}"
   # Best-effort: refresh the commented config template, and seed statusline.conf
   # from it on first run ONLY — never overwrite an existing user config. Failure
   # here never affects the update (the script + helpers are already in place).
@@ -442,25 +462,34 @@ perform_self_update() {
     fi
   fi
   rm -f "$ex_tmp" "$sums_tmp" 2>/dev/null || true
-  return 0
+  local staged="$VERSION_FILE.update.$$"
+  if [ -d "$VERSION_FILE" ] || ! printf '%s\n' "$new_ver" > "$staged" || ! mv -f "$staged" "$VERSION_FILE"; then
+    rm -f "$staged" || true
+    echo "  Could not record the new version."
+    return 1
+  fi
+  echo "  ✓ .statusline-version -> ${new_ver}"
 }
 
-# Opt-in background auto-update driver. Serialises with a lock dir so parallel
-# sessions don't all download at once, runs the self-update, then clears the
-# update cache so the notice disappears on the next render. Silent by design;
-# any failure leaves the install intact.
-# Usage: run_auto_update REMOTE_VERSION
-run_auto_update() {
-  local lock="${SCRIPT_DIR}/.statusline-autoupdate.lock"
-  # Clear a stale lock left by a killed process (a download never takes 10 min).
-  if [ -d "$lock" ]; then
-    find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+take_update_lock() {
+  # A claim file like the others, not a folder: `mkdir` lets two win on Ubuntu
+  # 26.04 (uutils 0.10). One left by a killed process counts for 10 minutes, as
+  # a download never takes that long. 2.31.1 and older made a folder of it.
+  update_lock="$SCRIPT_DIR/.statusline-autoupdate.lock"
+  if [ -d "$update_lock" ]; then
+    find "$update_lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
   fi
-  mkdir "$lock" 2>/dev/null || return 0   # another session is already updating
+  claim_slot "$update_lock" 600 || { echo "Status bar update or uninstall in progress." >&2; return 1; }
+  update_token="$CLAIM_TOKEN"
+  trap 'release_claim "$update_lock" "$update_token"' EXIT
+}
+
+run_auto_update() (
+  take_update_lock || exit 0
+  [ -f "$SCRIPT_DIR/statusline-command.sh" ] || exit 0
   umask 077
   if perform_self_update "$1"; then rm -f "$UPDATE_CACHE_FILE"; fi
-  rmdir "$lock" 2>/dev/null || true
-}
+)
 
 # Parse an ISO 8601 timestamp (or pass through a raw epoch) to epoch
 # seconds in REPLY. Raw epochs short-circuit with zero forks — that is the
@@ -548,6 +577,7 @@ case "${1:-}" in
     exit 0
     ;;
   --update)
+    take_update_lock || exit 1
     # Manual self-update. The download/swap (and its safety properties) live
     # in perform_self_update, shared with the opt-in auto_update path.
     echo "Checking latest..."
@@ -565,11 +595,11 @@ case "${1:-}" in
     umask 077
     if perform_self_update "$remote_version"; then
       rm -f "$UPDATE_CACHE_FILE"
-      echo "statusline.conf and settings.json left untouched."
+      echo "Existing statusline.conf and settings.json kept."
       echo "Done. New version active on next render."
       exit 0
     fi
-    echo "  Update aborted; nothing was changed. Update manually:"
+    echo "  Update incomplete. Update manually:"
     echo "    curl -fsSL ${REPO_RAW}/install.sh | bash"
     exit 1
     ;;
@@ -877,6 +907,12 @@ usage_scoped=true
 # promotion for your account, with the time left; nothing otherwise. Read from
 # Claude Code's own state file (~/.claude.json): no request, nothing to set up.
 show_usage_promo=true
+# "new: moving bars" at the end of the bar, for one week from the first render
+# that printed it, on a Claude Code that can run the moving bars add-on. Only
+# where there is room for it beside everything else, and never once you have
+# used the add-on. With a line1/line2/line3 of your own it shows only where
+# the mod_hint token is named. false = never.
+show_mod_hint=true
 show_pr=true
 pr_link=true
 # Claude API status (status.claude.com). Opt-in early-warning segment: polls
@@ -947,8 +983,9 @@ activity_colour=true
 activity_fresh_seconds=45
 activity_pulse=false
 activity_scanner=false
-# Consumed by the agent-rows mod (mods/agent-rows) and statusline-subagent.js;
-# declared here so it appears in --dump-config alongside everything else
+# Consumed by the agent-rows and moving-bars mods (mods/agent-rows,
+# mods/moving-bars) and statusline-subagent.js; declared here so it appears
+# in --dump-config alongside everything else
 subagent_rows=true
 
 # Load user overrides (if any).
@@ -958,9 +995,13 @@ subagent_rows=true
 # line setting STATUSLINE_THEME can't clobber the real env value. This is the
 # env-only knob --demo uses to preview a theme.
 _env_theme="${STATUSLINE_THEME:-}"
+# Set by the moving bars mod, never by a person (see mark_above).
+_env_above="${STATUSLINE_ABOVE:-}"
 STATUSLINE_CONF="${SCRIPT_DIR}/statusline.conf"
 # shellcheck disable=SC1090
 [ -f "$STATUSLINE_CONF" ] && . "$STATUSLINE_CONF"
+shopt -u failglob nullglob
+set +f
 
 # Apply the env override after the conf so it always wins. A STATUSLINE_THEME
 # line in the conf is therefore a harmless no-op (it's an environment-only knob,
@@ -995,6 +1036,7 @@ if [ "${STATUSLINE_DEMO:-}" = "1" ]; then
   # usage cache, which would vary the canned wk bar per machine/account.
   usage_scoped=false
   show_usage_promo=false
+  show_mod_hint=false
 fi
 
 # ── Post-config CLI Flags ─────────────────────────────────────
@@ -1055,6 +1097,7 @@ case "${1:-}" in
       printf 'show_usage_5h=%s\n'          "${show_usage_5h}"
       printf 'show_usage_7d=%s\n'          "${show_usage_7d}"
       printf 'show_usage_promo=%s\n'       "${show_usage_promo}"
+      printf 'show_mod_hint=%s\n'          "${show_mod_hint}"
       printf 'show_vim_mode=%s\n'          "${show_vim_mode}"
       printf 'show_worktree=%s\n'          "${show_worktree}"
       printf 'subagent_rows=%s\n'          "${subagent_rows}"
@@ -1069,7 +1112,7 @@ case "${1:-}" in
     ;;
   --uninstall)
     # Interactive removal of all files installed under ~/.claude/.
-    # Mirrors the README "Uninstall" file list. statusline.conf is
+    # Mirrors the file list under "Manual removal" in docs/install.md. statusline.conf is
     # handled separately so the user can keep their config.
     UNINSTALL_FILES=(
       "${SCRIPT_DIR}/statusline-command.sh"
@@ -1085,11 +1128,11 @@ case "${1:-}" in
       "${SCRIPT_DIR}/.statusline-claude-status-cache"
       "${SCRIPT_DIR}/.statusline-promo-cache"
       "${SCRIPT_DIR}/.statusline-promo-cache.tmp"
+      "${SCRIPT_DIR}/.statusline-mod-hint"
       "${SCRIPT_DIR}/statusline.conf.example"
     )
     UNINSTALL_DIRS=(
       "${SCRIPT_DIR}/.statusline-transcript-cache"
-      "${SCRIPT_DIR}/.statusline-autoupdate.lock"
       "${SCRIPT_DIR}/.statusline-sessions"
     )
     echo "This will remove the following files:"
@@ -1110,6 +1153,8 @@ case "${1:-}" in
     read -r -p "Continue? [y/N] " response || response=""
     case "$response" in
       y|Y)
+        take_update_lock || exit 1
+        clean_update_files
         for f in "${UNINSTALL_FILES[@]}"; do
           rm -f "$f"
         done
@@ -1121,16 +1166,25 @@ case "${1:-}" in
           rm -rf "$d"
         done
         echo "Removed installed files."
+        # Let go before the next question: somebody may leave it open for longer
+        # than the lock lasts, and would then take another update's lock away.
+        release_claim "$update_lock" "$update_token"
+        trap - EXIT
         conf_response=""
         if [ -f "${SCRIPT_DIR}/statusline.conf" ]; then
           read -r -p "Also remove ${SCRIPT_DIR}/statusline.conf? [y/N] " conf_response || conf_response=""
           case "$conf_response" in
             y|Y)
-              rm -f "${SCRIPT_DIR}/statusline.conf"
+              # The moving bars mod keeps a copy from before its settings tab changed
+              # the file. It goes with the file, and stays with it.
+              rm -f "${SCRIPT_DIR}/statusline.conf" "${SCRIPT_DIR}/statusline.conf.before-settings"
               echo "Removed ${SCRIPT_DIR}/statusline.conf."
               ;;
             *)
               echo "Kept ${SCRIPT_DIR}/statusline.conf."
+              if [ -f "${SCRIPT_DIR}/statusline.conf.before-settings" ]; then
+                echo "Kept ${SCRIPT_DIR}/statusline.conf.before-settings too: your settings from before the moving bars mod changed them."
+              fi
               ;;
           esac
         fi
@@ -1533,6 +1587,19 @@ visible_width() {
   pat='\\033\[[0-9;]*[a-zA-Z]'
   while [[ $s =~ $pat ]]; do s="${s//"${BASH_REMATCH[0]}"/}"; done
   REPLY=${#s}
+  visible_text="$s"
+}
+
+hint_width_known() {
+  local odd="${1//[[:ascii:]]/}" sign
+  # One by one and quoted, not as one [set]: bash 3.2 compares a set by sort
+  # order, and macOS sorts Chinese letters and these signs as equal.
+  if [ -n "$odd" ]; then
+    for sign in │ → ✓ ✗ ⚒ ░ █ … · ─ ▶ ⠋ ⠙ ⠸ ⠴ ✦ ▲ ↑ ↓ ↱ ⑂ ⇄ ⏱ ● ◆ ▸ ≡ ⊞; do
+      odd="${odd//"$sign"/}"
+    done
+  fi
+  [ -z "$odd" ]
 }
 
 # ── Extract Fields ────────────────────────────────────────────
@@ -1550,6 +1617,12 @@ sanitize "$cwd"; cwd=$REPLY
 # each other's line 2 (Claude Code sends a stable per-session UUID)
 extract "session_id"; session_id=$REPLY
 session_id="${session_id//[^a-zA-Z0-9-]/}"
+
+# Claude Code's own version ("version":"2.1.358"), read once and reused: what
+# the context percentage counts against, the row margin and the moving bars
+# hint all go by it. Only ever compared, never printed. Empty when stdin does
+# not tell it (a test payload, or a very old Claude Code).
+extract "version"; cc_version=$REPLY
 
 # Model display name: prefer model.display_name (new schema), fall back to top-level
 model=""
@@ -2206,6 +2279,10 @@ if [ "$show_activity" = "true" ] && [ -n "$transcript_path" ] && [ -f "$transcri
     # time-based transition is due (elapsed tick, completion-flash expiry, recent
     # age-out). Otherwise the cached line is still correct.
     spawn_helper=false
+    if [ "$HELPER_SCRIPT" -nt "$ACTIVITY_SEEN_FILE" ]; then
+      spawn_helper=true
+      [ ! -f "$ACTIVITY_SEEN_FILE" ] || cached_act_ts=0
+    fi
     [ ! -f "$ACTIVITY_CACHE_FILE" ] && spawn_helper=true
     [ "$transcript_path" -nt "$ACTIVITY_SEEN_FILE" ] && spawn_helper=true
     if [ "$cached_act_next" -gt 0 ] 2>/dev/null && [ "$NOW_EPOCH" -ge "$cached_act_next" ]; then spawn_helper=true; fi
@@ -2326,7 +2403,11 @@ if [ "$stdin_usage" = "false" ]; then
   if [ "$show_usage_5h" = "true" ] || [ "$show_usage_7d" = "true" ]; then
     oauth_wanted=true
   fi
-elif [ "$usage_scoped" = "true" ] && [ "$show_usage_7d" = "true" ]; then
+fi
+if [ "$usage_scoped" = "true" ] && { [ "$show_usage_7d" = "true" ] || { [ -n "$session_id" ] && [ "${_env_above%% *}" = "$session_id" ]; }; }; then
+  # The moving bars mod has a bar of its own for that limit, also without the
+  # weekly one, and reads it from the cache. Only in its own session: another
+  # Claude Code started from there inherits the variable.
   oauth_wanted=true
 fi
 if [ "$oauth_wanted" = "true" ]; then
@@ -2730,6 +2811,28 @@ add_seg() {
   seg_idx=$((seg_idx + 1))
 }
 
+# The moving bars mod (mods/moving-bars) shows some parts above the message box
+# and takes them out of this output before Claude Code draws it. They are still
+# printed, so they are there at once when the mod's bars go, but a line need not
+# make room for them: seg_above[N]=1 leaves a part out of the width sums.
+# STATUSLINE_ABOVE is "<session id> <segment name>...". Another Claude Code
+# started from that session inherits it, so it only counts for its own session.
+seg_above=()
+above_parts=""
+# The mod leaves grouped parts ([...]) alone.
+if [ -n "$_env_above" ] && [ -n "$session_id" ] && [ "${_env_above%% *}" = "$session_id" ] && [ "$use_groups" != "true" ]; then
+  above_parts=" ${_env_above#* } "
+fi
+# Call right before add_seg, and only for a form the mod knows (its below.ts).
+mark_above() {
+  if [ "$1" = usage_promo ]; then
+    case "$promo_label" in *"  "*) return 0 ;; esac
+  else
+    [ "$bar_width" -gt 0 ] 2>/dev/null || return 0
+  fi
+  case "$above_parts" in *" $1 "*) seg_above[$seg_idx]=1 ;; esac
+}
+
 # REPLY = index of the added segment named $1, or -1 if absent (i.e. its
 # show_* flag is false, so it was never added). Fork-free linear scan over the
 # ~20 segments. This is how a layout token resolves to a built segment, and it
@@ -2938,8 +3041,7 @@ resolve_context_window() {
   calc_compact_tokens "$win"; compact_tokens=$REPLY
   # Older versions count against the whole window. There is nothing to work out
   # then, and before 2.1.132 the token count was the whole session's.
-  extract "version"
-  version_gt "${REPLY:-0}" "2.1.335" || return 0
+  version_gt "${cc_version:-0}" "2.1.335" || return 0
   [ -n "$compact_tokens" ] && acw=$(( compact_tokens + 33000 ))
   case "$tok" in *[!0-9]*) tok="" ;; esac
   case "$pct" in ''|*[!0-9]*) pct=0 ;; esac
@@ -3034,6 +3136,7 @@ if [ "$show_context_bar" = "true" ]; then
       ctx_suffix=" of $(( ctx_int / 1000 ))k"
     fi
   fi
+  if [ -n "$ctx_suffix" ]; then mark_above "context"; fi
   add_seg "${warn_prefix}${progress_bar} ${bar_clr}${pct_int}%${ctx_suffix}${CLR_RESET}" 2 "ctx" "context"
 fi
 
@@ -3089,6 +3192,7 @@ if [ "$show_usage_5h" = "true" ] && [ -n "$usage_5h" ]; then
   build_progress_bar "$u5_int" "$u5_target"; u5_bar_output="$REPLY_COLOUR"$'\n'"$REPLY"
   u5_bar_clr="${u5_bar_output%%$'\n'*}"
   u5_bar="${u5_bar_output#*$'\n'}"
+  mark_above "usage_5h"
   add_seg "5hr${u5_label:+ ${u5_label}} ${u5_bar} ${u5_bar_clr}${u5_int}%${CLR_RESET}${usage_stale_suffix}" 3 "usage" "usage_5h"
 fi
 
@@ -3134,6 +3238,8 @@ if [ "$show_usage_7d" = "true" ] && [ -n "$usage_7d" ]; then
   build_progress_bar "$u7_int" "$u7_target"; u7_bar_output="$REPLY_COLOUR"$'\n'"$REPLY"
   u7_bar_clr="${u7_bar_output%%$'\n'*}"
   u7_bar="${u7_bar_output#*$'\n'}"
+  # The limit of one model has a bar of its own there.
+  if [ "$u7_prefix" = "wk" ]; then mark_above "usage_7d"; else mark_above "usage_model"; fi
   add_seg "${u7_prefix}${u7_label:+ ${u7_label}} ${u7_bar} ${u7_bar_clr}${u7_int}%${CLR_RESET}${u7_suffix}" 3 "usage" "usage_7d"
 fi
 
@@ -3141,6 +3247,7 @@ fi
 # Bedrock and other pay-per-token sessions have none, so there is nothing to double.
 if [ -n "$promo_label" ] && [ -n "${usage_5h}${usage_7d}" ]; then
   format_reset_label "$promo_end" "countdown" || true
+  mark_above "usage_promo"
   add_seg "${CLR_ADD}${promo_label} usage${REPLY:+ (${REPLY})}${CLR_RESET}" 5 "usage" "usage_promo"
 fi
 
@@ -3341,9 +3448,10 @@ if [ "$show_cost_rate" = "true" ] && [ -n "$total_cost" ] && [ -n "$duration_ms"
   fi
 fi
 
-# Update notification (priority 9 — lowest). Shows the new version and, when
-# it is a clean version string, wraps it in an OSC 8 hyperlink to that
-# release's notes (same mechanism as the PR segment; honours pr_link).
+# Update notification (priority 9: in a narrow window only the moving bars
+# hint, 10, is dropped before it). Shows the new version and, when it is a
+# clean version string, wraps it in an OSC 8 hyperlink to that release's notes
+# (same mechanism as the PR segment; honours pr_link).
 if [ -n "$update_available" ]; then
   case "$update_available" in
     ''|*[!0-9.]*) update_ver="" ;;   # not a clean version — show generic text
@@ -3363,19 +3471,149 @@ if [ -n "$update_available" ]; then
   add_seg "${CLR_ADD}${update_text}${CLR_RESET}" 9 "" "update"
 fi
 
+# ── Moving bars hint ─────────────────────────────────────────
+# One quiet word for people who have the status bar and not the moving bars
+# add-on (mods/moving-bars). It never costs another part its place:
+#   - priority 10, so it is the first part to go in a narrow window (the
+#     update notice, 9, outlives it), also where enable_truncation is off;
+#   - it is left out of the sum that decides whether the folder path is
+#     shortened (mod_hint_idx in assemble_line), so it shows only where it
+#     fits beside the bar as the bar is without it;
+#   - on a line of your own that also names the activity, it shows only
+#     where the whole activity line fits beside it too.
+# In a preset layout a hint that found no room there is not lost: it goes
+# behind the activity line where that is whole with it, or on a second row of
+# its own while the bar has only one (see "Render"). Without that a window of
+# a usual width never showed it.
+# It shows only on a Claude Code that can run the add-on, for MOD_HINT_SECONDS
+# from the first render that printed it (the stamp is written after the print
+# loop, further down), and never where the add-on was used: the add-on keeps a
+# file of its own under plugins/store, and tells this script what it draws
+# through STATUSLINE_ABOVE. A preset layout puts it at the end of the line
+# that holds the update notice; with a line1/line2/line3 of your own it shows
+# only where the mod_hint token is named (see "Layout resolution"). Builtins
+# only, no fork.
+mod_hint_idx="" mod_hint_new="" mod_hint_shown=""
+if [ "$show_mod_hint" = "true" ] && [ -z "$_env_above" ]; then
+  mod_hint_on=1 mod_hint_first=""
+  version_gt "${cc_version:-0}" "2.1.357" || mod_hint_on=""
+  if [ -n "$mod_hint_on" ]; then
+    if [ -f "$MOD_HINT_FILE" ]; then
+      read -r mod_hint_first < "$MOD_HINT_FILE" 2>/dev/null || true
+    fi
+    case "$mod_hint_first" in
+      ''|*[!0-9]*|0*|???????????*)
+        # No stamp yet, or one that holds no time (damaged or changed by hand:
+        # a leading zero or too many digits would make the sum below print an
+        # error at every render). The week starts with this render, if it
+        # prints the hint, and the stamp is then written anew.
+        mod_hint_first=$NOW_EPOCH mod_hint_new=1 ;;
+      *)
+        # A clock that was set back reads as a week that is over.
+        if [ "$NOW_EPOCH" -lt "$mod_hint_first" ] || [ $(( NOW_EPOCH - mod_hint_first )) -ge "$MOD_HINT_SECONDS" ]; then
+          mod_hint_on=""
+        fi ;;
+    esac
+  fi
+  # The add-on's store file: in this install's folder, and in CLAUDE_CONFIG_DIR
+  # where that is another one (a second profile that runs this install has its
+  # add-ons there).
+  if [ -n "$mod_hint_on" ]; then
+    for mod_hint_f in "${SCRIPT_DIR}"/plugins/store/usage-bars_*.json; do
+      [ -e "$mod_hint_f" ] && mod_hint_on=""
+      break
+    done
+  fi
+  if [ -n "$mod_hint_on" ] && [ -n "$CC_PROFILE_DIR" ] && [ "$CC_PROFILE_DIR" != "$SCRIPT_DIR" ]; then
+    for mod_hint_f in "${CC_PROFILE_DIR}"/plugins/store/usage-bars_*.json; do
+      [ -e "$mod_hint_f" ] && mod_hint_on=""
+      break
+    done
+  fi
+  # Where the stamp can't be written down the week would never end, so there
+  # is no hint then. Asked with builtin tests, as the write itself only comes
+  # after the print.
+  if [ -n "$mod_hint_on" ] && [ -n "$mod_hint_new" ]; then
+    if [ -e "$MOD_HINT_FILE" ]; then
+      { [ -f "$MOD_HINT_FILE" ] && [ -w "$MOD_HINT_FILE" ]; } || mod_hint_on=""
+    else
+      [ -w "$SCRIPT_DIR" ] || mod_hint_on=""
+    fi
+  fi
+  if [ -n "$mod_hint_on" ]; then
+    if [ "$use_icons" = "true" ]; then mod_hint_text="✦ new: moving bars"; else mod_hint_text="new: moving bars"; fi
+    if [ "$pr_link" = "true" ]; then
+      mod_hint_text="${ESC_CH}]8;;${MOD_HINT_URL}${ESC_CH}\\${mod_hint_text}${ESC_CH}]8;;${ESC_CH}\\"
+    fi
+    mod_hint_idx=$seg_idx
+    add_seg "${CLR_INFO}${mod_hint_text}${CLR_RESET}" 10 "" "mod_hint"
+  fi
+fi
+
 # ── Terminal width + responsive directory ────────────────────
 # Detect the usable width once (shared by dir_style=auto and truncation), then
 # collapse the directory to its basename for dir_style=basename, or for
 # dir_style=auto when the full line would overflow that width.
+#
+# Row margin: Claude Code puts the window's whole width in COLUMNS, but the row
+# it draws the status line in is CC_ROW_MARGIN cells narrower (2 in from each
+# side). Measured on Claude Code 2.1.358, fullscreen and classic layout alike:
+# a 119-cell line was cut with "…" in windows 119 to 122 wide and whole from
+# 123. So where the width comes from COLUMNS and a Claude Code version is on
+# stdin, cc_cols is COLUMNS less that margin: for lines 1 to 3 (term_width)
+# and for the activity line (trim_activity). It never goes under
+# CC_ROW_FLOOR: 21 to 23 columns give 20, and 20 or fewer are left alone.
+# max_width is taken as it is, the tput fallback too, and with no version on
+# stdin (anything but Claude Code) COLUMNS counts in full, as it always did.
+# Measured with the statusLine setting as the installers write it. With a
+# "padding" of your own in that setting the row is narrower still. Measured on
+# Claude Code 2.1.358: each step of "padding" takes two more cells from the
+# row (no padding or padding 0: the row is 4 cells narrower than the window;
+# padding 4: 12 cells narrower). Nothing here counts that: set max_width then.
+CC_ROW_MARGIN=4
+CC_ROW_FLOOR=20
+cc_cols="${COLUMNS:-}"
+case "$cc_version" in
+  [0-9]*)
+    case "$cc_cols" in
+      ''|*[!0-9]*|0*|??????*) ;;   # not a width to count with: left as it is
+      *)
+        if [ "$cc_cols" -ge $(( CC_ROW_FLOOR + CC_ROW_MARGIN )) ]; then
+          cc_cols=$(( cc_cols - CC_ROW_MARGIN ))
+        elif [ "$cc_cols" -gt "$CC_ROW_FLOOR" ]; then
+          cc_cols=$CC_ROW_FLOOR
+        fi ;;
+    esac ;;
+esac
+# act_cols: the width the activity line is cut to. It is cc_cols, and a
+# max_width that is a number makes it narrower (the way to count with a
+# "padding"), never wider: where max_width is wider than the row, the
+# activity line still fits the row, as it did before max_width counted here.
+act_cols="$cc_cols"
+case "$max_width" in
+  ''|*[!0-9]*|??????????*) ;;   # not set, or not a width to count with
+  *) if [ "$(( 10#$max_width ))" -gt 1 ]; then
+       case "$cc_cols" in
+         ''|*[!0-9]*) act_cols=$(( 10#$max_width )) ;;
+         *) if [ "$(( 10#$max_width ))" -lt "$cc_cols" ]; then act_cols=$(( 10#$max_width )); fi ;;
+       esac
+     fi ;;
+esac
+# The width is also needed where the moving bars hint is in the bar: it shows
+# only where it fits, whatever dir_style and enable_truncation say.
 term_width=""
-if [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ]; then
+if [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ] || [ -n "$mod_hint_idx" ]; then
   if [ -n "$max_width" ]; then
     term_width="$max_width"
   else
     # Claude Code >= 2.1.153 sets COLUMNS for statusline commands; prefer it
     # because tput cols is unreliable when output is captured (no tty).
-    term_width="${COLUMNS:-}"
-    [ -z "$term_width" ] && { term_width=$(tput cols 2>/dev/null) || true; }
+    term_width="$cc_cols"
+    # tput is asked only where the width was asked before the hint came: a
+    # bar that needs the width for the hint alone takes 120, with no fork.
+    if [ -z "$term_width" ] && { [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ]; }; then
+      term_width=$(tput cols 2>/dev/null) || true
+    fi
     [ -z "$term_width" ] && term_width=120
   fi
 fi
@@ -3385,7 +3623,7 @@ fi
 
 # Pre-compute every segment's visible width once (reused by the per-line
 # auto-collapse and truncation below). Only needed in a width-aware mode.
-if [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ]; then
+if [ "$dir_style" = "auto" ] || [ "$enable_truncation" = "true" ] || [ -n "$mod_hint_idx" ]; then
   for (( i=0; i<seg_idx; i++ )); do
     visible_width "${seg_vals[$i]}"; seg_widths[$i]=$REPLY
   done
@@ -3399,61 +3637,117 @@ fi
 # "  " separator, and the dir->branch connector — branch right after dir uses
 # the attached " on <icon>branch" form with no separator, reproducing the
 # pre-2.19 combined segment exactly. The connector's extra width is accounted
-# for in both width passes via branch_attached_w (replaces the old forking
-# calc_total_width — totals are summed inline, REPLY-convention friendly).
+# for in both width passes via branch_attached_w, and so are the brackets of
+# use_groups (line_width, the one sum both passes use: no fork).
+# The moving bars hint (mod_hint_idx) is the one part that may never cost
+# another its place: (1) leaves it out, (2) drops it first, also where
+# truncation is off, and (3) notes in mod_hint_shown that it was put out.
+# $2 of assemble_line is 1 where the activity line shares this line: the hint
+# may not take room from that either, so (2) then keeps it only where the
+# whole activity line fits beside it.
+# Width of one line as step (3) of assemble_line would draw it from the parts
+# still in it, into REPLY. $1: the index of a part to leave out ("" for none).
+# Reads assemble_line's idxs, af and cnt. With use_groups it counts what the
+# brackets take too: group_open and group_close round each group and one
+# space, not two, between the parts inside it. Builtins only, no fork.
+line_width() {
+  local skip="${1:-_}" k ix w=0 f=1 prev_idx=-1 grp="" g
+  for (( k=0; k<cnt; k++ )); do
+    ix="${idxs[$k]}"
+    # After a part that was dropped, or is shown above by the add-on, step (3)
+    # prints a branch apart from its folder: forget the part before it here too.
+    if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[$ix]:-}" ]; then prev_idx=-1; continue; fi
+    if [ "$ix" = "$skip" ]; then prev_idx="$ix"; continue; fi
+    if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
+      w=$(( w + branch_attached_w )); prev_idx="$ix"; continue
+    fi
+    g=""
+    [ "$use_groups" = "true" ] && g="${seg_groups[$ix]:-}"
+    if [ -n "$g" ]; then
+      if [ "$g" != "$grp" ]; then
+        [ -n "$grp" ] && w=$(( w + ${#group_close} ))
+        [ "$f" = "1" ] && f=0 || w=$(( w + 2 ))
+        w=$(( w + ${#group_open} )); grp="$g"
+      else
+        w=$(( w + 1 ))
+      fi
+    else
+      if [ -n "$grp" ]; then w=$(( w + ${#group_close} )); grp=""; fi
+      [ "$f" = "1" ] && f=0 || w=$(( w + 2 ))
+    fi
+    w=$(( w + ${seg_widths[$ix]:-0} ))
+    prev_idx="$ix"
+  done
+  [ -n "$grp" ] && w=$(( w + ${#group_close} ))
+  REPLY=$w
+}
+
 assemble_line() {
-  local plan="$1"
+  local plan="$1" with_act="${2:-}"
   set -- $plan
-  local cnt=$# idxs ix k prev_idx total f
+  local cnt=$# idxs ix k total
   [ "$cnt" -eq 0 ] && { REPLY=""; return 0; }
   idxs=( "$@" )
+  # af: which parts are still in the line. hint_k: the hint's place in this
+  # line, -1 for none.
+  local af=() hint_k=-1 hint_row
+  for (( k=0; k<cnt; k++ )); do af[$k]=1; done
+  if [ -n "$mod_hint_idx" ]; then
+    for (( k=0; k<cnt; k++ )); do
+      if [ "${idxs[$k]}" = "$mod_hint_idx" ]; then hint_k=$k; break; fi
+    done
+  fi
 
-  # (1) dir auto-collapse, decided against THIS line's width.
+  # (1) dir auto-collapse, decided against THIS line's width. The hint may
+  # not shorten the path: the sum is the bar's without it.
   if [ "$dir_style" = "auto" ] && [ -n "${dir_seg_idx:-}" ]; then
     local has_dir=0
-    total=0; f=1; prev_idx=-1
     for ix in "${idxs[@]}"; do
+      [ -n "${seg_above[$ix]:-}" ] && continue
       [ "$ix" = "$dir_seg_idx" ] && has_dir=1
-      if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
-        total=$(( total + branch_attached_w ))
-      else
-        [ "$f" = "1" ] && f=0 || total=$(( total + 2 ))
-        total=$(( total + ${seg_widths[$ix]:-0} ))
-      fi
-      prev_idx="$ix"
     done
+    line_width "${mod_hint_idx:-_}"; total=$REPLY
     if [ "$has_dir" = "1" ] && [ -n "$term_width" ] && [ "$total" -gt "$term_width" ] 2>/dev/null; then
       seg_vals[$dir_seg_idx]="$dir_seg_base"
       visible_width "$dir_seg_base"; seg_widths[$dir_seg_idx]=$REPLY
     fi
   fi
 
-  # (2) priority truncation, scoped to THIS line.
-  local af=()
-  for (( k=0; k<cnt; k++ )); do af[$k]=1; done
-  if [ "$enable_truncation" = "true" ]; then
+  if [ "$hint_k" != "-1" ]; then
+    for ix in "${idxs[@]}"; do
+      visible_width "${seg_vals[$ix]}"
+      hint_width_known "$visible_text" || af[$hint_k]=0
+    done
+    if [ "$with_act" = 1 ]; then
+      hint_width_known "$activity_line" || af[$hint_k]=0
+    fi
+  fi
+
+  # (2) priority truncation, scoped to THIS line. With truncation off it
+  # still runs for a line that holds the hint, and then only the hint can go.
+  # Beside the activity the hint goes first, unless the parts, the hint, the
+  # two blanks and the whole activity line fit the row.
+  if [ "$hint_k" != "-1" ] && [ "$with_act" = "1" ]; then
+    line_width ""; total=$REPLY
+    activity_visible_width "${activity_line:-}"
+    # The row the activity is cut to (act_cols) is the one that counts here.
+    hint_row="$term_width"
+    case "$act_cols" in ''|*[!0-9]*) ;; *) hint_row="$act_cols" ;; esac
+    [ $(( total + 2 + REPLY )) -le "$hint_row" ] 2>/dev/null || af[$hint_k]=0
+  fi
+  if [ "$enable_truncation" = "true" ] || [ "$hint_k" != "-1" ]; then
     while :; do
-      total=0; f=1; prev_idx=-1
-      for (( k=0; k<cnt; k++ )); do
-        [ "${af[$k]}" = "0" ] && continue
-        ix="${idxs[$k]}"
-        if [ "$ix" = "${branch_seg_idx:-_}" ] && [ "$prev_idx" = "$dir_seg_idx" ]; then
-          total=$(( total + branch_attached_w ))
-        else
-          [ "$f" = "1" ] && f=0 || total=$(( total + 2 ))
-          total=$(( total + ${seg_widths[$ix]:-0} ))
-        fi
-        prev_idx="$ix"
-      done
+      line_width ""; total=$REPLY
       [ "$total" -le "$term_width" ] 2>/dev/null && break
       local worst=-1 worstp=0
       for (( k=0; k<cnt; k++ )); do
-        [ "${af[$k]}" = "0" ] && continue
+        if [ "${af[$k]}" = "0" ] || [ -n "${seg_above[${idxs[$k]}]:-}" ]; then continue; fi
         if [ "${seg_pris[${idxs[$k]}]}" -gt "$worstp" ] 2>/dev/null; then
           worstp="${seg_pris[${idxs[$k]}]}"; worst=$k
         fi
       done
       [ "$worst" = "-1" ] && break
+      if [ "$enable_truncation" != "true" ] && [ "$worst" != "$hint_k" ]; then break; fi
       af[$worst]=0
     done
   fi
@@ -3462,10 +3756,11 @@ assemble_line() {
   local out="" first_seg=1 current_group="" group_has_content=false prev_name=""
   local seg_sep="  " nm val this_group
   for (( k=0; k<cnt; k++ )); do
-    [ "$enable_truncation" = "true" ] && [ "${af[$k]}" = "0" ] && { prev_name=""; continue; }
+    [ "${af[$k]}" = "0" ] && { prev_name=""; continue; }
     ix="${idxs[$k]}"
     nm="${seg_names[$ix]}"
     val="${seg_vals[$ix]}"
+    if [ "$ix" = "${mod_hint_idx:-_}" ]; then mod_hint_shown=1; fi
     if [ "$nm" = "branch" ] && [ "$prev_name" = "dir" ]; then
       out="${out}${branch_seg_attached}"; prev_name="branch"; continue
     fi
@@ -3524,12 +3819,14 @@ if [ -n "${line3+s}" ]; then L3="$line3"; else L3="$lp3"; fi
 # to every added segment in add order. Unknown/disabled tokens are skipped, so
 # a typo is ignored and a show_*=false segment never appears.
 parse_line() {
-  local spec="$1" tok idx plan=""
+  local spec="$1" tok idx plan="" skip="_"
   REPLY_ACT=0
   if [ "$spec" = "__ALL__" ]; then
+    # With a line of your own the hint is not one of "all" (mod_hint_auto).
+    [ -z "$mod_hint_auto" ] && skip="${mod_hint_idx:-_}"
     idx=0
     while [ "$idx" -lt "$seg_idx" ]; do
-      if [ -z "${seg_placed[$idx]:-}" ]; then
+      if [ -z "${seg_placed[$idx]:-}" ] && [ "$idx" != "$skip" ]; then
         seg_placed[$idx]=1; plan="${plan}${plan:+ }${idx}"
       fi
       idx=$((idx + 1))
@@ -3549,6 +3846,11 @@ parse_line() {
   REPLY="$plan"
 }
 activity_placed=0
+# The moving bars hint is placed by the layout itself only while no line is
+# your own. Once line1, line2 or line3 is set (even empty), a part shows only
+# where its token is named, and so does the hint: add mod_hint to a line.
+mod_hint_auto=1
+[ -n "${line1+s}${line2+s}${line3+s}" ] && mod_hint_auto=""
 parse_line "$L1"; line1_plan="$REPLY"; line1_act="$REPLY_ACT"
 parse_line "$L2"; line2_plan="$REPLY"; line2_act="$REPLY_ACT"
 parse_line "$L3"; line3_plan="$REPLY"; line3_act="$REPLY_ACT"
@@ -3563,6 +3865,25 @@ if [ -n "$update_available" ]; then
     else line1_plan="${line1_plan}${line1_plan:+ }${upd_idx}"; fi
     seg_placed[$upd_idx]=1
   fi
+fi
+
+# The moving bars hint in a preset: classic has it at the end of line 1
+# through __ALL__. The two other presets do not name it (their strings are
+# held equal to the add-on's and the website's copies), so it is added here,
+# at the end of the line that holds the update notice: line 1 in three-line,
+# line 2 in stacked. Where that line has nothing else, it goes to the other
+# one.
+if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "${seg_placed[$mod_hint_idx]:-}" ]; then
+  mod_hint_line=1
+  if [ "${layout:-classic}" = "stacked" ]; then mod_hint_line=2; fi
+  if [ "$mod_hint_line" = "2" ] && [ -z "$line2_plan" ]; then mod_hint_line=1; fi
+  if [ "$mod_hint_line" = "1" ] && [ -z "$line1_plan" ] && [ -n "$line2_plan" ]; then mod_hint_line=2; fi
+  if [ "$mod_hint_line" = "2" ]; then
+    line2_plan="${line2_plan} ${mod_hint_idx}"
+  else
+    line1_plan="${line1_plan}${line1_plan:+ }${mod_hint_idx}"
+  fi
+  seg_placed[$mod_hint_idx]=1
 fi
 
 # ── Activity-line trimming ───────────────────────────────────
@@ -3581,7 +3902,9 @@ activity_visible_width() {
 # once a part has been dropped, leave room for a dim ' …' marker; finally hard-
 # cut if a single part is still too wide. A non-numeric or <=1 budget returns
 # the line unchanged. With budget=COLUMNS this is byte-identical to the
-# pre-2.19 line-2 trim.
+# pre-2.19 line-2 trim. The caller passes act_cols: cc_cols (COLUMNS less the
+# row margin when a Claude Code version is on stdin), or a max_width that is
+# narrower than that.
 trim_activity() {
   local limit="$1" line="${activity_line:-}"
   case "$limit" in
@@ -3635,21 +3958,43 @@ for ln in 1 2 3; do
     3) line_plan="$line3_plan"; line_act="$line3_act" ;;
   esac
 
-  metric=""
-  [ -n "$line_plan" ] && { assemble_line "$line_plan"; metric="$REPLY"; }
+  # line_has_act: the activity line shares this line (assemble_line weighs
+  # the moving bars hint by it).
+  line_has_act=0
+  if [ "$line_act" = "1" ] && [ -n "${activity_line:-}" ]; then line_has_act=1; fi
+
+  metric="" act_hint=""
+  [ -n "$line_plan" ] && { assemble_line "$line_plan" "$line_has_act"; metric="$REPLY"; }
 
   act_str=""
-  if [ "$line_act" = "1" ] && [ -n "${activity_line:-}" ]; then
+  if [ "$line_has_act" = "1" ]; then
     if [ -z "$metric" ]; then
-      # Activity alone on this line: trim to the full terminal width.
-      trim_activity "${COLUMNS:-}"; act_str="$REPLY"
+      # Activity alone on this line: trim to the whole row (act_cols:
+      # COLUMNS less the row margin where Claude Code is the one that asks,
+      # or a narrower max_width).
+      trim_activity "$act_cols"; act_str="$REPLY"
+      # The moving bars hint, where its own line had no room: only behind an
+      # activity line that is whole with it.
+      if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "$mod_hint_shown" ] && [ "$act_str" = "$activity_line" ]; then
+        activity_visible_width "$act_str"
+        # A letter that may take two cells (a file name in Chinese) is counted
+        # as one, so with any the hint waits: only the line's own signs pass.
+        if hint_width_known "$act_str" && [ $(( REPLY + 2 + ${seg_widths[$mod_hint_idx]:-0} )) -le "$act_cols" ] 2>/dev/null; then
+          act_hint="  ${seg_vals[$mod_hint_idx]}"; mod_hint_shown=1
+        fi
+      fi
     else
       # Activity sharing a line with metrics: trim to the leftover budget.
-      case "${COLUMNS:-}" in
+      case "$act_cols" in
         ''|*[!0-9]*) act_str="$activity_line" ;;
-        *) visible_width "$metric"; budget=$(( COLUMNS - REPLY - 2 ))
-           [ "$budget" -lt 1 ] && budget=1
-           trim_activity "$budget"; act_str="$REPLY" ;;
+        *) visible_width "$metric"; budget=$(( act_cols - REPLY - 2 ))
+           for ix in $line_plan; do
+             [ -n "${seg_above[$ix]:-}" ] || continue
+             visible_width "${seg_vals[$ix]}"; budget=$(( budget + REPLY + 2 ))
+           done
+           # Under 2 cells of room the activity is left out of this line: a
+           # limit that small would give it back whole (see trim_activity).
+           if [ "$budget" -ge 2 ]; then trim_activity "$budget"; act_str="$REPLY"; fi ;;
       esac
     fi
   fi
@@ -3664,9 +4009,24 @@ for ln in 1 2 3; do
   [ -n "$metric" ] && printf '%s' "$metric"
   if [ -n "$act_str" ]; then
     [ -n "$metric" ] && printf '%s' "  "
-    printf '%s%s%s' "${CLR_DIM}" "${act_str}" "${CLR_RESET}"
+    printf '%s%s%s%s' "${CLR_DIM}" "${act_str}" "${CLR_RESET}" "$act_hint"
   fi
 done
+# The hint on a second row of its own, while the bar has only one. It never
+# makes a third.
+if [ -n "$mod_hint_idx" ] && [ -n "$mod_hint_auto" ] && [ -z "$mod_hint_shown" ] && [ "$emitted" = "1" ] \
+  && [ "${seg_widths[$mod_hint_idx]:-0}" -le "$term_width" ] 2>/dev/null; then
+  printf '\n%s' "${seg_vals[$mod_hint_idx]}"; mod_hint_shown=1
+fi
+
+# ── Moving bars hint: its week starts once it was printed ────
+# mod_hint_new: there is no stamp with a time in it yet. mod_hint_shown: this
+# render put the hint out (a narrow one drops it, and then the week has not
+# started). The write comes after the print, with its errors dropped, so it
+# can never change the bar or its exit status.
+if [ -n "$mod_hint_new" ] && [ -n "$mod_hint_shown" ]; then
+  { printf '%s\n' "$NOW_EPOCH" > "$MOD_HINT_FILE"; } 2>/dev/null || true
+fi
 
 # ── Session file (opt-in, session_file=true) ─────────────────
 # Keeps ~/.claude/.statusline-sessions/<session_id>.json up to date for other

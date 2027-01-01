@@ -5,14 +5,20 @@
 
 load test_helper
 
-@test "working directory shows" {
-  # Use the sandbox HOME so the dir is rendered as a literal path.
-  run_statusline '{"cwd":"/tmp/cc-test-dir","display_name":"Sonnet","used_percentage":10,"total_cost_usd":0.10}'
+@test "directory, model, cost, vim mode and agent name render; exceeds_200k_tokens adds nothing" {
+  # exceeds_200k_tokens has no segment any more (long-context premium pricing
+  # was retired). The made-up dir is rendered as a literal path.
+  run_statusline_env '{"cwd":"/tmp/cc-test-dir","display_name":"Haiku","used_percentage":5,"total_cost_usd":1.23,"vim":{"mode":"NORMAL"},"agent":{"name":"my-agent"},"exceeds_200k_tokens":true}' "COLUMNS=200"
   [ "$status" -eq 0 ]
   assert_plain_contains "/tmp/cc-test-dir"
+  assert_plain_contains "Haiku"
+  assert_plain_contains "\$1.23"
+  assert_plain_contains "NORMAL"
+  assert_plain_contains "my-agent"
+  assert_plain_not_contains "200k+"
 }
 
-@test "Windows cwd: JSON-escaped backslashes decode to single backslashes" {
+@test "cwd decoding: Windows and UNC backslashes, ~ for HOME (#75), and no cost segment without a cost" {
   # Claude Code sends Windows paths as valid JSON, escaping each separator as
   # "\\". The bar must decode it back to a single "\" instead of echoing the
   # doubled form. A non-existent path keeps it deterministic (no git runs).
@@ -20,38 +26,28 @@ load test_helper
   [ "$status" -eq 0 ]
   assert_plain_contains 'C:\Users\dev\my-project'
   assert_plain_not_contains 'C:\\Users'
-}
 
-@test "UNC-style cwd with consecutive backslashes decodes correctly" {
+  # No git parts for this one: git would look for the server for seconds.
+  write_conf "show_branch=false" "show_dirty_count=false" "show_ahead_behind=false"
   # "\\\\server\\share" (JSON) -> "\\server\share". Guards the single-pass
   # decoder against off-by-one drift across adjacent escapes.
   run_statusline '{"cwd":"\\\\server\\share\\proj","model":{"display_name":"Opus"},"context_window":{"used_percentage":42}}'
   [ "$status" -eq 0 ]
   assert_plain_contains '\\server\share\proj'
   assert_plain_not_contains '\\\\server'
-}
 
-@test "model name appears" {
-  run_statusline '{"cwd":"/tmp","display_name":"Haiku","used_percentage":5,"total_cost_usd":0.01}'
-  [ "$status" -eq 0 ]
-  assert_plain_contains "Haiku"
-}
-
-@test "cost segment appears when total_cost_usd is non-zero" {
-  run_statusline '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"total_cost_usd":1.23}'
-  [ "$status" -eq 0 ]
-  assert_plain_contains "\$1.23"
-}
-
-@test "cwd under HOME shows as ~/path with no stray backslash (#75)" {
+  write_conf
+  # #75: cwd under HOME shows as ~/path with no stray backslash. This payload
+  # has no total_cost_usd, so there is no dollar sign anywhere.
   run_statusline '{"cwd":"'"${TEST_HOME}"'/proj","display_name":"Sonnet","used_percentage":40}'
   [ "$status" -eq 0 ]
   assert_plain_contains "~/proj"
   assert_plain_not_contains '\~'
+  assert_plain_not_contains "$"
 }
 
 # Finds a comma-decimal locale this machine has (printf rejects "0.5" under
-# it), so the next two tests can run; they skip where none is installed.
+# it), so the next test can run; it skips where none is installed.
 comma_locale() {
   local loc
   for loc in fr_FR.UTF-8 de_DE.UTF-8 fr_CH.UTF-8 fr_FR.utf8 de_DE.utf8; do
@@ -62,44 +58,16 @@ comma_locale() {
   return 1
 }
 
-@test "cost rounds to 2 places under a comma-decimal LANG (#75)" {
+@test "cost rounds to 2 places under a comma-decimal LANG or LC_ALL (#75)" {
   comma_locale || skip "no comma-decimal locale installed"
-  run_statusline_env '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"total_cost_usd":0.3072045}' "LANG=$REPLY"
+  local loc="$REPLY"
+  run_statusline_env '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"total_cost_usd":0.3072045}' "LANG=$loc"
   [ "$status" -eq 0 ]
   assert_plain_contains "\$0.31"
   assert_plain_not_contains "0.3072045"
-}
-
-@test "cost rounds to 2 places under a comma-decimal LC_ALL (#75)" {
-  comma_locale || skip "no comma-decimal locale installed"
-  run_statusline_env '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"total_cost_usd":6.789}' "LC_ALL=$REPLY"
+  run_statusline_env '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"total_cost_usd":6.789}' "LC_ALL=$loc"
   [ "$status" -eq 0 ]
   assert_plain_contains "\$6.79"
-}
-
-@test "cost segment hidden when total_cost_usd is absent" {
-  run_statusline '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40}'
-  [ "$status" -eq 0 ]
-  # No dollar sign anywhere in the plain output
-  assert_plain_not_contains "$"
-}
-
-@test "vim mode segment renders when vim.mode is present" {
-  run_statusline '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"vim":{"mode":"NORMAL"}}'
-  [ "$status" -eq 0 ]
-  assert_plain_contains "NORMAL"
-}
-
-@test "agent name segment renders when agent.name is present" {
-  run_statusline '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"agent":{"name":"my-agent"}}'
-  [ "$status" -eq 0 ]
-  assert_plain_contains "my-agent"
-}
-
-@test "exceeds_200k_tokens no longer renders a segment (long-context premium pricing was retired)" {
-  run_statusline '{"cwd":"/tmp","display_name":"Sonnet","used_percentage":40,"exceeds_200k_tokens":true}'
-  [ "$status" -eq 0 ]
-  assert_plain_not_contains "200k+"
 }
 
 @test "tokens segment shows small output counts exactly, not as 0k (v2.26.0)" {

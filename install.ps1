@@ -81,8 +81,11 @@ try {
   foreach ($f in $runtimeFiles) {
     try {
       Get-RepoFile -Name $f -Dest (Join-Path $stageDir $f)
+      if (!(Get-Item -LiteralPath (Join-Path $stageDir $f)).Length) { throw "Empty file" }
     } catch {
-      if ($f -eq 'statusline-command.sh') {
+      $partial = Join-Path $stageDir $f
+      if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+      if ($f -eq 'statusline-command.sh' -or (Test-Path -LiteralPath (Join-Path $TargetDir $f))) {
         throw "Failed to download $f - aborting (nothing installed). $($_.Exception.Message)"
       }
     }
@@ -129,10 +132,14 @@ try {
   # install it becomes statusline.conf, which the bar runs as shell.
   $confExample = Join-Path $TargetDir 'statusline.conf.example'
   $staged = Join-Path $stageDir 'statusline.conf.example'
-  try { Get-RepoFile -Name 'statusline.conf.example' -Dest $staged } catch { }
-  if (Test-Path $staged) {
+  $templateInstalled = $false
+  try { Get-RepoFile -Name 'statusline.conf.example' -Dest $staged } catch {
+    if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+  }
+  if ((Test-Path $staged) -and (Get-Item -LiteralPath $staged).Length) {
     if (-not $haveSums -or $expected['statusline.conf.example'] -eq (Get-FileHash -Path $staged -Algorithm SHA256).Hash.ToLower()) {
       Move-Item -Path $staged -Destination $confExample -Force
+      $templateInstalled = $true
     } else {
       Write-Host "  Config template skipped (it does not match SHA256SUMS)."
     }
@@ -150,7 +157,7 @@ Write-Host "  Version: $version"
 # one (user config survives updates). Every line is commented, so a fresh copy
 # changes nothing; it just makes the options discoverable and editable.
 $confFile = Join-Path $TargetDir 'statusline.conf'
-if ((Test-Path $confExample) -and -not (Test-Path $confFile)) {
+if ($templateInstalled -and -not (Test-Path $confFile)) {
   Copy-Item -Path $confExample -Destination $confFile -Force
   Write-Host "  Config created: $confFile (commented - edit to customise)"
 } elseif (Test-Path $confFile) {
@@ -177,6 +184,7 @@ $subagentCmd = "node `"$fwdTarget/statusline-subagent.js`""
 # Claude Code draws the agent rows through a mod from 2.1.326 on, and warns
 # that subagentStatusLine is deprecated in favour of mods.
 $modsCapable = $false
+$ccVersion = ''
 try {
   $ccVersion = (& claude --version 2>$null | Select-String -Pattern '\d+\.\d+\.\d+').Matches[0].Value
   $modsCapable = ([version]$ccVersion -ge [version]'2.1.326')
@@ -268,11 +276,87 @@ Remove-Item -Path (Join-Path $TargetDir '.statusline-update-cache') -Force -Erro
 
 Write-Host ''
 Write-Host 'Done! Your status bar should appear automatically.'
+
+# ── The moving bars (an add-on for Claude Code) ──────────────
+# Asked once at the end, and only where a person can answer: a console with a
+# keyboard, no CI and no Claude Code that runs this. It goes to the folder
+# Claude Code itself uses, so with a -TargetDir of your own nothing is asked.
+# $env:STATUSLINE_MOVING_BARS = 'yes' or 'no' answers beforehand.
+$barsMin = '2.1.358'
+$barsSource = 'briansmith80/claude-code-status-bar'
+$barsState = 'tell'   # tell | there | added | failed | quiet
+
+$barsCapable = $false
+try { $barsCapable = ([version]$ccVersion -ge [version]$barsMin) } catch { $barsCapable = $false }
+if ($barsCapable) {
+  $confFile = Join-Path $TargetDir 'statusline.conf'
+  if (Test-Path (Join-Path $TargetDir 'plugins/store/usage-bars_*.json')) {
+    $barsState = 'there'
+  } elseif ((Test-Path $confFile) -and "$env:STATUSLINE_MOVING_BARS" -notmatch '^[yY]') {
+    # show_mod_hint=false: they asked not to hear of it. The last one counts,
+    # as the file is sourced.
+    $hintLine = Select-String -Path $confFile -Pattern '^\s*show_mod_hint=(.*)$' | Select-Object -Last 1
+    if ($hintLine -and $hintLine.Matches[0].Groups[1].Value -match '^["'']?false') { $barsState = 'quiet' }
+  }
+  $ccDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
+  $isUsual = $TargetDir.TrimEnd('\', '/') -eq $ccDir.TrimEnd('\', '/')
+  $barsAnswer = "$env:STATUSLINE_MOVING_BARS"
+  if ($barsState -eq 'tell' -and $isUsual -and -not $barsAnswer -and -not $env:CI -and -not $env:CLAUDECODE `
+      -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    Write-Host ''
+    Write-Host '  There is more: the moving bars. Your context and limits as bars that fill'
+    Write-Host '  while Claude works, above the message box. Click one for a side panel with'
+    Write-Host '  your usage, your agents and all settings.'
+    Write-Host '  It is an add-on from this same project: code of its own that runs inside'
+    Write-Host '  Claude Code. It sends nothing anywhere, and /bars off hides it.'
+    # Where nobody can answer after all, Read-Host throws: that counts as no.
+    try {
+      $barsAnswer = Read-Host '  Add the moving bars too? [Y/n]'
+      if (-not $barsAnswer) { $barsAnswer = 'yes' }
+    } catch { $barsAnswer = 'no' }
+  }
+  if ($barsState -eq 'tell' -and $isUsual -and $barsAnswer -match '^[yY]') {
+    Write-Host ''
+    Write-Host '  Adding the moving bars...'
+    $barsState = 'failed'
+    try {
+      & claude plugin install usage-bars --marketplace $barsSource
+      if ($LASTEXITCODE -ne 0) {
+        # A marketplace that was added earlier can be an older list without
+        # the add-on: fetch the new one and try once more.
+        & claude plugin marketplace update claude-code-status-bar
+        & claude plugin install usage-bars --marketplace $barsSource
+      }
+      if ($LASTEXITCODE -eq 0) { $barsState = 'added' }
+    } catch { $barsState = 'failed' }
+  }
+}
+
 Write-Host ''
-Write-Host '  The agent panel rows (status, elapsed, tokens and tok/s for each subagent)'
-Write-Host '  are a Claude Code mod now. To add them, run in Claude Code 2.1.326 or later:'
-Write-Host '    /plugin marketplace add briansmith80/claude-code-status-bar'
-Write-Host '    /plugin install status-bar-agent-rows@claude-code-status-bar'
-Write-Host ''
+if ($barsState -eq 'added') {
+  Write-Host '  The moving bars are in. Start Claude Code again, then type:'
+  Write-Host '    /bars demo       see them move'
+  Write-Host '    /bars settings   pick what you see'
+  Write-Host '    /bars off        hide them'
+  Write-Host ''
+} elseif ($barsState -eq 'tell' -or $barsState -eq 'failed') {
+  if ($barsState -eq 'failed') {
+    Write-Host '  The moving bars could not be added from here. The status bar works without them.'
+    Write-Host '  To try again, run in Claude Code:'
+  } else {
+    Write-Host '  The moving bars: your context and limits as bars that fill while Claude works,'
+    Write-Host "  above the message box, with a side panel. For Claude Code $barsMin or later."
+    Write-Host '  To add them, run in Claude Code:'
+  }
+  Write-Host '    /plugin install usage-bars --marketplace briansmith80/claude-code-status-bar'
+  Write-Host '  If Claude Code does not find the add-on, type this and try again:'
+  Write-Host '    /plugin marketplace update claude-code-status-bar'
+  Write-Host '  Then type /bars demo. If it shows nothing, start Claude Code again.'
+  Write-Host ''
+  Write-Host "  Only want the rows of the agent list in the status bar's look (2.1.326 or later)?"
+  Write-Host '    /plugin marketplace add briansmith80/claude-code-status-bar'
+  Write-Host '    /plugin install status-bar-agent-rows@claude-code-status-bar'
+  Write-Host ''
+}
 Write-Host '  If it helps you, a star on GitHub helps other people find it:'
 Write-Host '    https://github.com/briansmith80/claude-code-status-bar'

@@ -8,9 +8,11 @@ allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 You are a setup wizard for the user's status bar. Walk them through a short,
 **guided** sequence of choices using the **AskUserQuestion** tool (one question
 group at a time), then write only the non-default settings to
-`~/.claude/statusline.conf`. Be friendly and fast. The whole point is that
+`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf`. Be friendly and fast. The whole point is that
 *Claude Code is the interactive layer* — the user should never hand-edit a file
 unless they want to.
+
+Use the absolute profile printed in Step 1 for every file and command. If the environment changes between shells, set CLAUDE_CONFIG_DIR to that same quoted path before continuing.
 
 Rules for every question:
 - Make the FIRST option the user's CURRENT value (or the default), labelled
@@ -22,16 +24,22 @@ Rules for every question:
 ## Step 1 — Read the current config and orient
 
 ```bash
-conf_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf"
+profile=$(CDPATH= cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" && pwd -P) || exit 1
+echo "Profile: $profile"
+conf_file="$profile/statusline.conf"
 if [ -f "$conf_file" ]; then echo "=== current statusline.conf ==="; cat "$conf_file"; else echo "No config yet — all defaults."; fi
 ```
+
+If the file ends with lines between `# >>> Picked in the settings tab` and
+`# <<<`, those come from the settings tab of the moving bars and win over
+everything above them. Read their values as the current ones.
 
 Summarise the current state in one or two plain sentences (theme, layout, and
 anything already non-default). Then offer to preview the themes live — this is
 the closest thing to a visual picker and it shows each theme's gradient bars:
 
 ```bash
-bash ~/.claude/statusline-command.sh --demo
+bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh" --demo
 ```
 
 ## Step 2 — Run the guided questions (AskUserQuestion)
@@ -103,8 +111,9 @@ sourcing the would-be settings inline:
 env_conf='colour_theme=nord
 usage_forecast=true'
 script="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh"
-tmpdir="$(mktemp -d)"; printf '%s\n' "$env_conf" > "$tmpdir/statusline.conf"
-echo '{"cwd":"/tmp/demo","model":{"display_name":"Opus 4.8 (1M context)"},"context_window":{"used_percentage":78,"context_window_size":1000000,"total_input_tokens":780000},"total_cost_usd":1.23,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":'"$(( $(date +%s) + 5400 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( $(date +%s) + 200000 ))"'}}}' \
+tmpdir="$(mktemp -d)" || exit 1
+printf '%s\n' "$env_conf" > "$tmpdir/statusline.conf"
+echo '{"cwd":"/tmp/demo","model":{"display_name":"Opus 5.6 (1M context)"},"context_window":{"used_percentage":78,"context_window_size":1000000,"total_input_tokens":780000},"total_cost_usd":1.23,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":'"$(( $(date +%s) + 5400 ))"'},"seven_day":{"used_percentage":71,"resets_at":'"$(( $(date +%s) + 200000 ))"'}}}' \
   | CLAUDE_CONFIG_DIR="$tmpdir" COLUMNS=200 bash "$script" 2>/dev/null || true
 rm -rf "$tmpdir"
 ```
@@ -113,10 +122,13 @@ Show the rendered bar, confirm it looks right, then save.
 
 ## Step 4 — Write the diff
 
-Write ONLY the keys that differ from defaults to `~/.claude/statusline.conf`,
+Write ONLY the keys that differ from defaults to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf`,
 one `key=value` per line with a short comment header. PRESERVE any existing keys
 the wizard didn't touch (read the file, merge, write back). Never write a key
 that equals its default — keep the file minimal so future defaults still apply.
+A key that also stands between `# >>> Picked in the settings tab` and `# <<<`
+must be changed there (or taken out there), as those lines win. Put nothing but
+`key=value` lines between the two, and leave the two comment lines as they are.
 
 ## Step 5 — refreshInterval offer (only if pulse/scanner enabled)
 
@@ -140,12 +152,56 @@ console.log("Set statusLine.refreshInterval=3");
 (No Node.js? Edit `settings.json` directly to add `"refreshInterval": 3` inside
 the `statusLine` block.) Tell the user changes take effect on the next response.
 
+## Step 6: Offer the moving bars (only where they can run)
+
+The moving bars are an optional add-on (`usage-bars`): the context
+and the limits as bars above the message box that fill while Claude works. Skip
+this step without a word when any of these three checks says so:
+
+```bash
+claude --version   # older than 2.1.358: skip
+ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/usage-bars_*.json 2>/dev/null   # a file here: already used, skip
+grep -s '^show_mod_hint=' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf" | tail -n 1   # show_mod_hint=false: they asked not to hear of it again, skip
+```
+
+Otherwise ask one AskUserQuestion: "Want to try the moving bars?" with the
+options **Yes, add them**, **Not now**, and **Don't mention it again**.
+
+- **Yes, add them**: run this for them:
+
+  ```bash
+  claude plugin install usage-bars --marketplace briansmith80/claude-code-status-bar
+  ```
+
+  If it says it can't find the plugin, run
+  `claude plugin marketplace update claude-code-status-bar` and then the same
+  line once more: people who added this marketplace earlier can hold an older
+  list without the add-on. If it still fails, give them the line to type in
+  Claude Code: `/plugin install usage-bars --marketplace briansmith80/claude-code-status-bar`
+
+  Then tell them the rest, in these words or close to them:
+  - "Start Claude Code again, then type `/bars demo` to see them move."
+  - `/bars split`, `/bars above` and `/bars under` pick the place, and
+    `/bars settings` opens its settings.
+  - "To go back, type `/bars off`, or remove the add-on in `/plugin`. What you
+    picked in its Settings tab stays in `statusline.conf`: press **Put my old
+    settings back** there first."
+  - Nothing in `statusline.conf` changes until they pick another place or
+    something in its Settings tab.
+  - Only if they have the `status-bar-agent-rows` add-on: both can be installed
+    together, and while the moving bars are on they write the rows of the
+    agent list. `/bars off` gives the rows back to that add-on.
+- **Not now**: change nothing. The question comes again at the next run.
+- **Don't mention it again**: write `show_mod_hint=false` (Step 4's rules), which
+  also takes the one-week `new: moving bars` hint out of the status bar. The
+  third check above then skips this step from the next run on.
+
 ---
 
 ## Appendix — full option reference
 
 For power users who say "show me everything" or want a key the wizard didn't
-cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
+cover. Every key goes in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.conf` as `key=value`.
 
 ### Themes & styling
 - `colour_theme` — `default`, `nord`, `dracula`, `solarized`, `tokyo-night`, `catppuccin`, `matrix`, `mono`. Preview with `--demo`.
@@ -154,7 +210,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 
 ### Layout
 - `layout` — `classic` (default), `three-line`, `stacked`.
-- `line1` / `line2` / `line3` — space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `update`, `activity`.
+- `line1` / `line2` / `line3`: space-separated segment tokens (override the preset, per line). **Quote values with spaces.** `""` hides a row. Tokens: `dir`, `branch`, `model`, `context`, `usage_5h`, `usage_7d`, `usage_promo`, `lines_changed`, `dirty`, `ahead_behind`, `stash`, `pr`, `duration`, `worktree`, `cost`, `cost_rate`, `vim`, `agent`, `effort`, `fast_mode`, `tokens`, `claude_status`, `update`, `mod_hint`, `activity`.
 - `bar_width` (default 10) · `branch_max_length` (default unlimited) · `dir_style` — `auto` (default) / `full` / `basename` · `enable_truncation` (default true) · `max_width`.
 - `use_groups` (default false) · `group_open` / `group_close` (default `[` / `]`).
 
@@ -166,6 +222,7 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 - `usage_forecast` (default true) — ▲time-to-limit warning when on track to hit a limit before reset; quiet otherwise.
 - `usage_scoped` (default true) — swap the weekly bar to a per-model weekly cap ("wk:Fable") when that cap is running higher than the all-models one. Reads the OAuth usage data in the background; fail-silent where unavailable.
 - `show_usage_promo` (default true) — "2x usage (9d4h)" while Anthropic runs a usage promotion for the account, nothing otherwise. Read from Claude Code's own `~/.claude.json`, no request. With custom `line1`/`line2`/`line3`, add the `usage_promo` token.
+- `show_mod_hint` (default true): "new: moving bars", a quiet pointer to the optional moving bars add-on, at the end of the bar or on the row below it. Shows for one week from the first render that really printed it, only on Claude Code 2.1.358 or newer, and never once the add-on was used. It never shortens the folder path or costs another part: without room beside the bar it goes behind the activity line, or on a second row while the bar has only one. End of line 1 in `classic` and `three-line`, end of line 2 in `stacked`. With custom `line1`/`line2`/`line3`, add the `mod_hint` token. `false` = never.
 - `usage_cache_seconds` (default 600) — OAuth usage refresh (fallback 5h/7d numbers on old Claude Code; the scoped-weekly data on new ones).
 - `context_warn_threshold` — `auto` (within 20k tokens of auto-compact, default) or a raw % like 80.
 - `auto_hide` (default true) — hide zero/empty values.
@@ -184,15 +241,15 @@ cover. Every key goes in `~/.claude/statusline.conf` as `key=value`.
 ### Live activity line
 - `activity_colour` (default true) · `activity_ttl_seconds` (default 120) · `activity_fresh_seconds` (default 45) · `activity_pulse` (off) · `activity_scanner` (off, needs `refreshInterval` ~3).
 - `pr_link` (default true) — clickable OSC 8 hyperlink on the PR segment.
-- `subagent_rows` (default true) — false keeps Claude Code's built-in subagent rows.
+- `subagent_rows` (default true): false keeps Claude Code's built-in subagent rows. It counts for both add-ons that write those rows, `status-bar-agent-rows` and the moving bars.
 
 ### Updates
-- `auto_update` (default false) — opt-in: download + install a newer version in the background (atomic, SHA256-verified; never touches statusline.conf or settings.json).
+- `auto_update` (default false) — opt-in: download and install a newer version in the background, checked against the release's SHA256 list. Never changes an existing statusline.conf or settings.json.
 
 ## Final test
 
 ```bash
-echo '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65},"total_cost_usd":1.50}' | bash ~/.claude/statusline-command.sh
+echo '{"cwd":"/tmp","model":{"display_name":"Opus"},"context_window":{"used_percentage":65},"total_cost_usd":1.50}' | bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-command.sh"
 ```
 
 Tell the user the changes take effect after the next Claude Code response.

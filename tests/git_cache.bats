@@ -12,14 +12,21 @@ load test_helper
 
 require_git() { command -v git > /dev/null 2>&1 || skip "git not available"; }
 
+# Git makes the repo once for the whole file; each test gets a copy.
 make_repo() {
-  git -c core.fsmonitor=false init -q -b main "${TEST_HOME}/work"
-  git -C "${TEST_HOME}/work" config user.email t@t
-  git -C "${TEST_HOME}/work" config user.name t
-  echo a > "${TEST_HOME}/work/f.txt"
-  git -C "${TEST_HOME}/work" -c core.fsmonitor=false add f.txt
-  git -C "${TEST_HOME}/work" -c core.fsmonitor=false commit -qm one
-  echo u > "${TEST_HOME}/work/u1.txt"   # one untracked file -> "1 dirty"
+  local first="${BATS_FILE_TMPDIR}/first"
+  if [ ! -f "${first}.done" ]; then
+    git -c core.fsmonitor=false init -q -b main "$first"
+    git -C "$first" config user.email t@t
+    git -C "$first" config user.name t
+    echo a > "${first}/f.txt"
+    git -C "$first" -c core.fsmonitor=false add f.txt
+    git -C "$first" -c core.fsmonitor=false commit -qm one
+    echo u > "${first}/u1.txt"   # one untracked file -> "1 dirty"
+    : > "${first}.done"
+  fi
+  mkdir -p "${TEST_HOME}/work"
+  cp -R "$first/." "${TEST_HOME}/work/"
 }
 
 repo_json() {
@@ -163,8 +170,8 @@ wait_for_file_gone() {
 @test "--dump-config shows git_cache_seconds (default 5) and the git knobs" {
   run env HOME="${TEST_HOME}" bash "${STATUSLINE_SCRIPT}" --dump-config
   [ "$status" -eq 0 ]
-  [[ "$output" == *"git_cache_seconds=5"* ]]
-  [[ "$output" == *"git_timeout=0"* ]]
+  [[ "$output" == *"git_cache_seconds=5"* ]] || return 1
+  [[ "$output" == *"git_timeout=0"* ]] || return 1
   [[ "$output" == *"git_untracked=true"* ]]
 }
 
@@ -283,9 +290,10 @@ wait_for_file_gone() {
   : > "$d/.statusline-update-cache.lock"; : > "$d/.statusline-activity-cache.abcd1234"
   : > "$d/.statusline-node-path"; : > "$d/.statusline-compact-cache"
   mkdir -p "$d/.statusline-autoupdate.lock"
+  touch -t 200001010000 "$d/.statusline-autoupdate.lock"
   run bash -c "printf 'y\nn\n' | HOME='${TEST_HOME}' bash '${STATUSLINE_SCRIPT}' --uninstall"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Removed installed files"* ]]
+  [[ "$output" == *"Removed installed files"* ]] || return 1
   [ ! -e "$d/statusline.conf.example" ]
   [ ! -e "$d/.statusline-git-cache.deadbeef" ]
   [ ! -e "$d/.statusline-git-cache.deadbeef.lock" ]
