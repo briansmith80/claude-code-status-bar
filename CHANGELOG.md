@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.33.0] - 2027-01-01
+
+Keep warm: a new setting in the moving bars. The status bar itself has not changed.
+
+### Added
+
+- **Keep warm** in the moving bars' `Settings` tab (`bars_keep_warm`, off by default): `2`, `4` or `8` hours. Claude's servers keep a chat ready for about an hour. After that your next message has to read all of it again, which costs more. With this on, the add-on asks Claude a hidden one-word question about five minutes before the hour is over, and the chat stays warm. The row says until when (`● Warm 54m, kept till 18:10`).
+
+  In a test with a chat of 84k tokens, the first message after the break wrote 57k tokens anew without it and 73 tokens with it.
+
+  It uses a little of your limits, in each open chat. It pauses at 90% of a limit, and stops by itself when a question didn't help. What it costs and when it does nothing: [Keep warm](mods/moving-bars/README.md#keep-warm).
+
 ## [2.32.0] - 2027-01-01
 
 Moving bars, an optional add-on for Claude Code. The status bar itself has fixes too: its end is no longer cut at some window widths, and tools that had finished no longer show as running.

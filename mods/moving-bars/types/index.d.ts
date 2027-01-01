@@ -28,8 +28,10 @@ export type Known = { says: string; ms: number | null; fails: number }
 export type Turn = { from: number; until: number | null; steps: number; runs: number; files: string[]; isCut: boolean; spent: Partial<Record<Spent, number>>; at: number }
 /** What Claude is doing in this chat, its latest steps, and what is known of its calls, the latest last. `waits` says for what it waits, and `since` when something happened last. */
 export type Busy = { now: Doing[]; steps: Step[]; known: Record<string, Known>; turn: Turn | null; waits: string | null; since: number }
-/** Until when Claude's servers keep this chat ready, for how long they do after each request, and how many tokens they read again once that is over. */
-export type Warmth = { until: number; keeps: number; tokens: number }
+/** Until when Claude's servers keep this chat ready, for how long they do after each request, and how many tokens they read again once that is over. `kept` is until when the mod keeps it warm, where it does. */
+export type Warmth = { until: number; keeps: number; tokens: number; kept?: number }
+/** The nudges that keep a chat warm: when the chat itself was used last, until when the last nudge made it warm, how many failed in a row, and whether there are to be no more. */
+export type Keeping = { from: number; until: number; fails: number; isOver: boolean }
 /**
  * An agent of this chat. `isListed` says that Claude Code's own list has a row for it, and `doing` is its latest word on what it does.
  * `tokens` are those in its context, of the `window` it has. Only one that is over has a `status` that says so.
@@ -58,6 +60,6 @@ export type Mode = 'moving' | 'still' | 'off'
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; demoFrom: number; mode: Mode | null; minute: number; looked: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; updating: Shaped<Updating>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: Side; more: boolean; saved: Shaped<Saved> }
+    'usage-bars': { limits: Shaped<Limit[]>; kinds: Shaped<Limit['kind'][] | null>; modelLimit: Shaped<ModelLimit | null>; context: Shaped<Context | null>; warmth: Shaped<Warmth | null>; keeping: Shaped<Keeping | null>; demoFrom: number; mode: Mode | null; minute: number; looked: number; frame: number; pointed: Shaped<(Card & { surface: string }) | null>; filling: Shaped<Filling | null>; compacting: Shaped<Compacting>; updating: Shaped<Updating>; above: Shaped<Above[]>; lower: Shaped<Lower | null>; raised: Shaped<Raised | null>; busy: Shaped<Busy | null>; helpers: Shaped<Helper[]>; tab: Side; more: boolean; saved: Shaped<Saved> }
   }
 }

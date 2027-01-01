@@ -4,7 +4,7 @@
 // Heard as it happens, so nothing has to be read back.
 
 import type { Busy, Card, Doing, Helper, Spent, Step, Turn, Warmth } from '../types'
-import { WORDS_WIDE } from './card'
+import { timeOf, WORDS_WIDE } from './card'
 import { cellsIn, cutTo as cut, joined } from './cells'
 import type { Run } from './cells'
 import { size } from './reading'
@@ -260,7 +260,7 @@ export const EMOJIS: Record<Spent | 'done' | 'stopped' | 'alarm' | 'failed' | 'f
   done: '✅', stopped: '⛔', alarm: '🚨', failed: '❌', files: '📁', warm: '🔥', cold: '⛄',
 }
 /** A chat with less in it than this costs next to nothing to read again. */
-const WORTH = 20_000
+export const WORTH = 20_000
 /** It empties as the time runs out. */
 const CLOCK = '○◔◑◕●'
 /** How far a command is, by how long the same one took the last time. */
@@ -317,8 +317,11 @@ export function rowAt({ busy: heard, helpers, todo, warmth, columns, look: { the
     const left = warmth.until - now
     const ice = theme.ramp === null ? theme.pace : 'cyan'
     if (left <= 0) return [...sign('cold', paint('❄ ', ice, true)), paint('Cold', ice, true), dim(columns < NARROW ? ' ' : columns < ROOMY ? ': re-reads ' : ': your next message re-reads '), { text: size(warmth.tokens) }]
-    const tell = (text: string): Run => (left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text))
-    return [...sign('warm', tell(`${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} `)), tell(`Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}`)]
+    const { kept } = warmth
+    // While it is kept warm, a short time left is nothing to warn of.
+    const tell = (text: string): Run => (kept === undefined && left < warmth.keeps / 6 ? paint(text, theme.med) : dim(text))
+    const till = kept === undefined || columns < NARROW ? '' : columns < ROOMY ? ', kept' : `, kept till ${timeOf(kept)}`
+    return [...sign('warm', tell(`${[...CLOCK][Math.min(4, Math.ceil((left / warmth.keeps) * 4))]!} `)), tell(`Warm ${left < 60_000 ? lasted(left) : `${Math.floor(left / 60_000)}m`}${till}`)]
   }
 
   /** How long it took, and where most of that went. */

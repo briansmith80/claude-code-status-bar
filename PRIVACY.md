@@ -50,6 +50,10 @@ The only network requests the tool can make are:
 - **Update now** (a button in the moving bars' panel, only when you press it):
   runs the status bar's own `--update` and Claude Code's own plugin update. Both
   download from this project on GitHub.
+- **Keep warm** (`bars_keep_warm`, off by default, a setting of the moving bars):
+  about once an hour, for the hours you picked, Claude Code sends the open chat to
+  Anthropic once more with a one-line question, the same way it sends your own
+  messages. The answer is thrown away. Nothing goes anywhere else.
 - **Claude status check** (`show_claude_status`, off by default, also a switch
   in the moving bars' settings tab): fetches the
   public status page `status.claude.com`. No information about you is sent.
@@ -60,8 +64,9 @@ endpoints.
 ## The add-ons
 
 The two optional add-ons (`usage-bars` and `status-bar-agent-rows`)
-run inside Claude Code and make no network requests of their own. Only the
-moving bars' **Update now** button starts something that does, see above. They read what
+run inside Claude Code and make no network requests of their own. Only two things
+in the moving bars start one, see above: the **Update now** button, and **Keep
+warm** when you switch it on. They read what
 Claude Code tells an add-on about the chat (limits, context, cost, the agent
 list) and the status bar's own settings file. The moving bars also read four
 small files the status bar writes (its version, the newest version it found, the

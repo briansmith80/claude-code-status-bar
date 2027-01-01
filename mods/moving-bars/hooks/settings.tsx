@@ -55,7 +55,8 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
       </Button>
     )
   }
-  const isThere = ({ key, where }: Choice): boolean => (key === 'colours' ? !isPlain : key === 'times' ? kinds?.length !== 0 : where === 'bar' || (isTerminal && hasWords && (key !== 'trouble' || isSet(conf, 'show_claude_status')) && (key !== 'folder' || isSet(conf, 'show_directory'))))
+  // What keeps a chat warm works without the row that tells of it.
+  const isThere = ({ key, where }: Choice): boolean => (key === 'keep' ? true : key === 'colours' ? !isPlain : key === 'times' ? kinds?.length !== 0 : where === 'bar' || (isTerminal && hasWords && (key !== 'trouble' || isSet(conf, 'show_claude_status')) && (key !== 'folder' || isSet(conf, 'show_directory'))))
   const choiceOf = (choice: Choice): RenderElement => (
     <Select key={choice.key} label={choice.name} value={chosenIn(conf, choice)} options={choice.options.map(({ value, label }) => ({ value, label }))} onSelect={value => turns.choose(choice.key, value)} />
   )
@@ -78,7 +79,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
       </Box>
     ))
   }
-  const notesOf = (all: readonly Setting[]): RenderElement[] => all.flatMap(({ name, note }) => (note === undefined ? [] : [<Text dimColor>{`${name}: ${note}`}</Text>]))
+  const notesOf = (all: readonly (Setting | Choice)[]): RenderElement[] => all.flatMap(({ name, note }) => (note === undefined ? [] : [<Text dimColor>{`${name}: ${note}`}</Text>]))
   const basics = SETTINGS.filter(one => one.isBasic && isHere(one))
   const sections = !isMore ? [] : HEADS.map(([where, title]) => {
     const all = SETTINGS.filter(one => one.where === where && !one.isBasic && isHere(one))
@@ -122,7 +123,7 @@ export function settingsOf({ Box, Text, Button, Select }: Pick<ElementTable, 'Bo
       </Box>
       <Box flexDirection="column">
         {switchesOf(basics)}
-        {notesOf(basics)}
+        {notesOf([...basics, ...CHOICES.filter(choice => choice.isBasic && isThere(choice))])}
       </Box>
       <Box>
         <Button key="more" onPress={() => turns.more(!isMore)}>

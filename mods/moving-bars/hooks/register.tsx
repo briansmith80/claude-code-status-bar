@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Updating, Warmth } from '../types'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Keeping, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Updating, Warmth } from '../types'
 import { agentRow, familyOf, isOver, levelOf, namesWide, parentsIn } from './agents'
 import { leftBelow, saidBy, todoOf, toldIn, withoutBars } from './below'
 import { begun, clean, ended, halted, hushed, IDLE, isAtWork, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
@@ -18,6 +18,7 @@ import type { Pace } from './motion'
 import { answered, isSame, joined, leftOut, limitsFrom, shared } from './known'
 import { bashBeside, isThere, newsFrom, newsOf, nowIn, storeOf, whyOf, wordOf } from './news'
 import type { News } from './news'
+import { ASKS, isDue, keepMsIn, keptTill, nudged } from './keep'
 import { PANEL_ROWS, PANEL_WIDE, panelOf, tabsOf } from './panel'
 import { isRunning, promoFrom } from './promo'
 import { readingOf } from './reading'
@@ -73,6 +74,8 @@ const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { sh
 const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-5' })
 /** Null where Claude Code doesn't say. */
 const warmth = atom({ plugin: 'usage-bars', key: 'warmth' } as const, null, { shape: 'warmth-1' })
+/** Null until the chat was nudged. */
+const keeping = atom({ plugin: 'usage-bars', key: 'keeping' } as const, null, { shape: 'keeping-1' })
 const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-3' })
 /** When the agents were last looked at. Their times in the panel go on with it. */
 const looked = atom({ plugin: 'usage-bars', key: 'looked' } as const, 0)
@@ -279,9 +282,41 @@ async function learn($: EngineInterface, heard: readonly Limit[], isAnswered = f
 }
 
 /** Until when the chat is warm. Where Claude Code says nothing of its size, as right after a compact, neither does the row. */
+const warmthOf = (is: SessionPromptCache | undefined): Warmth | null =>
+  is?.expiresAt === undefined || is.recacheTokens === undefined ? null : { until: is.expiresAt, keeps: is.ttl === '1h' ? 3600e3 : 300e3, tokens: is.recacheTokens }
 async function feel($: EngineInterface, is: SessionPromptCache | undefined): Promise<void> {
-  const heard: Warmth | null = is?.expiresAt === undefined || is.recacheTokens === undefined ? null : { until: is.expiresAt, keeps: is.ttl === '1h' ? 3600e3 : 300e3, tokens: is.recacheTokens }
+  const heard = warmthOf(is)
   if (JSON.stringify(heard) !== JSON.stringify(await read($, warmth))) await update($, warmth, () => heard)
+}
+
+/** Whether a person has this chat open. One that a program runs is not kept warm. */
+let isAttended = false
+let isNudging = false
+/** What says whether the chat is kept warm, and until when. */
+async function keepNow($: EngineInterface, now: number): Promise<Parameters<typeof isDue>[0]> {
+  const [{ conf }, warm, was, some, ofModel, picked] = await Promise.all([dressNow($, now), read($, warmth), read($, keeping), read($, limits), read($, modelLimit), modeNow($)])
+  return { warm, keeping: was, ms: isAttended && picked !== 'off' ? keepMsIn(conf) : 0, limits: ofModel === null ? some : [...some, ofModel] }
+}
+/** Once a minute. While Claude works, its own requests keep the chat warm. */
+async function keepWarm($: EngineInterface): Promise<void> {
+  if (isNudging) return
+  isNudging = true
+  try {
+    if (!isDue(await keepNow($, await $.clock.now()), await $.clock.now())) return
+    const [{ promptCache }, info] = await Promise.all([$.session.usage(), $.session.info()])
+    if (info.state?.status !== 'idle' && info.state?.status !== 'waiting') return
+    // Asked anew, as it spends: the chat may have been used or cleared meanwhile, and a computer that slept is late.
+    await feel($, promptCache)
+    const known = await keepNow($, await $.clock.now())
+    const { warm } = known
+    if (warm === null || !isDue(known, await $.clock.now())) return
+    const reply = await $.model.fork({ prompt: ASKS })
+    const after = (await $.session.usage()).promptCache
+    await update($, keeping, (was): Keeping | null => nudged(warm, was, reply, warmthOf(after)))
+    await feel($, after)
+  } finally {
+    isNudging = false
+  }
 }
 
 async function learnFromAnswer($: EngineInterface): Promise<void> {
@@ -805,6 +840,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, split, panel, agents, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
+    isAttended = e.isInteractive
     void takeStock($).catch(() => undefined)
     // An update or a compact that a reload cut off tells nobody how it went, and must not keep the button away.
     void update($, updating, was => (was.is === 'runs' ? { ...was, is: null } : was)).catch(() => undefined)
@@ -816,6 +852,7 @@ export const register: Register = on => {
       // Nothing is drawn that could tell.
       isWatched ??= null
       void lookRound($).catch(() => undefined)
+      void keepWarm($).catch(() => undefined)
     })
 
     return next(e)
@@ -1049,6 +1086,7 @@ export const register: Register = on => {
     const wide = e.props.bodyColumns
     const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents, warm] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers), read($, warmth)]) : [null, null, [], null]
+    const kept = warm === null ? null : keptTill(await keepNow($, now), now)
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
     // Claude Code keeps the status bar's row under the message box, empty or not: so the folder and the numbers can stand there, and the bars need a row less.
@@ -1142,7 +1180,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: counted(agents.filter(one => isAtWork(one) || one.ended !== undefined)).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: counted(agents.filter(one => isAtWork(one) || one.ended !== undefined)).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') && warm !== null ? { ...warm, ...(kept !== null && { kept }) } : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
