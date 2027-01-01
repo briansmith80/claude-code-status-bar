@@ -67,20 +67,25 @@ const USUAL_VALUES: Readonly<Record<string, string>> = {
   icon_set: 'classic',
   use_icons: 'true',
   claude_status_min: 'major',
+  bars_keep_warm: 'off',
 }
 type Option = { value: string; label: string; sets: Readonly<Record<string, string>> }
-/** `odd` is what a value that stands in none of the options comes down to. */
-export type Choice = { key: string; name: string; where: Where; isBasic?: boolean; odd: string; options: readonly Option[] }
+/** `odd` is what a value that stands in none of the options comes down to, and `note` says what the name can't. */
+export type Choice = { key: string; name: string; where: Where; isBasic?: boolean; odd: string; note?: string; options: readonly Option[] }
 export const CHOICES: readonly Choice[] = [
   { key: 'times', name: 'Limit times', where: 'bar', isBasic: true, odd: 'clock', options: [{ value: 'left', label: 'Time left (2h20m)', sets: { usage_label: 'countdown' } }, { value: 'clock', label: 'When it resets (2pm)', sets: { usage_label: 'clock' } }] },
   { key: 'colours', name: 'Bar colours', where: 'bar', isBasic: true, odd: 'flat', options: [{ value: 'theme', label: 'Of the theme', sets: { bar_gradient: 'true' } }, { value: 'heat', label: 'Green to red', sets: { bar_gradient: 'heat' } }, { value: 'flat', label: 'One colour', sets: { bar_gradient: 'false' } }] },
   { key: 'folder', name: 'Folder', where: 'words', odd: 'full', options: [{ value: 'auto', label: 'Short when there is no room', sets: { dir_style: 'auto' } }, { value: 'full', label: 'Always the full path', sets: { dir_style: 'full' } }, { value: 'last', label: 'Only the last folder', sets: { dir_style: 'basename' } }] },
   { key: 'icons', name: 'Icons', where: 'words', odd: 'classic', options: [{ value: 'classic', label: 'Classic', sets: { icon_set: 'classic', use_icons: 'true' } }, { value: 'modern', label: 'Modern', sets: { icon_set: 'modern', use_icons: 'true' } }, { value: 'none', label: 'None', sets: { use_icons: 'false' } }] },
+  // Only known to the moving bars.
+  { key: 'keep', name: 'Keep warm', where: 'work', isBasic: true, odd: 'off', note: 'a hidden question about once an hour, in each open chat. Uses a little of your limits.', options: [{ value: 'off', label: 'Off', sets: { bars_keep_warm: 'off' } }, ...['2', '4', '8'].map(value => ({ value, label: `For ${value} hours`, sets: { bars_keep_warm: value } }))] },
   { key: 'trouble', name: 'Tell me about', where: 'news', odd: 'big', options: [{ value: 'big', label: 'Big trouble only', sets: { claude_status_min: 'major' } }, { value: 'all', label: 'Small trouble too', sets: { claude_status_min: 'minor' } }] },
 ]
 /** What the script makes of a value, where that is another one's. Nothing between the quotes is a value too. */
 const meant = (key: string, value: string): string => (key === 'use_icons' ? String(value === 'true') : key === 'claude_status_min' && value === 'maintenance' ? 'minor' : value)
-export function chosenIn(text: string, { options, odd }: Choice): string {
+export function chosenIn(text: string, { key: name, options, odd }: Choice): string {
+  // This one spends, so a line that only looks like the setting doesn't count.
+  if (name === 'keep' && !isListed(text, 'bars_keep_warm')) return odd
   return options.find(({ sets }) => Object.entries(sets).every(([key, value]) => meant(key, valueIn(text, key) ?? USUAL_VALUES[key]!) === value))?.value ?? odd
 }
 

@@ -430,7 +430,7 @@ for (const [title, held, stands] of [
 }
 
 test('a limit whose window is over is dropped without anyone asking', async ($, on) => {
-  const clock = engine(on, { weekHours: 3 })
+  const clock = engine(on, { weekHours: 2.25 })
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount(band('terminal'))
@@ -438,7 +438,7 @@ test('a limit whose window is over is dropped without anyone asking', async ($, 
   expect(await kinds()).toEqual(['five_hour', 'seven_day'])
   await clock.advance(2 * HOUR + 2000)
   expect(await kinds()).toEqual(['seven_day'])
-  await clock.advance(HOUR)
+  await clock.advance(HOUR / 4)
   expect(await kinds()).toBe(undefined)
   await ui.unmount()
 })

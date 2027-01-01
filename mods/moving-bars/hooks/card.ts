@@ -25,12 +25,12 @@ const alarm = (text: string): Line => ({ text: `▲ ${text}`, isAlarm: true })
 
 /** Less than this ahead, the time alone says which one is meant. */
 const SOON_MS = 20 * 3600e3
-/** `at 17:40`, or `Thu 17:40` when that is days away. */
-export function momentOf(at: number, now: number): string {
+export function timeOf(at: number): string {
   const then = new Date(at)
-  const [hours, minutes] = [then.getHours(), then.getMinutes()].map(n => `${n}`.padStart(2, '0'))
-  return `${at - now < SOON_MS ? 'at' : DAYS[then.getDay()]} ${hours}:${minutes}`
+  return [then.getHours(), then.getMinutes()].map(n => `${n}`.padStart(2, '0')).join(':')
 }
+/** `at 17:40`, or `Thu 17:40` when that is days away. */
+export const momentOf = (at: number, now: number): string => `${at - now < SOON_MS ? 'at' : DAYS[new Date(at).getDay()]} ${timeOf(at)}`
 
 function linesOf(gauge: Gauge, now: number, isHigh: boolean): Line[] {
   if (gauge.kind === 'context') {

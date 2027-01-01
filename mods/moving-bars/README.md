@@ -15,6 +15,7 @@ Needs Claude Code 2.1.358 or newer. **Just the bars:** install this alone. **Eve
 - **Where the time went**, once Claude is done: `✓ Done in 4m12s: tests 2m5s, thinking 1m40s, commands 27s`. Thinking is all the time in which no tool ran, so also the writing of an answer. Turns under 10 seconds get no such list.
 - **A mark for each step**, at the right end of that row (`▁▂▅✗▃`): the higher the mark, the longer the step took, and `✗` is one that failed. Point at one to see which step it was. Beside them stands what came of them since your last message: `4 files changed · 27 commands · 1 failed`. It knows of files that Claude edits with its own tools, not of those a command changes, and what failed and then went well is not counted. In a narrow window you get the names on the left instead, where they fit.
 - **Warm or cold.** Claude's servers keep a chat ready for a while after each request, mostly an hour. Once Claude is done, a small clock shows how much of that is left (`◔ Warm 9m`). After that the next message has to read the whole chat again, which costs more, and the row says how much that is (`❄ Cold: your next message re-reads 170k`). A small chat, under 20k tokens, gets no such note. Switch it off with **Warm or cold** in the settings tab.
+- **Keep warm, if you want it.** Off as it comes. It keeps the chat warm while you are away, for 2, 4 or 8 hours, and the clock says so (`● Warm 54m, kept till 18:10`). [How it works and what it costs](#keep-warm).
 - **Emojis, if you like them.** Off as it comes. Switch on **Emojis** in the settings tab and the row gets a small picture beside its words: `💭 Thinking`, `🔬 npm test`, `🔥 Warm 54m`, `📁 4 files changed`. They look different on each computer, and an old Windows console may show empty boxes. The words stay either way.
 - **Point at a bar and a small card tells you more:** when the limit resets, where an even pace would be and whether it lasts at this speed, or how much room is left before the conversation is compacted. While Claude gives you extra usage, the card of a limit says so too (`2x usage, 6d12h left`). The card of one model's weekly limit adds that what it uses also counts in your weekly limit. In the terminal the card shows in the bottom right corner of the chat, and the name of its bar lights up. Move away and it is gone, and it goes by itself once the pointer has rested for 15 seconds.
 - **Click a bar and a panel opens beside the chat** with all of it at once, plus what fills your context, what this chat cost so far at API prices, and a button to compact the chat. The button asks first. Another click closes the panel.
@@ -93,6 +94,26 @@ It was tried by hand on Windows, in the terminal, in the desktop app's Code tab 
 
 Three bars fit in a terminal of 80 columns, a fourth from about 105. In less room the weekly bar goes first, then the context. With an API key there are no limits, so you see the context alone, from Claude's first answer on.
 
+## Keep warm
+
+Off as it comes. Pick 2, 4 or 8 hours with **Keep warm** in the settings tab, and a chat you leave open stays warm for at least that long after you last used it. Your next message is then cheap, also after lunch.
+
+**How:** about five minutes before the chat goes cold, the add-on asks Claude a hidden question over the same chat: reply with the single word ok. That makes the chat warm for another hour. You don't see it in the chat, and it can't use any tools.
+
+**What it costs:** each question normally reads your chat once at the cheap rate, about a tenth of the normal price at Anthropic's API prices, and that is about once an hour. Coming back to a cold chat costs about twice the normal price for all of it. So if you do come back, it is nearly always cheaper. If you don't, you spent a little for nothing. How much of a plan's limits it takes is not published.
+
+Good to know:
+
+- It counts in every chat you have open, so ten open chats are about ten questions an hour. Close what you don't need.
+- A question while you are away can start a new 5-hour window.
+- Each message of yours starts the hours anew. When they are over, the chat goes cold as usual.
+- It pauses while a limit stands at 90% or more, and with `/bars off`.
+- It does nothing for a small chat (under 20k tokens), or where Claude's servers keep a chat for five minutes only, as so many questions would cost more than they save.
+- It does nothing while Claude waits for your answer to a question or a permission: in the middle of a turn such a question costs nearly the full price. So answer that first.
+- It does not ask after you picked another model, as the new one has nothing kept yet.
+- A question can still cost the full price once, for example after you changed the effort. Then it stops until your next message. One that fails is tried three times.
+- When the computer sleeps past the hour, the chat goes cold. It is not warmed up again, as that would cost the full price.
+
 ## The agent list
 
 When Claude starts agents, Claude Code lists them under the message box, one row each. While the moving bars are on, they write those rows in their own look:
@@ -145,6 +166,7 @@ Click a bar and then `Settings`, or type `/bars settings`. The first page has wh
 - **Look**, **Theme** and **Where** the bars are.
 - **Limit times**: the time left (`2h20m`) or when it resets (`2pm`).
 - **Bar colours**: those of the theme, green to red, or one colour.
+- **Keep warm**: off, or for 2, 4 or 8 hours. [What it does and costs](#keep-warm).
 - A switch each for the three bars, the folder and the git branch, the row of Claude's work, warm or cold, the emojis, the agent list, the time and the cost of the chat, and Claude status.
 
 **More settings** opens the rest below that: a switch for every other part, how the folder is written, the icons, the run-out warning (`▲1h20m`), how much trouble at Claude you want to hear of, and whether the status bar updates by itself. In a low window, scroll down in the panel.
@@ -152,12 +174,12 @@ Click a bar and then `Settings`, or type `/bars settings`. The first page has wh
 Good to know:
 
 - These are the settings of the status bar itself, so they count for the bars above, for the status bar below and in all your chats. The bars above follow at once. A part of the status bar that you switch on shows the next time the status bar runs, within a minute with the usual settings.
-- `Usual` is how it comes. `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows every part. No look touches **Claude status**, **Emojis** or **Update by itself**: those are off until you switch them on yourself.
+- `Usual` is how it comes. `Simple` is one row: the model, its effort and the bars. News still shows below it when there is any, such as an outage at Claude or an update of the status bar. `Full` shows every part. No look touches **Claude status**, **Emojis**, **Keep warm** or **Update by itself**: those are off until you switch them on yourself.
 - **Claude status** warns you of trouble at Claude, and shows nothing while all is well. The status bar then asks the public page `status.claude.com` every few minutes, and sends nothing about you. It is off until you switch it on.
 - The tokens, time and cost of the chat stand on the right, next to the folder, and in the panel. Switch each of them on or off, or switch off **Also next to the folder** to have them in the panel only. `Simple` does just that. With the bars under the message box that switch is called **Also in the status bar** and does the same there.
 - What you pick goes into a few lines of its own at the end of `statusline.conf`. Your own lines stay as they are, and the ones at the end win. Before the first change you get a copy next to it, `statusline.conf.before-settings`.
 - **Undo** takes back your last change, unless another chat has changed something since, and **Put my old settings back** takes those lines out again.
-- Eight settings are only known to the moving bars: `bars_shine`, for the shine, `bars_warm`, for the warm or cold note, `bars_emoji`, for the emojis, `bars_agent_list`, for the list of agents under the message box, `show_tool_counts`, for the files, commands and failures next to the marks, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
+- Nine settings are only known to the moving bars: `bars_shine`, for the shine, `bars_warm`, for the warm or cold note, `bars_keep_warm`, for how many hours a chat is kept warm (`off`, `2`, `4` or `8`), `bars_emoji`, for the emojis, `bars_agent_list`, for the list of agents under the message box, `show_tool_counts`, for the files, commands and failures next to the marks, `show_chat_above`, for the numbers next to the folder, `bars_under`, for the place under the message box, and `words_under`, for `/bars split`. The status bar itself takes no notice of them.
 - The parts and their order in a line can't be moved here. `/claude-code-status-bar:configure` and `line1`, `line2` and `line3` in `statusline.conf` do that.
 - You only get a switch for the limits that your account has, once Claude has answered for the first time.
 - **Agent list in my colours** is for the rows of the agent list under the message box. It is no part of a look: `Simple` and `Full` leave it as it is.
@@ -183,19 +205,20 @@ What can stay behind after an uninstall:
 
 ## What it reads and changes
 
-Nothing about you is sent anywhere, and it never reads your login.
+Nothing about you is sent anywhere, and it never reads your login. The one thing that asks Claude something is **Keep warm**, when you switch it on.
 
 - **It reads** what Claude Code tells every mod about the chat: the limits, the context and the cost. It is also told when you send a message, to take the note about finished agents away, and does nothing with your words. From the status bar's folder it reads `statusline.conf` and four small files the status bar writes there: its version, the newest version it found, the extra usage note and the limits it asked for. It also reads the status bar's own line, to move its words, the list of agents Claude started, to write their rows, and a few variables: your home folder, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `NO_COLOR` and Claude Code's two mouse switches.
 - **It hears each tool call**, and when a shell command starts and ends, to show what Claude is doing: the name of the tool and a few words about it, such as a file's name. It also remembers how long a command took and whether it failed. It keeps all that for this chat only and writes it nowhere. Of a shell command it shows 30 letters at most, and what looks like a password or a token in it is shown as `***`. That catches the usual ways to write one, not every way.
 - **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under`, `/bars above` or `/bars split`. Your own lines are never touched.
 - **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. For that it sets one variable, `STATUSLINE_ABOVE`, with the chat's id and the names of those parts. Programs that Claude Code starts in that chat can see it. It is gone when the chat ends.
 - **It keeps one small file of its own**, through Claude Code: your last limits, which of them it told you about and your `/bars` choice. The file is there from the first time the mod loads. The status bar looks for it, and stops pointing at the moving bars once it is there.
+- **It can ask Claude a hidden question**, only when you switch on **Keep warm**. About once an hour Claude Code then sends this chat to Claude once more, the same way and to the same place as your own messages, with one line after it. The answer is thrown away.
 - **It can compact the chat**, only when you press the button in the panel and say yes.
 - **It can update**, only when you press **Update now** in the panel. It then runs the status bar's own `--update`, which checks what it downloads against `SHA256SUMS` (and says so when it can't), and Claude Code's `claude plugin marketplace update` and `claude plugin update` for itself, which that list does not cover. Both download from GitHub. On Windows it asks `git` where Git Bash is. It starts no other program.
 
 ## Where the numbers come from
 
-From Claude Code itself, so there is no extra login and nothing is sent anywhere. Only the weekly limit of one model comes from the status bar, as Claude Code doesn't tell a mod about it. The mod keeps your last limits, which of them it told you about and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`, and the words after a bar follow `usage_label`, `usage_forecast` and `context_warn_threshold`. With the forecast off, the card and the 90% message still say whether a limit lasts. An open session that has been idle picks up newer limits from your other sessions within a minute.
+From Claude Code itself, so there is no extra login and nothing is sent anywhere for them. Only the weekly limit of one model comes from the status bar, as Claude Code doesn't tell a mod about it. The mod keeps your last limits, which of them it told you about and your `/bars` choice in its own file on your computer, so that all your sessions show the same. The context counts against the size where Claude Code compacts, as `/context` does, which is often smaller than the full window of the model. The maths for the limits is the status bar's own. The colours follow `colour_theme` and `bar_gradient` in `statusline.conf`, and the words after a bar follow `usage_label`, `usage_forecast` and `context_warn_threshold`. With the forecast off, the card and the 90% message still say whether a limit lasts. An open session that has been idle picks up newer limits from your other sessions within a minute.
 
 ## What it doesn't do
 

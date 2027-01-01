@@ -225,10 +225,12 @@ seed_promo() {
   local n=0 key usual got
   while read -r key usual; do
     n=$((n + 1))
+    # Only the mod reads this one.
+    case "$key" in bars_keep_warm) [ "$usual" = off ] && ! grep -q "^${key}=" "$STATUSLINE_SCRIPT" || return 1; continue ;; esac
     got="$(sed -n "s/^${key}=\"\{0,1\}\([a-z]*\)\"\{0,1\}.*/\1/p" "$STATUSLINE_SCRIPT" | head -1)"
     [ "$got" = "$usual" ] || { echo "$key: bash [$got] mod [$usual]"; return 1; }
   done < <(sed -n "/^const USUAL_VALUES/,/^}/s/^  \([a-z_]*\): '\([a-z]*\)',/\1 \2/p" "$MOD/hooks/conf.ts")
-  [ "$n" -eq 6 ]
+  [ "$n" -eq 7 ]
 }
 
 @test "settings tab: the lines of each layout are the bar's" {
@@ -246,7 +248,7 @@ seed_promo() {
   local one two json='{"cwd":"/tmp","display_name":"Opus","used_percentage":12}'
   one="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   mkdir -p "$TEST_HOME/.claude"
-  printf 'bars_shine=false\nbars_warm=false\nbars_emoji=true\nbars_agent_list=false\nshow_tool_counts=false\nshow_chat_above=false\nbars_under=true\nwords_under=true\n' >> "$TEST_HOME/.claude/statusline.conf"
+  printf 'bars_shine=false\nbars_warm=false\nbars_keep_warm=4\nbars_emoji=true\nbars_agent_list=false\nshow_tool_counts=false\nshow_chat_above=false\nbars_under=true\nwords_under=true\n' >> "$TEST_HOME/.claude/statusline.conf"
   two="$(printf '%s' "$json" | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT")"
   [ -n "$one" ] && [ "$one" = "$two" ]
 }

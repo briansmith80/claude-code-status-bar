@@ -838,14 +838,14 @@ test('the switch for the agent rows keeps Claude Code\'s own rows, and is no par
 test('the first page has what most people change, and a button for the rest', async ($, on) => {
   const { ui, clock, press, words } = await tabbed($, on, '', { isMore: false })
   const selects = async (): Promise<string[]> => ((await ui.findAll({ type: 'Select' })) as unknown as { props: { label: string } }[]).map(({ props }) => props.label)
-  expect([await words(), await selects()]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Folder|● Git branch|● Claude's work|● Warm or cold|○ Emojis|● Agent list|● Time|● Cost|○ Claude status|More settings", ['Look', 'Theme', 'Where', 'Limit times', 'Bar colours']])
+  expect([await words(), await selects()]).toEqual(["Usage|Agents|Settings|● Context|● 5-hour limit|● Weekly limit|● Folder|● Git branch|● Claude's work|● Warm or cold|○ Emojis|● Agent list|● Time|● Cost|○ Claude status|More settings", ['Look', 'Theme', 'Where', 'Limit times', 'Bar colours', 'Keep warm']])
   await press('more')
-  expect([/Fewer settings\|● Run-out warning/.test(await words()), (await selects()).slice(5)]).toEqual([true, ['Folder', 'Icons']])
+  expect([/Fewer settings\|● Run-out warning/.test(await words()), (await selects()).slice(6)]).toEqual([true, ['Folder', 'Icons']])
   // What a name can't say stands below it.
   expect(/Run-out warning: ▲1h20m when/.test(await wordsIn(ui))).toBe(true)
   // How much trouble is asked only of who wants to know of any.
   await press('show_claude_status')
-  expect((await selects()).slice(5)).toEqual(['Folder', 'Icons', 'Tell me about'])
+  expect((await selects()).slice(6)).toEqual(['Folder', 'Icons', 'Tell me about'])
   await press('more')
   await clock.settle()
   expect(/More settings/.test(await words())).toBe(true)

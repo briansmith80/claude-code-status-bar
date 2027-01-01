@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache } from 'claude-code'
+import type { ContextCategory, ElementTable, EngineInterface, Register, RenderElement, SessionPromptCache, SessionRateLimit } from 'claude-code'
 
-import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Updating, Warmth } from '../types'
+import type { Above, Busy, Card, Compacting, Context, Filling, Gauge, Helper, Keeping, Limit, Lower, Mode, ModelLimit, Part, Promo, Raised, Saved, Side, Updating, Warmth } from '../types'
 import { agentRow, familyOf, isOver, levelOf, namesWide, parentsIn } from './agents'
 import { leftBelow, saidBy, todoOf, toldIn, withoutBars } from './below'
 import { begun, clean, ended, halted, hushed, IDLE, isAtWork, paused, ran, refused, resumed, started, stopped, uncounted, wentOn } from './busy'
@@ -18,9 +18,11 @@ import type { Pace } from './motion'
 import { answered, isSame, joined, leftOut, limitsFrom, shared } from './known'
 import { bashBeside, isThere, newsFrom, newsOf, nowIn, storeOf, whyOf, wordOf } from './news'
 import type { News } from './news'
+import { ASKS, isDue, keepMsIn, keptTill, nudged } from './keep'
+import type { Known } from './keep'
 import { PANEL_ROWS, PANEL_WIDE, panelOf, tabsOf } from './panel'
 import { isRunning, promoFrom } from './promo'
-import { readingOf } from './reading'
+import { HIGH, readingOf } from './reading'
 import { modelLimitFrom } from './scoped'
 import { settingsOf } from './settings'
 import { styled, wideOf } from './styled'
@@ -73,6 +75,10 @@ const raised = atom({ plugin: 'usage-bars', key: 'raised' } as const, null, { sh
 const busy = atom({ plugin: 'usage-bars', key: 'busy' } as const, null, { shape: 'busy-5' })
 /** Null where Claude Code doesn't say. */
 const warmth = atom({ plugin: 'usage-bars', key: 'warmth' } as const, null, { shape: 'warmth-1' })
+/** Null until the chat was nudged. */
+const keeping = atom({ plugin: 'usage-bars', key: 'keeping' } as const, null, { shape: 'keeping-1' })
+/** The model of the last turn. Another one picked since has nothing to keep warm. */
+const usedModel = atom({ plugin: 'usage-bars', key: 'usedModel' } as const, null)
 const helpers = atom({ plugin: 'usage-bars', key: 'helpers' } as const, [], { shape: 'helpers-3' })
 /** When the agents were last looked at. Their times in the panel go on with it. */
 const looked = atom({ plugin: 'usage-bars', key: 'looked' } as const, 0)
@@ -279,9 +285,61 @@ async function learn($: EngineInterface, heard: readonly Limit[], isAnswered = f
 }
 
 /** Until when the chat is warm. Where Claude Code says nothing of its size, as right after a compact, neither does the row. */
+const warmthOf = (is: SessionPromptCache | undefined): Warmth | null =>
+  is?.expiresAt === undefined || is.recacheTokens === undefined ? null : { until: is.expiresAt, keeps: is.ttl === '1h' ? 3600e3 : 300e3, tokens: is.recacheTokens }
 async function feel($: EngineInterface, is: SessionPromptCache | undefined): Promise<void> {
-  const heard: Warmth | null = is?.expiresAt === undefined || is.recacheTokens === undefined ? null : { until: is.expiresAt, keeps: is.ttl === '1h' ? 3600e3 : 300e3, tokens: is.recacheTokens }
+  const heard = warmthOf(is)
   if (JSON.stringify(heard) !== JSON.stringify(await read($, warmth))) await update($, warmth, () => heard)
+}
+
+/** Claude Code tells it once a turn is over. While Claude waits for the person in the middle of one, it has to be asked. */
+const feelNow = async ($: EngineInterface): Promise<void> => feel($, (await $.session.usage()).promptCache)
+
+/** Whether a person has this chat open. One that a program runs is not kept warm. */
+let isAttended = false
+let isNudging = false
+/** Goes up with each turn and each other chat in this window: what was found out before that no longer counts. */
+let uses = 0
+/** Whether any limit is nearly used up, also one that has no bar here. One whose window is over says nothing any more. */
+const isFull = (all: readonly SessionRateLimit[], now: number): boolean => all.some(({ percentUsed, resetsAt }) => percentUsed >= HIGH && !(resetsAt !== undefined && Date.parse(resetsAt) <= now))
+let rates: readonly SessionRateLimit[] = []
+/** What the row tells of it, as far as it is known here. */
+async function keepNow($: EngineInterface, now: number): Promise<Known> {
+  const [{ conf }, warm, was, some, ofModel, picked, used] = await Promise.all([dressNow($, now), read($, warmth), read($, keeping), read($, limits), read($, modelLimit), modeNow($), read($, usedModel)])
+  const ms = isAttended && picked !== 'off' && !isFull(rates, now) ? keepMsIn(conf) : 0
+  const isOther = ms > 0 && used !== null && (await $.session.model()) !== used
+  return { warm, keeping: was, ms: isOther ? 0 : ms, limits: ofModel === null ? some : [...some, ofModel] }
+}
+/** Once a minute, between two turns. In the middle of one the question reads most of the chat at the full price (measured with a question open: 81k tokens in full, in a chat of 64k), so a chat that waits for an answer goes cold. */
+async function keepWarm($: EngineInterface): Promise<void> {
+  // Switched off, as it mostly is, it must cost nothing. The minute's look has just read the settings.
+  if (isNudging || !isAttended || keepMsIn((await dressNow($, await $.clock.now())).conf) === 0) return
+  isNudging = true
+  try {
+    if (!isDue(await keepNow($, await $.clock.now()), await $.clock.now())) return
+    // It spends, so all is asked anew: another chat may have switched it off, or used up a limit. What changes fastest comes last.
+    const before = uses
+    dress = undefined
+    const [[, cached], kept, shares] = await Promise.all([readKept($, 'statusline.conf', '.statusline-usage-cache'), $.store.get('mode'), $.store.get('limits')])
+    if (modeOf(kept) === 'off') return
+    const known = await keepNow($, await $.clock.now())
+    const now = await $.clock.now()
+    const ofModel = modelLimitFrom(cached!, '', now)
+    const status = (await $.session.info()).state?.status
+    const { promptCache, rateLimits } = await $.session.usage()
+    const warm = warmthOf(promptCache)
+    rates = rateLimits
+    if (uses !== before || watching !== undefined || status !== 'idle' || isFull(rates, now) || warm === null || promptCache?.isWarm !== true) return
+    if (!isDue({ ...known, warm, limits: [...known.limits, ...shared(shares), ...(ofModel === null ? [] : [ofModel])] }, now)) return
+    const reply = await $.model.fork({ prompt: ASKS })
+    const after = (await $.session.usage().catch(() => undefined))?.promptCache
+    const then = await $.clock.now()
+    // Used meanwhile, by the person or with another chat: then the hours start anew from there.
+    await update($, keeping, (was): Keeping | null => (uses !== before ? null : nudged(warm, was, reply, warmthOf(after), then)))
+    if (after !== undefined) await feel($, after)
+  } finally {
+    isNudging = false
+  }
 }
 
 async function learnFromAnswer($: EngineInterface): Promise<void> {
@@ -370,6 +428,7 @@ async function takeStock($: EngineInterface): Promise<void> {
   // The end of a turn is not heard during a reload.
   if ((await $.session.info().catch(() => undefined))?.state?.status === 'idle') change($, (is, now) => stopped(resumed(is, now), now), false)
   const { rateLimits, promptCache } = await $.session.usage()
+  rates = rateLimits
   await feel($, promptCache)
   // How old these are is not said: they may be from before a reload.
   await learn($, limitsFrom(rateLimits, 0))
@@ -805,6 +864,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'bars', description: 'Moving context and usage bars: on, still, off, under, above, split, panel, agents, settings or demo', immediate: true }).catch(() => undefined)
     isInPanel = e.surface === 'vscode'
+    isAttended = e.isInteractive
     void takeStock($).catch(() => undefined)
     // An update or a compact that a reload cut off tells nobody how it went, and must not keep the button away.
     void update($, updating, was => (was.is === 'runs' ? { ...was, is: null } : was)).catch(() => undefined)
@@ -815,7 +875,11 @@ export const register: Register = on => {
     everyMinute = $.clock.every(EVERY_MS, () => {
       // Nothing is drawn that could tell.
       isWatched ??= null
-      void lookRound($).catch(() => undefined)
+      // One after the other: what other chats heard counts here too.
+      void lookRound($)
+        .catch(() => undefined)
+        .then(() => keepWarm($))
+        .catch(() => undefined)
     })
 
     return next(e)
@@ -831,7 +895,9 @@ export const register: Register = on => {
 
   // A `/clear` or a resume forgets every number here, and starts no session.
   on('session.load', async ($, e, next) => {
+    uses += 1
     const done = await next(e)
+    uses += 1
     written = undefined
     raisedAs = undefined
     loweredAs = undefined
@@ -844,6 +910,7 @@ export const register: Register = on => {
     watching?.cancel()
     watching = e.status === 'busy' ? $.clock.every(WATCH_MS, () => weigh($)) : undefined
     if (e.status === 'busy') hasWorked = true
+    if (e.status === 'waiting') void feelNow($).catch(() => undefined)
     // The turn says itself when it starts and ends. Where nobody heard that, this does.
     const why = e.waitingFor ?? ''
     // A dialog that the person opened is no question of Claude's.
@@ -875,6 +942,7 @@ export const register: Register = on => {
     }
   })
   on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) uses += 1
     if (e.agentId === undefined) change($, begun)
     return next(e)
   })
@@ -882,6 +950,7 @@ export const register: Register = on => {
     // By Esc, or by an error.
     const isCut = e.reason !== 'answer'
     if (e.agentId === undefined) change($, (is, now) => stopped(is, now, isCut), false)
+    if (e.agentId === undefined) void $.session.model().then(is => update($, usedModel, () => is)).catch(() => undefined)
     if (e.agentId === undefined && !isCut) void learnFromAnswer($).catch(() => undefined)
     return next(e)
   })
@@ -907,6 +976,7 @@ export const register: Register = on => {
 
   // Pushed after each turn, and when a window moves a whole point.
   on('session.measure', async ($, e, next) => {
+    rates = e.rateLimits
     if (e.changed.includes('context')) weigh($)
     if (e.changed.includes('promptCache')) await feel($, e.promptCache)
     await learn($, limitsFrom(e.rateLimits, 0))
@@ -1049,6 +1119,7 @@ export const register: Register = on => {
     const wide = e.props.bodyColumns
     const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents, warm] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers), read($, warmth)]) : [null, null, [], null]
+    const kept = warm === null || (doing !== null && doing.waits !== null) ? null : keptTill({ ...(await keepNow($, now)), warm }, now)
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
     // Claude Code keeps the status bar's row under the message box, empty or not: so the folder and the numbers can stand there, and the bars need a row less.
@@ -1142,7 +1213,7 @@ export const register: Register = on => {
         {!isLowered && under.length > 0 && <Box height={1}>{drawn(under)}</Box>}
         {hasBusy &&
           (isLive ? (
-            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: counted(agents.filter(one => isAtWork(one) || one.ended !== undefined)).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') ? warm : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
+            <Client key="activity" module="./activity.tsx" width="100%" height={1} props={{ busy: doing, helpers: counted(agents.filter(one => isAtWork(one) || one.ended !== undefined)).map(one => ({ ...one, isListed: one.isListed === true && !(e.surface === 'terminal' && isListHidden(conf, hasBar)), ...(!isSet(conf, 'show_cost') && { usd: null }) })), todo: words === null ? '' : todoOf(words.busy), warmth: isSet(conf, 'bars_warm') && warm !== null ? { ...warm, ...(kept !== null && { kept }) } : null, columns: wide, look, hasCounts, hasEmoji: isSet(conf, 'bars_emoji'), isPlain, isStill }} />
           ) : (
             <Box height={1}>{drawn(styled(written))}</Box>
           ))}
