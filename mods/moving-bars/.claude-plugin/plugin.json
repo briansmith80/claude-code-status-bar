@@ -1,6 +1,6 @@
 {
   "name": "usage-bars",
-  "version": "2.33.0",
+  "version": "2.33.1",
   "description": "Moving bars for your context window, 5-hour limit and weekly limit: they fill smoothly and pulse when you are going too fast or the chat is about to be compacted. Above the message box with cards, a panel and a settings tab, or inside the status bar under it. They also write the rows of Claude Code's agent list. In the terminal and the desktop app's Code tab, and as still bars in VS Code. Needs Claude Code 2.1.358 or newer.",
   "author": {
     "name": "briansmith80",
