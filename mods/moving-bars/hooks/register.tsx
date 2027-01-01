@@ -19,9 +19,10 @@ import { answered, isSame, joined, leftOut, limitsFrom, shared } from './known'
 import { bashBeside, isThere, newsFrom, newsOf, nowIn, storeOf, whyOf, wordOf } from './news'
 import type { News } from './news'
 import { ASKS, isDue, keepMsIn, keptTill, nudged } from './keep'
+import type { Known } from './keep'
 import { PANEL_ROWS, PANEL_WIDE, panelOf, tabsOf } from './panel'
 import { isRunning, promoFrom } from './promo'
-import { readingOf } from './reading'
+import { HIGH, readingOf } from './reading'
 import { modelLimitFrom } from './scoped'
 import { settingsOf } from './settings'
 import { styled, wideOf } from './styled'
@@ -289,31 +290,47 @@ async function feel($: EngineInterface, is: SessionPromptCache | undefined): Pro
   if (JSON.stringify(heard) !== JSON.stringify(await read($, warmth))) await update($, warmth, () => heard)
 }
 
+/** Claude Code tells it once a turn is over. While Claude waits for the person in the middle of one, it has to be asked. */
+const feelNow = async ($: EngineInterface): Promise<void> => feel($, (await $.session.usage()).promptCache)
+
 /** Whether a person has this chat open. One that a program runs is not kept warm. */
 let isAttended = false
 let isNudging = false
-/** What says whether the chat is kept warm, and until when. */
-async function keepNow($: EngineInterface, now: number): Promise<Parameters<typeof isDue>[0]> {
+/** Goes up with each turn and each other chat in this window: what was found out before that no longer counts. */
+let uses = 0
+/** The model of the last turn. Another one picked since has nothing to keep warm. */
+let usedModel: string | undefined
+/** What the row tells of it, as far as it is known here. */
+async function keepNow($: EngineInterface, now: number): Promise<Known> {
   const [{ conf }, warm, was, some, ofModel, picked] = await Promise.all([dressNow($, now), read($, warmth), read($, keeping), read($, limits), read($, modelLimit), modeNow($)])
   return { warm, keeping: was, ms: isAttended && picked !== 'off' ? keepMsIn(conf) : 0, limits: ofModel === null ? some : [...some, ofModel] }
 }
-/** Once a minute. While Claude works, its own requests keep the chat warm. */
+/** Once a minute, between two turns. In the middle of one the question reads most of the chat at the full price (measured with a question open: 81k tokens in full, in a chat of 64k), so a chat that waits for an answer goes cold. */
 async function keepWarm($: EngineInterface): Promise<void> {
   if (isNudging) return
   isNudging = true
   try {
     if (!isDue(await keepNow($, await $.clock.now()), await $.clock.now())) return
-    const [{ promptCache }, info] = await Promise.all([$.session.usage(), $.session.info()])
-    if (info.state?.status !== 'idle' && info.state?.status !== 'waiting') return
-    // Asked anew, as it spends: the chat may have been used or cleared meanwhile, and a computer that slept is late.
-    await feel($, promptCache)
+    // It spends, so all is asked anew: another chat may have switched it off, or used up a limit. What changes fastest comes last.
+    const before = uses
+    dress = undefined
+    const [[, cached], mode, shares, model] = await Promise.all([readKept($, 'statusline.conf', '.statusline-usage-cache'), $.store.get('mode'), $.store.get('limits'), $.session.model()])
+    if (modeOf(mode) === 'off' || (usedModel !== undefined && model !== usedModel)) return
     const known = await keepNow($, await $.clock.now())
-    const { warm } = known
-    if (warm === null || !isDue(known, await $.clock.now())) return
+    const now = await $.clock.now()
+    const ofModel = modelLimitFrom(cached!, '', now)
+    const status = (await $.session.info()).state?.status
+    const { promptCache, rateLimits } = await $.session.usage()
+    const warm = warmthOf(promptCache)
+    // Any limit at all, also one that has no bar here. One whose window is over says nothing any more.
+    const isFull = rateLimits.some(({ percentUsed, resetsAt }) => percentUsed >= HIGH && !(resetsAt !== undefined && Date.parse(resetsAt) <= now))
+    if (uses !== before || watching !== undefined || status !== 'idle' || isFull || warm === null || promptCache?.isWarm !== true) return
+    if (!isDue({ ...known, warm, limits: [...known.limits, ...shared(shares), ...(ofModel === null ? [] : [ofModel])] }, now)) return
     const reply = await $.model.fork({ prompt: ASKS })
-    const after = (await $.session.usage()).promptCache
-    await update($, keeping, (was): Keeping | null => nudged(warm, was, reply, warmthOf(after)))
-    await feel($, after)
+    const after = (await $.session.usage().catch(() => undefined))?.promptCache
+    // Used meanwhile, by the person or with another chat: then the hours start anew from there.
+    await update($, keeping, (was): Keeping | null => (uses !== before ? null : nudged(warm, was, reply, warmthOf(after))))
+    if (after !== undefined) await feel($, after)
   } finally {
     isNudging = false
   }
@@ -851,8 +868,11 @@ export const register: Register = on => {
     everyMinute = $.clock.every(EVERY_MS, () => {
       // Nothing is drawn that could tell.
       isWatched ??= null
-      void lookRound($).catch(() => undefined)
-      void keepWarm($).catch(() => undefined)
+      // One after the other: what other chats heard counts here too.
+      void lookRound($)
+        .catch(() => undefined)
+        .then(() => keepWarm($))
+        .catch(() => undefined)
     })
 
     return next(e)
@@ -868,7 +888,10 @@ export const register: Register = on => {
 
   // A `/clear` or a resume forgets every number here, and starts no session.
   on('session.load', async ($, e, next) => {
+    uses += 1
     const done = await next(e)
+    uses += 1
+    usedModel = undefined
     written = undefined
     raisedAs = undefined
     loweredAs = undefined
@@ -881,6 +904,7 @@ export const register: Register = on => {
     watching?.cancel()
     watching = e.status === 'busy' ? $.clock.every(WATCH_MS, () => weigh($)) : undefined
     if (e.status === 'busy') hasWorked = true
+    if (e.status === 'waiting') void feelNow($).catch(() => undefined)
     // The turn says itself when it starts and ends. Where nobody heard that, this does.
     const why = e.waitingFor ?? ''
     // A dialog that the person opened is no question of Claude's.
@@ -912,6 +936,7 @@ export const register: Register = on => {
     }
   })
   on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) uses += 1
     if (e.agentId === undefined) change($, begun)
     return next(e)
   })
@@ -919,6 +944,7 @@ export const register: Register = on => {
     // By Esc, or by an error.
     const isCut = e.reason !== 'answer'
     if (e.agentId === undefined) change($, (is, now) => stopped(is, now, isCut), false)
+    if (e.agentId === undefined) void $.session.model().then(is => (usedModel = is)).catch(() => undefined)
     if (e.agentId === undefined && !isCut) void learnFromAnswer($).catch(() => undefined)
     return next(e)
   })
@@ -1086,7 +1112,7 @@ export const register: Register = on => {
     const wide = e.props.bodyColumns
     const known = fitting(told, wide).bars.map(({ bar }) => bar.kind)
     const [words, doing, agents, warm] = isThere && known.length > 0 ? await Promise.all([read($, raised), read($, busy), read($, helpers), read($, warmth)]) : [null, null, [], null]
-    const kept = warm === null ? null : keptTill(await keepNow($, now), now)
+    const kept = warm === null || (doing !== null && doing.waits !== null) ? null : keptTill({ ...(await keepNow($, now)), warm }, now)
     hasHeard = doing !== null
     // A row each while there are any: the bars, the words, what Claude is doing, and the gap last.
     // Claude Code keeps the status bar's row under the message box, empty or not: so the folder and the numbers can stand there, and the bars need a row less.

@@ -52,8 +52,8 @@ The only network requests the tool can make are:
   download from this project on GitHub.
 - **Keep warm** (`bars_keep_warm`, off by default, a setting of the moving bars):
   about once an hour, for the hours you picked, Claude Code sends the open chat to
-  Anthropic once more with a one-line question, the same way it sends your own
-  messages. The answer is thrown away. Nothing goes anywhere else.
+  Claude once more with a one-line question, the same way and to the same place
+  as your own messages. The answer is thrown away. Nothing goes anywhere else.
 - **Claude status check** (`show_claude_status`, off by default, also a switch
   in the moving bars' settings tab): fetches the
   public status page `status.claude.com`. No information about you is sent.

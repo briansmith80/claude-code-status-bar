@@ -96,20 +96,22 @@ Three bars fit in a terminal of 80 columns, a fourth from about 105. In less roo
 
 ## Keep warm
 
-Off as it comes. Pick 2, 4 or 8 hours with **Keep warm** in the settings tab, and a chat you leave open stays warm for that long after Claude's last answer. Your next message is then cheap, also after lunch.
+Off as it comes. Pick 2, 4 or 8 hours with **Keep warm** in the settings tab, and a chat you leave open stays warm for at least that long after you last used it. Your next message is then cheap, also after lunch.
 
 **How:** about five minutes before the chat goes cold, the add-on asks Claude a hidden question over the same chat: reply with the single word ok. That makes the chat warm for another hour. You don't see it in the chat, and it can't use any tools.
 
-**What it costs:** each question reads your chat once at the cheap rate, about a tenth of the normal price at Anthropic's API prices, and that is about once an hour. Coming back to a cold chat costs about twice the normal price for all of it. So if you do come back, it is nearly always cheaper. If you don't, you spent a little for nothing. How much of a plan's limits it takes is not published.
+**What it costs:** each question normally reads your chat once at the cheap rate, about a tenth of the normal price at Anthropic's API prices, and that is about once an hour. Coming back to a cold chat costs about twice the normal price for all of it. So if you do come back, it is nearly always cheaper. If you don't, you spent a little for nothing. How much of a plan's limits it takes is not published.
 
 Good to know:
 
-- It counts in every chat you have open, so ten open chats are ten questions an hour. Close what you don't need.
+- It counts in every chat you have open, so ten open chats are about ten questions an hour. Close what you don't need.
 - A question while you are away can start a new 5-hour window.
 - Each message of yours starts the hours anew. When they are over, the chat goes cold as usual.
 - It pauses while a limit stands at 90% or more, and with `/bars off`.
 - It does nothing for a small chat (under 20k tokens), or where Claude's servers keep a chat for five minutes only, as so many questions would cost more than they save.
-- When a question didn't help, because Claude had to read the chat at the full price after all, it stops until your next message. One that fails is tried three times.
+- It does nothing while Claude waits for your answer to a question or a permission: in the middle of a turn such a question costs nearly the full price. So answer that first.
+- It does not ask after you picked another model, as the new one has nothing kept yet.
+- A question can still cost the full price once, for example after you changed the effort. Then it stops until your next message. One that fails is tried three times.
 - When the computer sleeps past the hour, the chat goes cold. It is not warmed up again, as that would cost the full price.
 
 ## The agent list
@@ -210,7 +212,7 @@ Nothing about you is sent anywhere, and it never reads your login. The one thing
 - **It writes `statusline.conf`**, and only when you pick something in the settings tab or type `/bars under`, `/bars above` or `/bars split`. Your own lines are never touched.
 - **It tells the status bar which parts stand above the message box**, so the status bar leaves them out. For that it sets one variable, `STATUSLINE_ABOVE`, with the chat's id and the names of those parts. Programs that Claude Code starts in that chat can see it. It is gone when the chat ends.
 - **It keeps one small file of its own**, through Claude Code: your last limits, which of them it told you about and your `/bars` choice. The file is there from the first time the mod loads. The status bar looks for it, and stops pointing at the moving bars once it is there.
-- **It can ask Claude a hidden question**, only when you switch on **Keep warm**. Claude Code then sends this chat to Anthropic once more, as it does with each message of yours, with one line after it. The answer is thrown away.
+- **It can ask Claude a hidden question**, only when you switch on **Keep warm**. About once an hour Claude Code then sends this chat to Claude once more, the same way and to the same place as your own messages, with one line after it. The answer is thrown away.
 - **It can compact the chat**, only when you press the button in the panel and say yes.
 - **It can update**, only when you press **Update now** in the panel. It then runs the status bar's own `--update`, which checks what it downloads against `SHA256SUMS` (and says so when it can't), and Claude Code's `claude plugin marketplace update` and `claude plugin update` for itself, which that list does not cover. Both download from GitHub. On Windows it asks `git` where Git Bash is. It starts no other program.
 

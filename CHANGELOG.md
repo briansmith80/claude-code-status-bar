@@ -12,7 +12,7 @@ Keep warm: a new setting in the moving bars. The status bar itself has not chang
 
   In a test with a chat of 84k tokens, the first message after the break wrote 57k tokens anew without it and 73 tokens with it.
 
-  It uses a little of your limits, in each open chat. It pauses at 90% of a limit, and stops by itself when a question didn't help. What it costs and when it does nothing: [Keep warm](mods/moving-bars/README.md#keep-warm).
+  It uses a little of your limits, in each open chat. It pauses at 90% of a limit you have, and stops by itself when a question didn't help. What it costs and when it does nothing: [Keep warm](mods/moving-bars/README.md#keep-warm).
 
 ## [2.32.0] - 2027-01-01
 

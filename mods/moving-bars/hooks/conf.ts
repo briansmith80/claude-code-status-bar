@@ -78,12 +78,14 @@ export const CHOICES: readonly Choice[] = [
   { key: 'folder', name: 'Folder', where: 'words', odd: 'full', options: [{ value: 'auto', label: 'Short when there is no room', sets: { dir_style: 'auto' } }, { value: 'full', label: 'Always the full path', sets: { dir_style: 'full' } }, { value: 'last', label: 'Only the last folder', sets: { dir_style: 'basename' } }] },
   { key: 'icons', name: 'Icons', where: 'words', odd: 'classic', options: [{ value: 'classic', label: 'Classic', sets: { icon_set: 'classic', use_icons: 'true' } }, { value: 'modern', label: 'Modern', sets: { icon_set: 'modern', use_icons: 'true' } }, { value: 'none', label: 'None', sets: { use_icons: 'false' } }] },
   // Only known to the moving bars.
-  { key: 'keep', name: 'Keep warm', where: 'work', isBasic: true, odd: 'off', note: 'about once an hour it asks Claude a hidden question of one word, in each open chat. Your next message is then cheap. It uses a little of your limits.', options: [{ value: 'off', label: 'Off', sets: { bars_keep_warm: 'off' } }, ...['2', '4', '8'].map(value => ({ value, label: `${value} hours after the last answer`, sets: { bars_keep_warm: value } }))] },
+  { key: 'keep', name: 'Keep warm', where: 'work', isBasic: true, odd: 'off', note: 'about once an hour it asks Claude a hidden question of one word, in each open chat. Your next message is then cheap. It uses a little of your limits.', options: [{ value: 'off', label: 'Off', sets: { bars_keep_warm: 'off' } }, ...['2', '4', '8'].map(value => ({ value, label: `For ${value} hours`, sets: { bars_keep_warm: value } }))] },
   { key: 'trouble', name: 'Tell me about', where: 'news', odd: 'big', options: [{ value: 'big', label: 'Big trouble only', sets: { claude_status_min: 'major' } }, { value: 'all', label: 'Small trouble too', sets: { claude_status_min: 'minor' } }] },
 ]
 /** What the script makes of a value, where that is another one's. Nothing between the quotes is a value too. */
 const meant = (key: string, value: string): string => (key === 'use_icons' ? String(value === 'true') : key === 'claude_status_min' && value === 'maintenance' ? 'minor' : value)
-export function chosenIn(text: string, { options, odd }: Choice): string {
+export function chosenIn(text: string, { key: name, options, odd }: Choice): string {
+  // This one spends, so a line that only looks like the setting doesn't count.
+  if (name === 'keep' && !isListed(text, 'bars_keep_warm')) return odd
   return options.find(({ sets }) => Object.entries(sets).every(([key, value]) => meant(key, valueIn(text, key) ?? USUAL_VALUES[key]!) === value))?.value ?? odd
 }
 

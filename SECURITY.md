@@ -30,8 +30,8 @@ This is a local bash status line (the Node.js helpers are optional). Key points:
   and the opt-in Claude status check. All run in detached
   background subshells. An update downloads files too: `--update`, the opt-in
   `auto_update`, or **Update now** in the moving bars add-on. That add-on's
-  **Keep warm** (off by default) has Claude Code send the open chat to Anthropic
-  about once an hour, as your own messages do.
+  **Keep warm** (off by default) has Claude Code send the open chat to Claude
+  about once an hour, the same way and to the same place as your own messages.
 - **A project's git settings are not trusted:** the bar shows the branch of
   whatever folder Claude Code is in, so git runs read-only, without fetching,
   and the project's files are not read when its own config names a filter, or
