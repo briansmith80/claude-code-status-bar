@@ -206,7 +206,7 @@ There are a lot of Claude Code status lines now, and the big ones are good. This
 
 ## Updating
 
-`↑ <version>` in the bar means there is a new one. With the moving bars, click it and then **Update now**: that updates both. Or from a shell:
+`↑ <version>` in the bar means there is a new one. With the moving bars, click it and then **Update now**: that updates both. When it says `ready, restart Claude Code`, the new version is installed and only needs that. Or from a shell:
 
 ```bash
 bash ~/.claude/statusline-command.sh --update
@@ -289,9 +289,9 @@ All of it, and how to report a problem: [SECURITY.md](SECURITY.md). What is stor
 
 ## Changelog
 
+- **2.33.1**: the moving bars tell an open chat when a new version is installed and only needs a restart.
 - **2.33.0**: **Keep warm** in the moving bars: a chat you leave open can stay warm for 2, 4 or 8 hours. Off until you pick it.
 - **2.32.0**: the [moving bars](#moving-bars), with a side panel, a settings tab and an update button. The end of the status bar is no longer cut at some window widths.
-- **2.31.1**: the context bar counts right again on Claude Code 2.1.336 and newer.
 
 All of it: [CHANGELOG.md](CHANGELOG.md).
 

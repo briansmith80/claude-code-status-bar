@@ -37,6 +37,22 @@ export function newsFrom(found: string, bar: string, mod: string | null, now: nu
 /** The store that a mod in this folder came from. Null for a copy that somebody put there by hand, which no store can bring up to date. */
 export const storeOf = (root: string): string | null => /\/plugins\/cache\/([\w.-]+)\/usage-bars\/[^/]+\/?$/.exec(root.replaceAll('\\', '/'))?.[1] ?? null
 
+/**
+ * A later version of this mod that is installed already and only waits for the next start of Claude Code, brought by another chat or from a
+ * shell. Claude Code keeps each version in a folder beside this one (`root`), and puts a file `.orphaned_at` into one that is not installed
+ * any more. Where the one that runs here has none, it is still installed, as for another project: then no start would change anything.
+ */
+export async function laterHere(root: string, own: string, namesIn: (path: string) => Promise<string[]>, has: (path: string) => Promise<boolean>): Promise<string | null> {
+  const at = root.replace(/[\\/]$/, '')
+  if (!(await has(`${at}/.orphaned_at`))) return null
+  const beside = at.replace(/[\\/][^\\/]+$/, '')
+  let later: string | null = null
+  for (const name of await namesIn(beside)) {
+    if (isNewer(name, later ?? own) && (await has(`${beside}/${name}/.claude-plugin/plugin.json`)) && !(await has(`${beside}/${name}/.orphaned_at`))) later = name
+  }
+  return later
+}
+
 /** Git's own bash, by where Git says its programs are. Windows has another `bash` that belongs to its Linux, and finds none of the files. */
 export const bashBeside = (path: string): string | null => /^(.+)\/[^/]+\/libexec\/git-core\/?$/.exec(path.trim().replaceAll('\\', '/'))?.[1]?.concat('/bin/bash.exe') ?? null
 
@@ -55,12 +71,14 @@ export function whyOf(out: string): string {
 }
 
 const PAGE = 'https://github.com/briansmith80/claude-code-status-bar'
-/** The room that the longer word needs. */
+/** The room that the longer words need. */
 const ROOMY = 40
+const ROOMY_READY = 50
 
-/** In the row that is empty anyway. It ends where the bars end, and Claude Code's own `[-]` stands behind it. */
-export function wordOf({ Box, Button, Text }: Pick<ElementTable, 'Box' | 'Button' | 'Text'>, { to }: News, { columns, hasIcons, isPlain, isBusy, open }: { columns: number; hasIcons: boolean; isPlain: boolean; isBusy: boolean; open: () => void }): RenderElement {
-  const word = isBusy ? 'updating…' : hasIcons ? `↑ ${to}${columns < ROOMY ? '' : ' update'}` : `update ${to}`
+/** In the row that is empty anyway. It ends where the bars end, and Claude Code's own `[-]` stands behind it. `isReady` says that this version is on the computer and only waits for the next start. */
+export function wordOf({ Box, Button, Text }: Pick<ElementTable, 'Box' | 'Button' | 'Text'>, { to, isReady }: { to: string; isReady: boolean }, { columns, hasIcons, isPlain, isBusy, open }: { columns: number; hasIcons: boolean; isPlain: boolean; isBusy: boolean; open: () => void }): RenderElement {
+  const ready = `${hasIcons ? '↑ ' : ''}${to} ready${columns < ROOMY_READY ? '' : ', restart Claude Code'}`
+  const word = isBusy ? 'updating…' : isReady ? ready : hasIcons ? `↑ ${to}${columns < ROOMY ? '' : ' update'}` : `update ${to}`
   return (
     <Box width={columns} height={1} justifyContent="flex-end">
       <Button key="news" plain onPress={open}>
@@ -70,9 +88,19 @@ export function wordOf({ Box, Button, Text }: Pick<ElementTable, 'Box' | 'Button
   )
 }
 
-/** On top of the panel's first side. Null where there is nothing to tell. */
-export function newsOf({ Box, Button, Link, Text }: Pick<ElementTable, 'Box' | 'Button' | 'Link' | 'Text'>, news: News | null, state: Updating, go: () => void): RenderElement | null {
+/** On top of the panel's first side. Null where there is nothing to tell. `ready` is the version that waits for the next start, and `own` the one that runs here. */
+export function newsOf({ Box, Button, Link, Text }: Pick<ElementTable, 'Box' | 'Button' | 'Link' | 'Text'>, { news, ready, own }: { news: News | null; ready: string | null; own: string | null }, state: Updating, go: () => void): RenderElement | null {
   const { is } = state
+  // What went wrong before is over once it is there.
+  if (news === null && ready !== null && (is === null || (is !== 'runs' && is.isAlarm)))
+    return (
+      <Box flexDirection="column">
+        <Text bold>{`Version ${ready} is ready`}</Text>
+        <Text>{`This chat still runs ${own ?? 'the old one'}.`}</Text>
+        <Text>Start Claude Code again to get it.</Text>
+        <Link href={`${PAGE}/releases/tag/v${ready}`}>What is new</Link>
+      </Box>
+    )
   if (news === null && is === null) return null
   const isBusy = is === 'runs'
   return (
