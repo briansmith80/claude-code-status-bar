@@ -50,12 +50,13 @@ out="$(mktemp -d "${TMPDIR:-/tmp}/sl-XXXXXX")" || exit 1
 clean() { rm -rf "$out" 2> /dev/null || { sleep 2; rm -rf "$out"; }; }
 trap clean EXIT
 
-# Each worker takes the next file nobody has yet; making a folder is the claim.
+# Each worker takes the next file nobody has yet. The claim is a file that bash
+# makes only when it is new: `mkdir` lets two win on Ubuntu 26.04 (uutils 0.10).
 work() {
   local f name nr=0
   for f in $picked; do
     name="${f#tests/}" nr=$(( nr + 1 ))
-    mkdir "$out/$name.taken" 2> /dev/null || continue
+    ( set -C; : > "$out/$name.taken" ) 2> /dev/null || continue
     bash "$bats" --tap --tempdir "$out/$nr" "$f" > "$out/$name.tap" 2>&1
     echo "$?" > "$out/$name.tap.status"
   done

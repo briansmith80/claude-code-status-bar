@@ -189,7 +189,7 @@ EOF
   grep -q "from-env" "${TEST_HOME}/.claude/statusline-command.sh"
   # Cache cleared and lock released afterwards.
   [ ! -f "${TEST_HOME}/.claude/.statusline-update-cache" ]
-  [ ! -d "${TEST_HOME}/.claude/.statusline-autoupdate.lock" ]
+  [ ! -e "${TEST_HOME}/.claude/.statusline-autoupdate.lock" ]
 }
 
 @test "update and uninstall clean only exact numeric staging names" {
@@ -218,18 +218,18 @@ EOF
   grep -q new "$d/statusline-command.sh"
   [ "$(installed_version)" != 9.9.9 ]
   [ -f "$d/.statusline-update-cache" ]
-  [ ! -d "$d/.statusline-autoupdate.lock" ]
+  [ ! -e "$d/.statusline-autoupdate.lock" ]
 }
 
 @test "busy update lock blocks manual update and uninstall" {
   local d="$TEST_HOME/.claude" flag
   make_remote new
-  mkdir "$d/.statusline-autoupdate.lock"
+  printf '%s other\n' "$(date +%s)" > "$d/.statusline-autoupdate.lock"
   for flag in --update --uninstall; do
     run env HOME="$TEST_HOME" STATUSLINE_REPO_RAW="$(file_url "$remote_dir")" bash "$STATUSLINE_SCRIPT" "$flag" <<< y
     [ "$status" != 0 ]
     [[ "$output" == *"in progress"* ]] || return 1
-    [ -d "$d/.statusline-autoupdate.lock" ]
+    [ -f "$d/.statusline-autoupdate.lock" ]
     [ "$(installed_version)" != 9.9.9 ]
   done
 }
@@ -244,14 +244,14 @@ EOF
       sleep 0.2
     done
     sleep 0.5
-    if [ -d "$d/.statusline-autoupdate.lock" ]; then echo held; else echo free; fi > "$TEST_HOME/lock"
+    if [ -e "$d/.statusline-autoupdate.lock" ]; then echo held; else echo free; fi > "$TEST_HOME/lock"
     # Another update takes it while the question is still open: that one stays.
-    mkdir -p "$d/.statusline-autoupdate.lock"
+    printf '%s other\n' "$(date +%s)" > "$d/.statusline-autoupdate.lock"
     echo n
   } | HOME="$TEST_HOME" bash "$STATUSLINE_SCRIPT" --uninstall > "$out"
   grep -q "Kept" "$out"
   [ "$(cat "$TEST_HOME/lock")" = free ]
-  [ -d "$d/.statusline-autoupdate.lock" ]
+  [ -f "$d/.statusline-autoupdate.lock" ]
 }
 
 @test "queued auto update leaves an uninstalled profile alone" {
@@ -260,5 +260,5 @@ EOF
   cache_remote_version 9.9.9
   run_statusline_env "$NOTICE_JSON" "STATUSLINE_REPO_RAW=$(file_url "$remote_dir")" STATUSLINE_AUTOUPDATE_SYNC=1
   [ ! -e "$TEST_HOME/.claude/statusline-command.sh" ]
-  [ ! -d "$TEST_HOME/.claude/.statusline-autoupdate.lock" ]
+  [ ! -e "$TEST_HOME/.claude/.statusline-autoupdate.lock" ]
 }

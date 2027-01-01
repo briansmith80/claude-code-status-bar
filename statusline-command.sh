@@ -472,14 +472,16 @@ perform_self_update() {
 }
 
 take_update_lock() {
+  # A claim file like the others, not a folder: `mkdir` lets two win on Ubuntu
+  # 26.04 (uutils 0.10). One left by a killed process counts for 10 minutes, as
+  # a download never takes that long. 2.31.1 and older made a folder of it.
   update_lock="$SCRIPT_DIR/.statusline-autoupdate.lock"
-  local lock="$update_lock"
-  # Clear a stale lock left by a killed process (a download never takes 10 min).
-  if [ -d "$lock" ]; then
-    find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+  if [ -d "$update_lock" ]; then
+    find "$update_lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
   fi
-  mkdir "$lock" 2>/dev/null || { echo "Status bar update or uninstall in progress." >&2; return 1; }
-  trap 'rmdir "$update_lock" 2>/dev/null || true' EXIT
+  claim_slot "$update_lock" 600 || { echo "Status bar update or uninstall in progress." >&2; return 1; }
+  update_token="$CLAIM_TOKEN"
+  trap 'release_claim "$update_lock" "$update_token"' EXIT
 }
 
 run_auto_update() (
@@ -1166,7 +1168,7 @@ case "${1:-}" in
         echo "Removed installed files."
         # Let go before the next question: somebody may leave it open for longer
         # than the lock lasts, and would then take another update's lock away.
-        rmdir "$update_lock" 2>/dev/null || true
+        release_claim "$update_lock" "$update_token"
         trap - EXIT
         conf_response=""
         if [ -f "${SCRIPT_DIR}/statusline.conf" ]; then
@@ -1589,8 +1591,14 @@ visible_width() {
 }
 
 hint_width_known() {
-  local odd="${1//[[:ascii:]]/}"
-  odd="${odd//[│→✓✗⚒░█…·─▶⠋⠙⠸⠴✦▲↑↓↱⑂⇄⏱●◆▸≡⊞]/}"
+  local odd="${1//[[:ascii:]]/}" sign
+  # One by one and quoted, not as one [set]: bash 3.2 compares a set by sort
+  # order, and macOS sorts Chinese letters and these signs as equal.
+  if [ -n "$odd" ]; then
+    for sign in │ → ✓ ✗ ⚒ ░ █ … · ─ ▶ ⠋ ⠙ ⠸ ⠴ ✦ ▲ ↑ ↓ ↱ ⑂ ⇄ ⏱ ● ◆ ▸ ≡ ⊞; do
+      odd="${odd//"$sign"/}"
+    done
+  fi
   [ -z "$odd" ]
 }
 
