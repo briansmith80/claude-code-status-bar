@@ -16,7 +16,7 @@ import { gaugeSvg } from './gauge'
 import { advance } from './motion'
 import type { Pace } from './motion'
 import { answered, isSame, joined, leftOut, limitsFrom, shared } from './known'
-import { bashBeside, isThere, newsFrom, newsOf, nowIn, storeOf, whyOf, wordOf } from './news'
+import { bashBeside, isThere, laterHere, newsFrom, newsOf, nowIn, storeOf, whyOf, wordOf } from './news'
 import type { News } from './news'
 import { ASKS, isDue, keepMsIn, keptTill, nudged } from './keep'
 import type { Known } from './keep'
@@ -102,12 +102,12 @@ const PLACED = {
 
 /** statusline.conf is read again at most this often, so an edit shows without a restart. */
 const CONF_MS = 5000
-/** `conf` is the text of statusline.conf, `hasBar` says that the status bar is installed, and `news` that there is a newer version. */
-type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; conf: string; hasBar: boolean; bar: string; news: News | null }
+/** `conf` is the text of statusline.conf, `hasBar` says that the status bar is installed, `news` that there is a newer version, and `ready` the version of this mod that is on the computer and waits for the next start of Claude Code. */
+type Dress = { look: Look; isPlain: boolean; promo: Promo | null; hasMouse: boolean; conf: string; hasBar: boolean; bar: string; news: News | null; ready: string | null; own: string | null }
 let dress: { at: number; is: Promise<Dress> } | undefined
 /** Two drawings at once wait for the same read. */
 function dressNow($: EngineInterface, now: number): Promise<Dress> {
-  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, conf: '', hasBar: false, bar: '', news: null })) }
+  if (dress === undefined || Math.abs(now - dress.at) >= CONF_MS) dress = { at: now, is: readDress($).catch(() => ({ look: DEFAULT_LOOK, isPlain: false, promo: null, hasMouse: true, conf: '', hasBar: false, bar: '', news: null, ready: null, own: null })) }
   return dress.is
 }
 /** Where the status bar has its files, by its own rule: another folder for Claude Code counts only if the bar is there, or is not in the usual one. */
@@ -128,14 +128,13 @@ async function readKept($: EngineInterface, ...names: string[]): Promise<string[
 let own: Promise<string | null> | undefined
 const ownVersion = ($: EngineInterface): Promise<string | null> =>
   (own ??= storeOf($.plugin.root) === null ? Promise.resolve(null) : $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then(text => (JSON.parse(text) as { version?: string }).version ?? null).catch(() => null))
-/** Whether this mod's version `to` is there already, brought by another chat, and only waits for the next start of Claude Code. */
-const isWaiting = ($: EngineInterface, to: string): Promise<boolean> => $.fs.exists(`${$.plugin.root.replace(/[\\/][^\\/]+[\\/]?$/, '')}/${to}/.claude-plugin/plugin.json`).catch(() => false)
 async function readDress($: EngineInterface): Promise<Dress> {
   const [noColor, ...off] = await Promise.all([$.env.get('NO_COLOR'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE'), $.env.get('CLAUDE_CODE_DISABLE_MOUSE_CLICKS')])
   const [[text, kept, version, found], own, { mod, to }, now] = await Promise.all([readKept($, 'statusline.conf', '.statusline-promo-cache', '.statusline-version', '.statusline-update-cache'), ownVersion($), read($, updating), $.clock.now()])
-  const news = newsFrom(found!, version!, own && (mod ?? own), now, to)
+  const { later, isLeft } = own === null ? { later: null, isLeft: false } : await laterHere($.plugin.root, own, path => $.fs.list(path).then(all => all.map(({ name }) => name)).catch(() => []), path => $.fs.exists(path).catch(() => false))
+  const news = newsFrom(found!, version!, own && (later ?? mod ?? own), now, to)
   const look: Look = noColor ? { ...parseConf(text!), theme: THEMES.mono!, gradient: 'false' } : parseConf(text!)
-  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '', bar: version!.trim(), news: news !== null && news.mod !== null && (await isWaiting($, news.to)) ? newsFrom(found!, version!, null, now, to) : news }
+  return { look, isPlain: Boolean(noColor), promo: promoFrom(kept!, text!), hasMouse: !off.some(one => /^(1|true|yes|on)$/i.test(one ?? '')), conf: text!, hasBar: version !== '', bar: version!.trim(), news, ready: isLeft ? later : null, own }
 }
 
 /** One change after the other, each on the file as it is by then. */
@@ -401,14 +400,15 @@ let everyMinute: ReturnType<EngineInterface['clock']['every']> | undefined
 let hasStill = false
 /** Whether a promotion ran when the terminal's row was drawn last. */
 let wasRunning: boolean | undefined
-let newsSeen = 'null'
+let newsSeen = '[null,null]'
 /** Once a minute: what other sessions heard since, a still bar's countdown, a promotion that started or ended, and a context that was cleared or compacted. */
 async function lookRound($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   await lookAtModel($, now).catch(() => undefined)
   const isOther = wasRunning !== undefined && isRunning((await dressNow($, now)).promo, now) !== wasRunning
   // What the status bar found since is told at the next drawing, so there has to be one.
-  const newest = JSON.stringify((await dressNow($, now)).news)
+  const { news, ready } = await dressNow($, now)
+  const newest = JSON.stringify([news, ready])
   const isNews = newest !== newsSeen
   newsSeen = newest
   if (hasStill || isOther || isNews || (await isPanelOpen($))) await update($, minute, n => n + 1)
@@ -783,7 +783,7 @@ async function must($: EngineInterface, argv: readonly string[]): Promise<string
 }
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 /** The status bar first: its files are checked and changed in one step. Then this mod, which is there from the next start of Claude Code. Each may fail without the other. */
-async function bringUp($: EngineInterface, { to, bar, mod }: News): Promise<Updating> {
+async function bringUp($: EngineInterface, { to, bar, mod }: News, ready: string | null): Promise<Updating> {
   const wrong: string[] = []
   // One that an earlier try brought is still there.
   let { mod: has } = await read($, updating)
@@ -811,18 +811,18 @@ async function bringUp($: EngineInterface, { to, bar, mod }: News): Promise<Upda
       wrong.push(`Moving bars not updated: ${reasonOf(error)}`)
     }
   }
-  const good = has !== null && isThere(has, to) ? 'Start Claude Code again to get the new moving bars.' : ''
+  const good = [has, ready].some(one => one !== null && isThere(one, to)) ? 'Start Claude Code again to get the new moving bars.' : ''
   if (wrong.length === 0) return { is: { text: `Done, you have ${to} now. ${good}`.trim(), isAlarm: false }, mod: has, to: null }
   return { is: { text: [...wrong.map(cut), good && `The moving bars are updated. ${good}`].filter(one => one !== '').join(' '), isAlarm: true }, mod: has, to }
 }
 async function updateNow($: EngineInterface): Promise<void> {
-  const { news } = await dressNow($, await $.clock.now())
+  const { news, ready } = await dressNow($, await $.clock.now())
   if (news === null) return
   // Two presses in a row are one.
   let isMine = false
   await update($, updating, (was): Updating => ((isMine = was.is !== 'runs'), { ...was, is: 'runs' }))
   if (!isMine) return
-  const done = await bringUp($, news).catch((error: unknown): Partial<Updating> => ({ is: { text: cut(`Not updated: ${reasonOf(error)}`), isAlarm: true }, to: news.to }))
+  const done = await bringUp($, news, ready).catch((error: unknown): Partial<Updating> => ({ is: { text: cut(`Not updated: ${reasonOf(error)}`), isAlarm: true }, to: news.to }))
   await update($, updating, was => ({ ...was, ...done }))
   dress = undefined
   await update($, minute, n => n + 1)
@@ -1090,7 +1090,7 @@ export const register: Register = on => {
     }
     // Drawn again when a setting was changed, and read then too.
     await read($, saved)
-    const [{ gauges: all, from, isDemo, picked, isOn: isWanted }, { look, isPlain, promo, conf, hasBar, news }, stands] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now), read($, updating)])
+    const [{ gauges: all, from, isDemo, picked, isOn: isWanted }, { look, isPlain, promo, conf, hasBar, news, ready }, stands] = await Promise.all([showing($, now, e.surface !== 'vscode'), dressNow($, now), read($, updating)])
     // Only a terminal has a status bar under the message box: there they move then, and nothing stands here.
     if (e.surface === 'terminal' && hasBar && isUnder(conf)) {
       barsAbove = []
@@ -1113,6 +1113,9 @@ export const register: Register = on => {
     const isApart = e.surface === 'terminal' && rows >= ROOMY
     // In the gap, which is there anyway. Without one the status bar tells of its own new version as ever.
     const isNews = isApart && news !== null && !e.props.isCollapsed
+    // It is here already, and only Claude Code has to start again. What still has to be brought goes first.
+    const isReady = isApart && news === null && ready !== null && !e.props.isCollapsed
+    const word = isNews ? { to: news!.to, isReady: false } : isReady ? { to: ready!, isReady } : null
     // The demo's numbers stand for nothing, so it changes nothing below.
     const isThere = e.surface === 'terminal' && picked !== 'off' && rows > 0
     const told = readAll(gauges, now, look.says)
@@ -1194,8 +1197,8 @@ export const register: Register = on => {
     const drawn = (runs: readonly Styled[]): RenderElement => rowOf({ Text, Link }, runs, isPlain)
 
     return (
-      <Box mono flexDirection="column" width="100%" {...(isApart && !isNews && { marginTop: 1 })}>
-        {isNews && wordOf({ Box, Button, Text }, news, { columns: wide, hasIcons: valueIn(conf, 'use_icons') !== 'false', isPlain, isBusy: stands.is === 'runs', open: () => void showNews($).catch(() => undefined) })}
+      <Box mono flexDirection="column" width="100%" {...(isApart && word === null && { marginTop: 1 })}>
+        {word !== null && wordOf({ Box, Button, Text }, word, { columns: wide, hasIcons: valueIn(conf, 'use_icons') !== 'false', isPlain, isBusy: stands.is === 'runs', open: () => void showNews($).catch(() => undefined) })}
         <Box width="100%" height={1}>
           {taken > 0 && (
             <Box width={taken} flexShrink={0}>
@@ -1346,7 +1349,7 @@ export const register: Register = on => {
     const agents = await read($, helpers)
     if (side === 'agents') await read($, looked)
     const isMore = await read($, more)
-    const [{ look, isPlain, promo, conf, hasBar, news }, renewing] = await Promise.all([dressNow($, now), read($, updating)])
+    const [{ look, isPlain, promo, conf, hasBar, news, ready, own }, renewing] = await Promise.all([dressNow($, now), read($, updating)])
     const elements = $.ui.resolve(e)
     const { Box } = elements
     const put = (to: Compacting) => (): void => void update($, compacting, was => (was === 'runs' ? was : to)).catch(() => undefined)
@@ -1356,7 +1359,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1} paddingX={1}>
         {tabsOf(elements, side, to => void turnTo($, to).catch(() => undefined))}
-        {side === 'usage' && newsOf(elements, news, renewing, () => void updateNow($).catch(() => undefined))}
+        {side === 'usage' && newsOf(elements, { news, ready, own }, renewing, () => void updateNow($).catch(() => undefined))}
         {side === 'settings'
           ? settingsOf(elements, {
               isMore,

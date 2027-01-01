@@ -42,7 +42,7 @@ From a shell: `claude plugin install usage-bars --marketplace briansmith80/claud
 
 In the desktop app `/plugin` does not run: click `+` next to the message box, then **Plugins**, **Add marketplace** with `briansmith80/claude-code-status-bar`, then **Add plugin**. An install from a terminal or a shell shows in the desktop app too.
 
-When there is a new version, `↑ 2.33.0 update` stands at the right, on top of the bars. Click it for the panel, where **Update now** updates the status bar and the moving bars. Then start Claude Code again. The status bar is what looks for new versions, so without it there is no such notice, and in a low window the status bar tells of its own as before.
+When there is a new version, `↑ 2.33.0 update` stands at the right, on top of the bars. Click it for the panel, where **Update now** updates the status bar and the moving bars. Then start Claude Code again. A chat that was open before that says so in the same place: `↑ 2.33.0 ready, restart Claude Code`. The status bar is what looks for new versions, so without it there is no such notice, and in a low window the status bar tells of its own as before.
 
 To update by hand, from a shell: `claude plugin marketplace update claude-code-status-bar`, then `claude plugin update usage-bars`, and start Claude Code again. The status bar's own `--update` does not update the add-on.
 

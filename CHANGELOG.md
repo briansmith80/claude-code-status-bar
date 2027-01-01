@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- The moving bars say when a new version is installed and only needs a restart: `↑ 2.33.0 ready, restart Claude Code`, at the right, on top of the bars. Before, a chat that was open during an update said nothing and went on with the old version.
+
 ## [2.33.0] - 2027-01-01
 
 Keep warm: a new setting in the moving bars. The status bar itself has not changed.

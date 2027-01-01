@@ -206,7 +206,7 @@ There are a lot of Claude Code status lines now, and the big ones are good. This
 
 ## Updating
 
-`↑ <version>` in the bar means there is a new one. With the moving bars, click it and then **Update now**: that updates both. Or from a shell:
+`↑ <version>` in the bar means there is a new one. With the moving bars, click it and then **Update now**: that updates both. When it says `ready, restart Claude Code`, the new version is installed and only needs that. Or from a shell:
 
 ```bash
 bash ~/.claude/statusline-command.sh --update
